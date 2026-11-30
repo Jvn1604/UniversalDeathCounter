@@ -70,8 +70,8 @@ def test_overlay_shows_death_dash_number_with_its_skull(window) -> None:
 
 
 def test_home_dashboard_shows_the_week_and_the_bosses(window) -> None:
+    window._add_template_game("Elden Ring")  # moves to its own profile
     db = window._database
-    window._add_template_game("Elden Ring")
     game = window._counter_manager.current_game_id
     session = db.start_session(game)
     bosses = db.get_bosses(game)

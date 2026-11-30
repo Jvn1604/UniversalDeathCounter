@@ -116,6 +116,9 @@ class WeekChart(QWidget):
         """(label, deaths, is today) for each day, oldest first."""
         if days != self._days:
             self._days = days
+            self.setAccessibleName(
+                "Deaths this week: " + ", ".join(f"{day} {n}" for day, n, _today in days)
+            )
             self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802
@@ -177,6 +180,7 @@ class ProgressRing(QWidget):
     def set_values(self, done: int, total: int) -> None:
         if (done, total) != (self._done, self._total):
             self._done, self._total = done, total
+            self.setAccessibleName(f"Bosses defeated: {done} of {total}")
             self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -229,6 +233,10 @@ class BossRanking(QWidget):
         rows = rows[: self.ROWS]
         if (rows, empty) != (self._rows, self._empty):
             self._rows, self._empty = rows, empty
+            self.setAccessibleName(
+                "Toughest bosses: " + ", ".join(f"{name} {deaths}" for name, deaths in rows)
+                if rows else empty
+            )
             self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802

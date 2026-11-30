@@ -599,8 +599,8 @@ class BentoGrid(QWidget):
             places.append((row, spot, span))
         return places
 
-    def set_compact(self, compact: bool) -> None:
-        if compact == self.compact:
+    def set_compact(self, compact: bool, force: bool = False) -> None:
+        if compact == self.compact and not force:
             return
         self.compact = compact
         grid = self._grid
@@ -609,9 +609,17 @@ class BentoGrid(QWidget):
         columns = self._compact_columns if compact else self._columns
         for column in range(max(grid.columnCount(), columns)):
             grid.setColumnStretch(column, 1 if column < columns else 0)
-        places = self.pack([span for _widget, span in self._cells], columns)
-        for (widget, _span), (row, column, span) in zip(self._cells, places, strict=True):
+        shown = [(widget, span) for widget, span in self._cells if not widget.isHidden()]
+        places = self.pack([span for _widget, span in shown], columns)
+        for (widget, _span), (row, column, span) in zip(shown, places, strict=True):
             grid.addWidget(widget, row, column, 1, span)
+
+    def set_shown(self, widget: QWidget, shown: bool) -> None:
+        """Show or hide a card; the others close up (no empty slot)."""
+        if widget.isHidden() == (not shown):
+            return
+        widget.setVisible(shown)
+        self.set_compact(bool(self.compact), force=True)
 
 
 class _WheelGuard(QObject):
@@ -706,6 +714,8 @@ class Toast(QFrame):
         self.show_message(text, seconds=seconds, icon=icon)
 
     def _tick(self) -> None:
+        if self.action.hasFocus() or self.underMouse():
+            return  # time to reach the button, by keyboard or mouse
         self._left -= 1
         if self._left <= 0:
             self._timer.stop()
@@ -720,15 +730,6 @@ class Toast(QFrame):
         self.hide()
         if callback is not None:
             callback()
-
-    def enterEvent(self, event) -> None:  # noqa: N802 - Qt override
-        self._timer.stop()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event) -> None:  # noqa: N802 - Qt override
-        if self.isVisible() and self._left > 0:
-            self._timer.start()
-        super().leaveEvent(event)
 
     def _place(self) -> None:
         parent = self.parentWidget()

@@ -53,7 +53,8 @@ w._reload_games(select_game_id=game)
 for _ in range(7):
     w._on_increment()
 w._note("Version 2.21.0 is out.", "circle-arrow-up", "Update", lambda: None)
-w._note("Taken by another program: F9 (+1 Death).", "keyboard", "Change Keys", lambda: None)
+w._note("Another app is using F9 (+1 Death). DUDC keeps trying.", "keyboard", "Change Keys",
+        lambda: None)
 
 pages = {"home": mw._PAGE_HOME, "counter": mw._PAGE_COUNTER, "timer": mw._PAGE_TIMER,
          "stats": mw._PAGE_STATS, "detection": mw._PAGE_DETECTION,

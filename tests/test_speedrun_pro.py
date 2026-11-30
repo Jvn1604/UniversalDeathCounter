@@ -155,7 +155,7 @@ def test_compare_against_previous_run() -> None:
     runs = [_run([10_000, 20_000, 30_000]), _run([12_000, None, None], finished=False)]
     controller = _controller(runs, clock, COMPARE_PREVIOUS)
     view = controller.view()
-    assert [row.time for row in view.rows] == ["0:12.00", "-", "-"]
+    assert [row.time for row in view.rows] == ["0:12.00", "–", "–"]
     assert view.comparison == "Previous Run"
     controller.split()
     clock.advance(11)

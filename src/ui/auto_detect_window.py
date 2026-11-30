@@ -369,7 +369,7 @@ class DeathScreenDialog(QDialog):
             return
         image = QImage(path)
         if image.isNull():
-            QMessageBox.warning(self, "Could Not Open", "That file is not a readable image.")
+            QMessageBox.warning(self, "Couldn't Open", "That file isn't an image DUDC can read.")
             return
         self._calibrate(qimage_to_frame(image))
 
@@ -787,7 +787,7 @@ class AutoDetectWindow(QDialog):
             return None
         image = QImage(path)
         if image.isNull():
-            QMessageBox.warning(parent, "Could Not Open", "That file is not a readable image.")
+            QMessageBox.warning(parent, "Couldn't Open", "That file isn't an image DUDC can read.")
             return None
         return qimage_to_frame(image)
 

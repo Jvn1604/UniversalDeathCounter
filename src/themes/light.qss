@@ -514,7 +514,7 @@ QComboBox#ProfileCombo QAbstractItemView {
 
 QComboBox {
     background-color: #eef0f4;
-    border: 1px solid #a5a9b4;
+    border: 1px solid #8e929c;
     border-radius: 10px;
     padding: 8px 12px;
     color: #1b1c21;
@@ -551,7 +551,7 @@ QComboBox QAbstractItemView {
 
 QLineEdit, QSpinBox, QDoubleSpinBox, QKeySequenceEdit {
     background-color: #eef0f4;
-    border: 1px solid #a5a9b4;
+    border: 1px solid #8e929c;
     border-radius: 10px;
     padding: 7px 12px;
     color: #1b1c21;
@@ -1003,12 +1003,22 @@ QPushButton#CounterCaption:focus, QTabBar::tab:focus {
     border: 1px solid #6b6f7b;
 }
 
+/* A selected button keeps its selected look when it has focus too. */
+QPushButton:checked:focus {
+    border: 1px solid rgba(227, 38, 63, 0.6);
+}
+
+QPushButton#NavButton:checked:focus {
+    border: 1px solid rgba(227, 38, 63, 0.35);
+}
+
 QCheckBox::indicator:focus {
     border: 1px solid #6b6f7b;
 }
 
 QSlider::handle:horizontal:focus {
-    border-color: #cc1734;
+    background: #cc1734;
+    border-color: #1b1c21;
 }
 
 QSlider::handle:horizontal:hover {
@@ -1099,5 +1109,30 @@ QLabel#CounterLabel[bump="up"] {
 }
 
 QLabel#CounterLabel[bump="down"] {
+    color: #6b7080;
+}
+
+/* Focus on buttons whose own rule sets a border. */
+QPushButton#AccentButton:focus {
+    border: 1px solid #1b1c21;
+}
+
+QPushButton#UpdateCheck:focus {
+    border: 1px solid #6b6f7b;
+}
+
+QComboBox#ProfileCombo:focus {
+    border: 2px solid #cc1734;
+}
+
+QFrame#ThemeCard:focus {
+    border: 2px solid #6b6f7b;
+}
+
+QLabel#HomeCount[bump="up"] {
+    color: #1b1c21;
+}
+
+QLabel#HomeCount[bump="down"] {
     color: #6b7080;
 }

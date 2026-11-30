@@ -78,7 +78,7 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "<li><b>Reset Session</b> starts the session count at 0 (the all-time "
         "count keeps them). <b>Reset Total</b> clears the game's all-time count.</li>"
         "<li>Click the caption under the big number to choose what it counts: all-time, "
-        "this session, this boss or this speedrun run. The overlay follows.</li>"
+        "this session, this boss or this timer run. The overlay follows.</li>"
         "</ul>"
         "<p>Your skull evolves every 10 deaths, up to a golden God of Death at 1000.</p>",
         ("Go to Death Counter", "skull", "counter"),
@@ -92,7 +92,7 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "and click <b>Continue This Session</b> to keep counting in it.</li>"
         "<li>Everything is saved the moment it happens. On top of that, <b>Menu (top right) → Save "
         "Progress</b> (Ctrl+S) writes one file with everything, including the "
-        "session and speedrun run in progress: copy it to another PC or keep it "
+        "session and timer run in progress: copy it to another PC or keep it "
         "safe, and <b>Menu → Load Save</b> carries on from it.</li>"
         "<li>It also auto-saves every 5 minutes and when you close the app (closing "
         "asks first; turn that off in Settings → General).</li>"

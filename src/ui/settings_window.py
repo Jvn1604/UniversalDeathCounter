@@ -139,7 +139,7 @@ _COUNTER_SOURCE_LABELS: tuple[tuple[str, str], ...] = (
     ("session", "Deaths this session"),
     ("boss", "Deaths on this boss"),
     ("total", "All-time deaths"),
-    ("run", "Deaths this speedrun run"),
+    ("run", "Deaths this run"),
     ("save", "In-game deaths (from the save file, experimental)"),
 )
 
@@ -164,6 +164,7 @@ class _ColorChoice(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         self._button = QPushButton()
+        self._button.setToolTip("Pick a color…")
         self._button.clicked.connect(self._pick)
         reset = QPushButton("Reset")
         reset.setToolTip(f"Back to {default_label.lower()}")
@@ -403,6 +404,7 @@ class SettingsWindow(QDialog):
         self._space_out()
         guard_wheel(self)
         self._reset_baseline()
+        icons.name_icon_buttons(self)  # icon-only buttons get a name
 
     # ----------------------------------------------------------------
     # Embedded page: unsaved changes
@@ -1427,7 +1429,7 @@ class SettingsWindow(QDialog):
             try:
                 startup.set_enabled(self._start_with_windows_check.isChecked())
             except OSError as exc:
-                QMessageBox.warning(self, login_item_label(), f"Could not update: {exc}")
+                QMessageBox.warning(self, login_item_label(), f"Couldn't update it: {exc}")
         db.set_setting(
             SETTING_CHECK_UPDATES,
             "true" if self._check_updates_check.isChecked() else "false",

@@ -79,3 +79,48 @@ def test_icon_buttons_have_names_and_the_game_box_can_add_a_game(window) -> None
     box = window._profile_combo
     assert box.itemText(box.count() - 1) == "Add a game…"
     assert window._game_combo.isHidden()  # the top box is the only game picker
+
+
+def test_undo_after_reset_session_doesnt_count_deaths_twice(window, monkeypatch) -> None:
+    for _ in range(7):
+        window._on_increment()
+    game = window._counter_manager.current_game_id
+    sessions = len(window._database.get_sessions_with_counts(game))
+    monkeypatch.setattr(window, "_confirm", lambda *a: True)
+    window._on_reset_session()
+    assert window._counter_manager.get_snapshot().session_deaths == 0
+    window._toast._act()  # Undo
+    snapshot = window._counter_manager.get_snapshot()
+    assert (snapshot.session_deaths, snapshot.total_deaths) == (7, 7)
+    game = window._counter_manager.current_game_id
+    assert len(window._database.get_sessions_with_counts(game)) == sessions  # no empty extra
+
+
+def test_minus_one_says_the_real_reason(window) -> None:
+    db = window._database
+    game = window._counter_manager.current_game_id
+    boss = db.create_boss(game, "Margit")
+    window._reload_bosses(game)
+    window._boss_combo.setCurrentIndex(window._boss_combo.findData(boss))
+    window._on_increment()
+    window._boss_combo.setCurrentIndex(0)
+    window._on_increment()  # session 2, Margit 1
+    window._boss_combo.setCurrentIndex(window._boss_combo.findData(boss))
+    window._on_decrement()
+    window._on_decrement()  # Margit at 0 now
+    assert "Margit is at 0 deaths" in window.said[-1]
+
+
+def test_a_new_key_starts_unmarked(window) -> None:
+    window._on_hotkeys_failed([("increment", "f9")])
+    window._on_settings_changed_hotkeys()  # the player picked another key
+    assert window._plus_btn._key.property("taken") is False
+
+
+def test_a_ready_made_boss_list_game_gets_its_own_profile(window) -> None:
+    from src.utils.game_templates import get_template_names
+
+    name = get_template_names()[0]
+    window._add_template_game(name)
+    assert window._profile_manager.active_profile not in ("Default", "Lies of P")
+    assert len(window._database.get_games()) == 1

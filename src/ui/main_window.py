@@ -599,6 +599,10 @@ class MainWindow(QMainWindow):
         self._recovery_timer.setSingleShot(True)
         self._recovery_timer.timeout.connect(self._offer_run_recovery)
         icons.name_icon_buttons(self)
+        # Buttons take focus from Tab only: a mouse click leaves no focus ring behind.
+        for button in self.findChildren(QPushButton):
+            if button.focusPolicy() == Qt.FocusPolicy.StrongFocus:
+                button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         QTimer.singleShot(2500, self._whats_new_after_update)
         if self._moved_on_start:
             self._note(
@@ -941,6 +945,7 @@ class MainWindow(QMainWindow):
         )
         for button, text in self._nav_texts.items():
             button.setText("" if collapsed else f"  {text}")
+            button.setAccessibleName(text)  # the name a screen reader says, text or not
             button.setProperty("collapsed", "true" if collapsed else "false")
             button.style().unpolish(button)
             button.style().polish(button)
@@ -954,6 +959,7 @@ class MainWindow(QMainWindow):
         icons.set_icon(
             self._collapse_btn, "panel-left-open" if collapsed else "panel-left-close", size=17
         )
+        self._collapse_btn.setAccessibleName("Expand sidebar" if collapsed else "Collapse sidebar")
         self._collapse_btn.setToolTip("Show the menu names" if collapsed else "Collapse the menu")
         if save:
             self._database.set_setting(SETTING_SIDEBAR_COLLAPSED, "true" if collapsed else "false")
@@ -1293,7 +1299,7 @@ class MainWindow(QMainWindow):
         self._plus_btn = ActionButton("+1 Death", "skull", icons.ACCENT)
         self._plus_btn.setObjectName("AccentButton")
         self._plus_btn.clicked.connect(self._on_increment)
-        self._minus_btn = ActionButton("−1 Death", "")
+        self._minus_btn = ActionButton("−1 Death", "skull")
         self._minus_btn.clicked.connect(self._on_decrement)
         self._undo_btn = ActionButton("Undo", "undo-2")
         self._undo_btn.clicked.connect(self._on_undo)
@@ -2540,7 +2546,7 @@ class MainWindow(QMainWindow):
         elif not death_screens and not reads_itself:
             step = (f"Step 2 of 3: teach it your death screen. In the game, when the death "
                     f"screen shows, press <b>{calibrate}</b> and drag a box around the death "
-                    "text (or use Setups Library / Set Up Detection).")
+                    "text. Or click Set Up Detection.")
         elif mode == DETECTION_MODE_OFF:
             step = "Last step: turn it on with Set Up Detection."
         else:
@@ -2678,6 +2684,7 @@ class MainWindow(QMainWindow):
 
     def _update_hotkey_labels(self, bindings: dict[str, str], pads: dict[str, str]) -> None:
         """Keyboard key on each button; keyboard + controller bindings in its tooltip."""
+        self._mark_taken_keys({"increment", "decrement", "undo"}, False)
 
         def key(action: str) -> str:
             return QKeySequence(bindings[f"{action}_key"]).toString(
@@ -3919,8 +3926,9 @@ class MainWindow(QMainWindow):
         self._home_session.set_value(str(snapshot.session_deaths))
         self._home_total.set_value(str(snapshot.total_deaths))
         shown = self._database.get_setting(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE)
-        self._home_session.setVisible(shown != "session")  # Now Playing shows it already
-        self._home_total.setVisible(shown != "total")
+        # Now Playing shows one of these already; the other cards close up.
+        self._home_bento.set_shown(self._home_session, shown != "session")
+        self._home_bento.set_shown(self._home_total, shown != "total")
         bosses = self._database.get_bosses(game_id)
         beaten = sum(1 for boss in bosses if boss["defeated"])
         self._home_bosses.set_value(f"{beaten}/{len(bosses)}" if bosses else "–")
@@ -3930,6 +3938,7 @@ class MainWindow(QMainWindow):
         if template is None:
             return
         game_id, _added = add_template_bosses(self._database, template)
+        game_id = self._own_profile(game_id)
         self._reload_games(select_game_id=game_id)
         if self._boss_combo.count() > 1:
             self._boss_combo.setCurrentIndex(1)  # the first boss, in story order
@@ -4144,7 +4153,6 @@ class MainWindow(QMainWindow):
             return
         if name != self._profile_manager.active_profile:
             self._switch_profile(name)
-            self._toast.say(f"Now playing: {name}", icon="gamepad-2")
 
     def _games_into_own_profiles(self) -> int:
         """
@@ -4269,6 +4277,7 @@ class MainWindow(QMainWindow):
         self._on_settings_changed_hotkeys()
         self._reload_games()
         logger.info("Switched to profile '%s'", name)
+        self._toast.say(f"Now playing: {name}", icon="gamepad-2")
 
     def _create_profile(self) -> None:
         name, ok = QInputDialog.getText(self, "New Profile", "Profile name:")
@@ -4470,9 +4479,21 @@ class MainWindow(QMainWindow):
         snapshot = action()
         counts = (snapshot.session_deaths, snapshot.total_deaths, snapshot.boss_deaths)
         if counts == (was.session_deaths, was.total_deaths, was.boss_deaths):
-            self._notify("Nothing to undo." if action == self._counter_manager.undo
-                         else "This session is at 0: nothing to take off (Set Exact Count "
-                         "changes the all-time total).", 3000)
+            if action == self._counter_manager.undo:
+                reason = "Nothing to undo."
+            elif was.session_deaths <= 0:
+                reason = ("This session is at 0: nothing to take off (Set Exact Count "
+                          "changes the all-time total).")
+            elif was.total_deaths <= 0:
+                reason = "The all-time total is at 0: nothing to take off."
+            else:
+                reason = (f"{was.boss_name} is at 0 deaths: nothing to take off (pick "
+                          "(No Boss) to take one off the session).")
+            now = time.monotonic()
+            last = getattr(self, "_no_change_at", ("", -1e9))
+            if last[0] != reason or now - last[1] >= 3:  # not again while keys are mashed
+                self._notify(reason, 3000)
+            self._no_change_at = (reason, now)
             return
         self._bump_counter(up=snapshot.total_deaths > was.total_deaths)
         if not self.isActiveWindow() and self._database.get_setting(
@@ -4488,14 +4509,19 @@ class MainWindow(QMainWindow):
         self._apply_snapshot(snapshot)
 
     def _bump_counter(self, up: bool) -> None:
-        """The big number lights up for a moment (accent for +1, muted for -1/undo)."""
-        label = self._counter_label
-        label.setProperty("bump", "up" if up else "down")
-        label.style().unpolish(label)
-        label.style().polish(label)
-        QTimer.singleShot(260, lambda: (label.setProperty("bump", ""),
-                                        label.style().unpolish(label),
-                                        label.style().polish(label)))
+        """The big numbers light up for a moment (bright for +1, muted for -1/undo)."""
+        for label in (self._counter_label, self._home_count):
+            label.setProperty("bump", "up" if up else "down")
+            label.style().unpolish(label)
+            label.style().polish(label)
+
+        def settle() -> None:
+            for label in (self._counter_label, self._home_count):
+                label.setProperty("bump", "")
+                label.style().unpolish(label)
+                label.style().polish(label)
+
+        QTimer.singleShot(260, settle)
 
     def _say_no_game(self) -> None:
         """A death key with no game picked: say so, where the player will see it."""
@@ -4534,15 +4560,27 @@ class MainWindow(QMainWindow):
 
     def _on_reset_session(self) -> None:
         before = self._counter_manager.get_snapshot().session_deaths
+        game_id = self._counter_manager.current_game_id
+        old_session = self._session_manager.current_session_id
         if self._confirm("Reset Session", f"Start the session count ({before}) over at 0?\n\n"
                          "The all-time total and boss counts keep these deaths.",
                          "Reset Session"):
             self._apply_snapshot(self._counter_manager.reset_session())
+            new_session = self._session_manager.current_session_id
             self._toast.show_message(
                 "New session started at 0", "Undo",
-                lambda: self._apply_snapshot(self._counter_manager.set_session_count(before)),
+                lambda: self._undo_session_reset(game_id, old_session, new_session),
                 seconds=10, icon="rotate-ccw",
             )
+
+    def _undo_session_reset(self, game_id, old_session, new_session) -> None:
+        """Back to the session from before the reset; the new one goes if nothing was counted."""
+        if game_id is None or old_session is None:
+            return
+        self._session_manager.continue_session(game_id, old_session)
+        if new_session is not None and self._database.get_session_death_count(new_session) == 0:
+            self._database.delete_session(new_session)
+        self._refresh_counters()
 
     def _on_reset_total(self) -> None:
         before = self._counter_manager.get_snapshot().total_deaths
@@ -4551,7 +4589,8 @@ class MainWindow(QMainWindow):
             self._apply_snapshot(self._counter_manager.reset_total())
             self._toast.show_message(
                 "All-time total set to 0", "Undo",
-                lambda: self._apply_snapshot(self._counter_manager.set_total_count(before)),
+                lambda: self._apply_snapshot(self._counter_manager.set_total_count(
+                    self._counter_manager.get_snapshot().total_deaths + before)),
                 seconds=10, icon="trash-2",
             )
 
@@ -4592,7 +4631,7 @@ class MainWindow(QMainWindow):
             ("total", "All-time deaths in this game"),
             ("session", "Deaths this session"),
             ("boss", "Deaths on this boss"),
-            ("run", "Deaths this speedrun run"),
+            ("run", "Deaths this run"),
             ("save", "In-game deaths (from the save file, experimental)"),
         ):
             if value == "run" and not self._feature_on(SETTING_FEATURE_TIMER):
