@@ -1154,6 +1154,11 @@ class MainWindow(QMainWindow):
             "Game without .exe…  (launcher, emulator, cloud)",
             self._add_game_without_exe,
         )
+        menu.addAction(
+            icons.icon("app-window", icons.color(icons.NORMAL), size=16),
+            "A running game…  (Microsoft Store, Game Pass)",
+            self._add_running_game,
+        )
         ready = menu.addMenu(
             icons.icon("library", icons.color(icons.NORMAL), size=16), "Ready-made boss list"
         )
@@ -1588,8 +1593,19 @@ class MainWindow(QMainWindow):
             lambda: self._counter_manager.current_game_id is not None
             and self._pick_game_exe(self._counter_manager.current_game_id)
         )
+        self._watch_running_btn = QPushButton(" Pick a Running Game…")
+        self._watch_running_btn.setObjectName("GhostButton")
+        self._watch_running_btn.setToolTip(
+            "Microsoft Store and Game Pass games: start the game, then pick its window."
+        )
+        icons.set_icon(self._watch_running_btn, "app-window", size=16)
+        self._watch_running_btn.clicked.connect(
+            lambda: self._counter_manager.current_game_id is not None
+            and self._pick_running_game_exe(self._counter_manager.current_game_id)
+        )
         display_row.addWidget(self._watch_display_combo, 1)
         display_row.addWidget(self._watch_exe_btn)
+        display_row.addWidget(self._watch_running_btn)
         display_row.addStretch()
         watch_layout.addLayout(display_row)
         self._watch_hint = QLabel()
@@ -2457,6 +2473,7 @@ class MainWindow(QMainWindow):
         self._watch_buttons.button(1 if display else 0).setChecked(True)
         self._watch_display_combo.setVisible(bool(display))
         self._watch_exe_btn.setVisible(not display)
+        self._watch_running_btn.setVisible(not display)
         self._watch_exe_btn.setText(" Change .exe…" if has_exe else " Pick the .exe…")
         if display:
             index = self._watch_display_combo.findData(display)
@@ -2471,7 +2488,8 @@ class MainWindow(QMainWindow):
                 f"Watching {Path(detection['exe_path']).name}. If it keeps saying "
                 "\"Waiting for … to start\" while you play, choose A whole display."
                 if has_exe
-                else "Pick the game's .exe, or choose A whole display if you can't find it."
+                else "Pick the game's .exe. Microsoft Store / Game Pass game? Start it and "
+                "use Pick a Running Game. Or choose A whole display."
             )
         row_ = self._database.get_game_detection(game_id)
         mode = row_["mode"] if row_ is not None else DETECTION_MODE_OFF
@@ -3186,16 +3204,44 @@ class MainWindow(QMainWindow):
         if dialog.count_death:
             self._on_increment()
 
-    def _add_game_from_exe(self) -> None:
-        """Create (or reuse) a game from its .exe and set up detection in one go."""
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Select the Game", "", program_file_filter()
+    def _choose_running_game(self) -> tuple[str, str] | None:
+        """
+        A running game's ``(exe path, window title)``, picked from its window.
+        For Microsoft Store / Game Pass games, whose folder can't be browsed.
+        """
+        windows = list_windows()
+        if not windows:
+            QMessageBox.information(
+                self, "Pick a Running Game",
+                "No game window found. Start the game (windowed or borderless is "
+                "easiest), then try again. Or choose A whole display on the Detection page.",
+            )
+            return None
+        labels = [drawable(window.label) for window in windows]
+        choice, ok = QInputDialog.getItem(
+            self, "Pick a Running Game", "Which window is your game?", labels, 0, False
         )
+        if not ok:
+            return None
+        window = windows[labels.index(choice)]
+        return window.exe_path, window.title
+
+    def _add_running_game(self) -> None:
+        picked = self._choose_running_game()
+        if picked is not None:
+            self._add_game_from_exe(*picked)
+
+    def _add_game_from_exe(self, path: str = "", title: str = "") -> None:
+        """Create (or reuse) a game from its .exe and set up detection in one go."""
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Select the Game", "", program_file_filter()
+            )
         if not path:
             return
         path = str(Path(path))
         name, ok = QInputDialog.getText(
-            self, "Add Game", "Game name:", text=exe_display_name(path)
+            self, "Add Game", "Game name:", text=title or exe_display_name(path)
         )
         if not ok or not name.strip():
             return
@@ -3325,10 +3371,16 @@ class MainWindow(QMainWindow):
             self._watch_display(game_id, self._watch_display_combo.currentData() or 1)
             self._configure_detection()
 
-    def _pick_game_exe(self, game_id: int) -> None:
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Select the Game", "", program_file_filter()
-        )
+    def _pick_running_game_exe(self, game_id: int) -> None:
+        picked = self._choose_running_game()
+        if picked is not None:
+            self._pick_game_exe(game_id, picked[0])
+
+    def _pick_game_exe(self, game_id: int, path: str = "") -> None:
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Select the Game", "", program_file_filter()
+            )
         if not path:
             return
         row = self._database.get_game_detection(game_id)

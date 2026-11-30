@@ -15,6 +15,10 @@ newest first. Downloads are on the
   80%*), with a slider per game. Missing deaths? Lower it a little; counting the
   wrong screens? Raise it.
 - **Time played and deaths per hour** on the Stats page.
+- **Microsoft Store and Game Pass games:** their folder can't be browsed, so
+  start the game and use *A running game…* (add-game menu) or *Pick a Running
+  Game…* (Detection page): the app takes the game's .exe from its window, and
+  auto-detect follows it like any other game.
 
 ## [2.20.0] - 2026-11-12
 

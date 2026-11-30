@@ -273,6 +273,33 @@ def _version_info_name(exe_path: str) -> str | None:
     return None
 
 
+def hosted_pid(hwnd: int) -> int | None:
+    """
+    For a Microsoft Store app's frame window (``ApplicationFrameWindow``, owned by
+    ApplicationFrameHost.exe): the pid of the app inside it. None for other windows.
+    """
+    if not IS_WINDOWS:
+        return None
+    name = ctypes.create_unicode_buffer(64)
+    _user32.GetClassNameW(hwnd, name, 64)
+    if name.value != "ApplicationFrameWindow":
+        return None
+    host = wintypes.DWORD()
+    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(host))
+    found: list[int] = []
+
+    def _child(child: int, _lparam: int) -> bool:
+        pid = wintypes.DWORD()
+        _user32.GetWindowThreadProcessId(child, ctypes.byref(pid))
+        if pid.value != host.value:
+            found.append(pid.value)
+            return False
+        return True
+
+    _user32.EnumChildWindows(hwnd, _EnumWindowsProc(_child), 0)
+    return found[0] if found else None
+
+
 def window_title(hwnd: int) -> str:
     if not IS_WINDOWS:
         return _native.title(hwnd)
@@ -313,7 +340,7 @@ def find_main_window(pids: list[int], title: str = "") -> int | None:
             return True
         owner = wintypes.DWORD()
         _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value not in wanted:
+        if owner.value not in wanted and hosted_pid(hwnd) not in wanted:
             return True
         if wanted_title and wanted_title not in window_title(hwnd).casefold():
             return True
@@ -385,8 +412,9 @@ def list_windows() -> list[WindowInfo]:
         rect = window_client_rect(hwnd)
         if rect is None or rect[2] < 200 or rect[3] < 150:
             return True  # tool strips, tray helpers, tiny pop-ups
+        owner = hosted_pid(hwnd) or pid.value  # a Store app: the app, not its frame host
         try:
-            exe_path = psutil.Process(pid.value).exe()
+            exe_path = psutil.Process(owner).exe()
         except (psutil.AccessDenied, psutil.NoSuchProcess):
             return True
         info = WindowInfo(title, exe_path, rect[2], rect[3])

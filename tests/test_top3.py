@@ -115,3 +115,48 @@ def test_stats_show_time_played_and_deaths_per_hour(window) -> None:
     assert window._stat_tiles["played"].value.text().endswith("min")
     assert window._stat_tiles["rate"].value.text() in ("–",) or float(
         window._stat_tiles["rate"].value.text()) > 0
+
+
+_STORE_EXE = r"C:\Program Files\WindowsApps\Studio.Game_1.0.0.0_x64__abc\Game.exe"
+
+
+def _one_running_game(monkeypatch):
+    import src.ui.main_window as mw
+    from src.detection.game_window import WindowInfo
+
+    monkeypatch.setattr(mw, "list_windows",
+                        lambda: [WindowInfo("Forza Horizon 5", _STORE_EXE, 1920, 1080)])
+    monkeypatch.setattr(mw.QInputDialog, "getItem",
+                        staticmethod(lambda _p, _t, _l, items, *_a: (items[0], True)))
+
+
+def test_a_store_game_is_set_from_its_running_window(window, monkeypatch) -> None:
+    _one_running_game(monkeypatch)
+    game = window._counter_manager.current_game_id
+    window._pick_running_game_exe(game)
+    assert window._database.get_game_detection(game)["exe_path"] == _STORE_EXE
+
+
+def test_a_store_game_can_be_added_from_its_running_window(window, monkeypatch) -> None:
+    import src.ui.main_window as mw
+
+    _one_running_game(monkeypatch)
+    names = []
+    monkeypatch.setattr(mw.QInputDialog, "getText", staticmethod(
+        lambda _p, _t, _l, text="": (names.append(text) or text, True)))
+    monkeypatch.setattr(window, "_suggest_library_setup", lambda *_a: None)
+    window._add_running_game()
+    assert names == ["Forza Horizon 5"]  # the window's title as the name
+    game = window._counter_manager.current_game_id
+    assert window._database.get_game(game)["name"] == "Forza Horizon 5"
+    assert window._database.get_game_detection(game)["exe_path"] == _STORE_EXE
+
+
+def test_no_running_game_says_what_to_do(window, monkeypatch) -> None:
+    import src.ui.main_window as mw
+
+    said = []
+    monkeypatch.setattr(mw, "list_windows", lambda: [])
+    monkeypatch.setattr(mw.QMessageBox, "information",
+                        staticmethod(lambda _p, _t, text: said.append(text)))
+    assert window._choose_running_game() is None and "Start the game" in said[0]
