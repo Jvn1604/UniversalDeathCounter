@@ -754,6 +754,16 @@ class Database:
             )
             return cursor.fetchall()
 
+    def get_death_times(self, game_id: int) -> list[sqlite3.Row]:
+        """``session_id, timestamp`` of every death of a game, oldest first (for play time)."""
+        with self._cursor() as cursor:
+            cursor.execute(
+                "SELECT session_id, timestamp FROM death_events "
+                "WHERE game_id = ? AND kind = ? AND delta > 0 ORDER BY timestamp",
+                (game_id, EVENT_DEATH),
+            )
+            return cursor.fetchall()
+
     def delete_session(self, session_id: int) -> None:
         """Delete a session and (via cascade) its death events."""
         with self._cursor() as cursor:

@@ -166,6 +166,9 @@ class DeathWatcher(QObject):
     """
 
     death_detected = Signal(int)
+    # How alike the screen is to the saved death screen right now (0-1), twice
+    # a second at most: the Detection page shows it next to the threshold.
+    score_changed = Signal(float)
     status_changed = Signal(str)
     activity_changed = Signal(int, str)
     boss_defeated = Signal(int)
@@ -287,7 +290,7 @@ class DeathWatcher(QObject):
         hwnd: int | None = None
         next_lookup = 0.0
         black_since: float | None = None
-        next_recent = next_full = 0.0
+        next_recent = next_full = next_score = 0.0
         ever_seen = False
         loading_frames = pause_frames = 0
         regions: list[Region] | None = None
@@ -447,7 +450,10 @@ class DeathWatcher(QObject):
                     self._report(config, ACTIVITY_PLAYING)
 
             if config.matcher is not None:
-                matched, _score = config.matcher.match(frame)
+                matched, score = config.matcher.match(frame)
+                if time.monotonic() >= next_score:
+                    next_score = time.monotonic() + 0.5
+                    self.score_changed.emit(score)
                 if debouncer.update(matched, time.monotonic()):
                     logger.info("Death screen detected in %s", exe_name)
                     self.death_detected.emit(config.game_id)

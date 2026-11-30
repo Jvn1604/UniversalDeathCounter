@@ -49,6 +49,7 @@ from PySide6.QtGui import (
     QShortcut,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -66,6 +67,7 @@ from PySide6.QtWidgets import (
     QProgressDialog,
     QPushButton,
     QScrollArea,
+    QSlider,
     QSpinBox,
     QStackedWidget,
     QSystemTrayIcon,
@@ -111,11 +113,13 @@ from src.detection.game_window import (
 )
 from src.detection.log_watcher import LogWatchConfig, LogWatcher, compile_death_pattern
 from src.detection.matchers import (
+    OPTION_MATCH_THRESHOLD,
     SOULS_PRESET_EXES,
     DeathTemplate,
     HealthBarMatcher,
     build_matcher,
     build_screen_matcher,
+    match_threshold,
 )
 from src.detection.obs_client import DEFAULT_HOST as OBS_DEFAULT_HOST
 from src.detection.obs_client import DEFAULT_PORT as OBS_DEFAULT_PORT
@@ -225,6 +229,8 @@ from src.utils.constants import (
     SETTING_DEATHS_TXT_ENABLED,
     SETTING_DEATHS_TXT_PATH,
     SETTING_DEATHS_TXT_TEMPLATE,
+    SETTING_DETECT_FLASH,
+    SETTING_DETECT_SOUND,
     SETTING_DETECTION_COOLDOWN,
     SETTING_EDITION_APPLIED,
     SETTING_FEATURE_CONSOLE,
@@ -1433,12 +1439,14 @@ class MainWindow(QMainWindow):
             "sessions": StatTile("Sessions"),
             "bosses": StatTile("Bosses defeated"),
             "worst": StatTile("Most deaths on"),
+            "played": StatTile("Time played"),
+            "rate": StatTile("Deaths per hour"),
             "everything": StatTile("All games"),
         }
         grid = QGridLayout()
         grid.setSpacing(10)
         for index, tile in enumerate(self._stat_tiles.values()):
-            grid.addWidget(tile, index // 3, index % 3)
+            grid.addWidget(tile, index // 4, index % 4)
         layout.addLayout(grid)
 
         layout.addWidget(section_title("Recent deaths"))
@@ -1460,6 +1468,72 @@ class MainWindow(QMainWindow):
         return page
 
     # Detection --------------------------------------------------------
+    def _build_counting_card(self) -> QWidget:
+        """How alike a death screen must be (live score beside it), and proof it counted."""
+        counting, counting_layout = card(margins=18)
+        self._counting_card = counting
+        counting_layout.addWidget(section_title("Counting"))
+        self._match_label = QLabel("Live match: shows while the game is watched.")
+        self._match_label.setTextFormat(Qt.TextFormat.RichText)
+        counting_layout.addWidget(self._match_label)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Counts when the screen matches at least"))
+        self._threshold_slider = QSlider(Qt.Orientation.Horizontal)
+        self._threshold_slider.setRange(60, 95)
+        self._threshold_slider.setToolTip(
+            "Lower: counts even if the death screen looks a bit different (risk: a "
+            "lookalike screen counts). Higher: only a near-exact match counts."
+        )
+        self._threshold_value = QLabel()
+        self._threshold_value.setMinimumWidth(40)
+        self._threshold_slider.valueChanged.connect(
+            lambda v: self._threshold_value.setText(f"{v}%")
+        )
+        self._threshold_slider.sliderReleased.connect(self._save_threshold)
+        self._threshold_slider.valueChanged.connect(
+            lambda _v: None if self._threshold_slider.isSliderDown() else self._save_threshold()
+        )
+        row.addWidget(self._threshold_slider, 1)
+        row.addWidget(self._threshold_value)
+        counting_layout.addLayout(row)
+        hint = QLabel("For saved death screens. Missing deaths? Lower it a little. "
+                      "Counting the wrong screens? Raise it.")
+        hint.setObjectName("Muted")
+        hint.setWordWrap(True)
+        counting_layout.addWidget(hint)
+        feedback = QHBoxLayout()
+        for key, text in ((SETTING_DETECT_SOUND, "Sound when a death is auto-counted"),
+                          (SETTING_DETECT_FLASH, "Flash the overlay")):
+            check = QCheckBox(text)
+            check.setChecked(self._database.get_setting(key, "true") == "true")
+            check.toggled.connect(
+                lambda on, k=key: self._database.set_setting(k, "true" if on else "false")
+            )
+            feedback.addWidget(check)
+            setattr(self, f"_{key}_check", check)
+        feedback.addStretch()
+        counting_layout.addLayout(feedback)
+        return counting
+
+    def _save_threshold(self) -> None:
+        game_id = self._counter_manager.current_game_id
+        if game_id is None or self._database.get_game_detection(game_id) is None:
+            return
+        value = self._threshold_slider.value() / 100
+        if abs(match_threshold(self._database.get_detection_options(game_id)) - value) < 0.005:
+            return
+        self._database.update_detection_options(game_id, **{OPTION_MATCH_THRESHOLD: value})
+        self._configure_detection()
+
+    def _show_match_score(self, score: float) -> None:
+        needed = self._threshold_slider.value()
+        percent = max(0, round(score * 100))
+        color = "#3ad07a" if percent >= needed else dashboard.color("muted")
+        self._match_label.setText(
+            f"Live match: <b style='color: {color};'>{percent}%</b> &nbsp;·&nbsp; "
+            f"counts at {needed}%"
+        )
+
     def _build_detection_page(self) -> QWidget:
         page, layout = self._page_layout()
         layout.addWidget(
@@ -1481,6 +1555,7 @@ class MainWindow(QMainWindow):
         self._detect_page_info.setTextFormat(Qt.TextFormat.RichText)
         status_layout.addWidget(self._detect_page_info)
         layout.addWidget(status)
+        layout.addWidget(self._build_counting_card())
 
         watch, watch_layout = card(margins=18)
         watch_layout.addWidget(section_title("What to watch"))
@@ -2325,9 +2400,13 @@ class MainWindow(QMainWindow):
         tiles["everything"].set_value(str(db.get_total_deaths()))
         self._recent_list.clear()
         if game_id is None:
-            for key in ("total", "today", "sessions", "bosses", "worst"):
+            for key in ("total", "today", "sessions", "bosses", "worst", "played", "rate"):
                 tiles[key].set_value("–")
             return
+        seconds, played_deaths = self._statistics_service.play_time(game_id)
+        hours = seconds / 3600
+        tiles["played"].set_value(f"{int(hours)} h {int(seconds % 3600 // 60)} min")
+        tiles["rate"].set_value(f"{played_deaths / hours:.1f}" if hours >= 0.05 else "–")
         tiles["total"].set_value(str(db.get_total_deaths(game_id)))
         today = datetime.now().date().isoformat()  # local, like the per-day query
         per_day = {row["day"]: row["deaths"] for row in db.get_deaths_per_day(game_id)}
@@ -2361,6 +2440,7 @@ class MainWindow(QMainWindow):
     def _refresh_detection_page(self) -> None:
         game_id = self._counter_manager.current_game_id
         self._watch_card.setVisible(game_id is not None)
+        self._counting_card.setVisible(game_id is not None)
         self._refresh_save_card()  # hidden without a game; saves found since are listed
         if game_id is None:
             self._detect_page_info.setText(
@@ -2395,6 +2475,12 @@ class MainWindow(QMainWindow):
             )
         row_ = self._database.get_game_detection(game_id)
         mode = row_["mode"] if row_ is not None else DETECTION_MODE_OFF
+        self._threshold_slider.blockSignals(True)
+        self._threshold_slider.setValue(
+            round(match_threshold(self._database.get_detection_options(game_id)) * 100)
+        )
+        self._threshold_slider.blockSignals(False)
+        self._threshold_value.setText(f"{self._threshold_slider.value()}%")
         exe = Path(row_["exe_path"]).name if row_ is not None and row_["exe_path"] else "not set"
         display = self._screen_display(game_id)
         watched = f"Display {display} (no .exe)" if display else exe
@@ -2692,6 +2778,7 @@ class MainWindow(QMainWindow):
     # ----------------------------------------------------------------
     def _setup_death_watcher(self) -> None:
         self._death_watcher.status_changed.connect(self._detect_status_label.setText)
+        self._death_watcher.score_changed.connect(self._show_match_score)
         self._death_watcher.status_changed.connect(self._note_detection_trouble)
         self._death_watcher.death_detected.connect(self._on_death_detected)
         self._death_watcher.activity_changed.connect(self._on_game_activity)
@@ -3015,10 +3102,23 @@ class MainWindow(QMainWindow):
         if game_id != self._counter_manager.current_game_id:
             return  # game switched while the frame was being processed
         self._on_increment()
+        self._death_feedback()
         undo_key = self._database.get_setting(SETTING_HOTKEY_UNDO, "f11").upper()
         self._detect_last_label.setText(
             f"Death auto-counted at {datetime.now():%H:%M:%S} ({undo_key} to undo)"
         )
+
+    def _death_feedback(self) -> None:
+        """Proof an auto-counted death landed, even in fullscreen: a sound, an overlay flash."""
+        if self._database.get_setting(SETTING_DETECT_SOUND, "true") == "true":
+            if IS_WINDOWS:
+                import winsound  # standard library: Windows' own sound, nothing bundled
+
+                winsound.PlaySound("SystemAsterisk", winsound.SND_ALIAS | winsound.SND_ASYNC)
+            else:
+                QApplication.beep()
+        if self._database.get_setting(SETTING_DETECT_FLASH, "true") == "true":
+            self._overlay.flash()
 
     def _on_calibrate_hotkey(self) -> None:
         game_id = self._counter_manager.current_game_id

@@ -6,6 +6,16 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+### New
+- **Proof that auto-detect counted:** a sound and a red flash around the
+  overlay when a death is counted by itself, so you know even in fullscreen.
+  Both can be turned off on the Detection page.
+- **Live match score and sensitivity:** the Detection page shows how alike the
+  screen is to your saved death screen right now (*Live match: 62% · counts at
+  80%*), with a slider per game. Missing deaths? Lower it a little; counting the
+  wrong screens? Raise it.
+- **Time played and deaths per hour** on the Stats page.
+
 ## [2.20.0] - 2026-11-12
 
 ### New

@@ -202,6 +202,9 @@ BUG_SHEET_URL: str = (
 SETTING_SAVE_DEATHS_PREFIX: str = "save_deaths_"
 # Overlay design: "classic" or one drawn in src/overlay/designs.py.
 SETTING_OVERLAY_DESIGN: str = "overlay_design"
+# Proof that auto-detect counted a death: a sound, and a flash of the overlay.
+SETTING_DETECT_SOUND: str = "detect_sound"
+SETTING_DETECT_FLASH: str = "detect_flash"
 # A drawn design's own touches ("" = the design's own colour / font).
 SETTING_OVERLAY_DESIGN_ACCENT: str = "overlay_design_accent"
 SETTING_OVERLAY_DESIGN_NUMBER: str = "overlay_design_number"
