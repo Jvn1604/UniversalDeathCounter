@@ -79,11 +79,12 @@ def test_an_auto_counted_death_sounds_and_flashes(window, monkeypatch) -> None:
     monkeypatch.setattr(mw.QApplication, "beep", staticmethod(lambda: sounds.append(1)))
     monkeypatch.setattr(window._overlay, "flash", lambda: flashes.append(1))
     window._on_death_detected(window._counter_manager.current_game_id)
-    assert sounds == [1] and flashes == [1]
+    assert sounds == [1] and flashes  # (the overlay itself shows one ring per moment)
+    before = len(flashes)
     window._detect_sound_check.setChecked(False)
     window._detect_flash_check.setChecked(False)
     window._on_death_detected(window._counter_manager.current_game_id)
-    assert sounds == [1] and flashes == [1]  # both off now
+    assert sounds == [1] and len(flashes) == before  # both off now
     assert window._counter_manager.get_snapshot().total_deaths == 2
 
 

@@ -25,7 +25,8 @@ from PySide6.QtWidgets import (
 from src.ui import icons
 from src.ui.skulls import TIERS, next_tier, skull_pixmap, tier_index
 
-_colors = {"text": "#ececf1", "muted": "#7d8290", "accent": "#ff3d55", "track": "#262833"}
+_colors = {"text": "#ececf1", "muted": "#7d8290", "accent": "#ff3d55", "track": "#262833",
+           "light": ""}
 
 
 def set_colors(text: str, muted: str, accent: str, light: bool) -> None:
@@ -33,7 +34,8 @@ def set_colors(text: str, muted: str, accent: str, light: bool) -> None:
     track = QColor(text)
     track.setAlphaF(0.10 if light else 0.08)
     _colors.update(
-        text=text, muted=muted, accent=accent, track=track.name(QColor.NameFormat.HexArgb)
+        text=text, muted=muted, accent=accent, track=track.name(QColor.NameFormat.HexArgb),
+        light="1" if light else "",
     )
 
 
@@ -206,7 +208,7 @@ class ProgressRing(QWidget):
         painter.setFont(font)
         painter.setPen(QColor(_colors["muted"]))
         caption = QRectF(area.x(), number.bottom(), area.width(), area.height() * 0.22)
-        painter.drawText(caption, Qt.AlignmentFlag.AlignCenter, "BEATEN")
+        painter.drawText(caption, Qt.AlignmentFlag.AlignCenter, "DEFEATED")
         painter.end()
 
 

@@ -221,7 +221,7 @@ class OverlayWindow(CaptureWindow):
 
     def flash(self) -> None:
         """Show that an auto-counted death landed (a red ring, briefly)."""
-        if not self.isVisible():
+        if not self.isVisible() or self._flashing:
             return
         self._flashing = True
         self.update()

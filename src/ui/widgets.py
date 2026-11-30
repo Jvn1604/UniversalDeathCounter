@@ -8,6 +8,8 @@ colors and fonts apply to them automatically.
 
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
@@ -241,6 +243,14 @@ class ActionButton(QPushButton):
         self._key.setText(key)
         self._key.setVisible(bool(key))
 
+    def mark_key_taken(self, taken: bool) -> None:
+        """Another program holds this key: the chip turns amber and says so."""
+        self._key.setProperty("taken", taken)
+        self._key.setToolTip(f"{self._key.text()} is used by another app: it doesn't count "
+                             "from the game right now." if taken else "")
+        self._key.style().unpolish(self._key)
+        self._key.style().polish(self._key)
+
 
 class HeroCard(QFrame):
     """
@@ -396,7 +406,7 @@ class UpdateCard(QFrame):
         self._state = state
         _icon_name, _color, title = self._LOOK[state]
         available = state == "available"
-        self._title.setText(f"{latest} is out!" if available else title)
+        self._title.setText(f"Version {latest} is out!" if available else title)
         self._detail.setText(f"You have v{self._version}")
         self.button.setText(f" Update to {latest}")
         self.button.setVisible(available)
@@ -711,6 +721,15 @@ class Toast(QFrame):
         if callback is not None:
             callback()
 
+    def enterEvent(self, event) -> None:  # noqa: N802 - Qt override
+        self._timer.stop()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802 - Qt override
+        if self.isVisible() and self._left > 0:
+            self._timer.start()
+        super().leaveEvent(event)
+
     def _place(self) -> None:
         parent = self.parentWidget()
         width = min(max(self.sizeHint().width(), 320), parent.width() - 40)
@@ -772,7 +791,8 @@ def drawable(text: str) -> str:
             if not known:
                 continue
         kept.append(char)
-    return " ".join("".join(kept).split())  # no double spaces where emoji were
+    # No double spaces where emoji were; line breaks stay (What's New is Markdown).
+    return re.sub(r"(?<=\S) {2,}", " ", "".join(kept)).strip()
 
 
 def section_title(text: str) -> QLabel:

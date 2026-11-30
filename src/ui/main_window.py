@@ -61,6 +61,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -198,7 +199,6 @@ from src.ui.widgets import (
 from src.utils import artwork, changelog, presets, save_files
 from src.utils.backgrounds import cover, load_background
 from src.utils.constants import (
-    ACCENT_COLOR,
     APP_BRAND,
     APP_NAME,
     APP_SHORT_NAME,
@@ -598,6 +598,7 @@ class MainWindow(QMainWindow):
         self._recovery_timer = QTimer(self)
         self._recovery_timer.setSingleShot(True)
         self._recovery_timer.timeout.connect(self._offer_run_recovery)
+        icons.name_icon_buttons(self)
         QTimer.singleShot(2500, self._whats_new_after_update)
         if self._moved_on_start:
             self._note(
@@ -688,6 +689,8 @@ class MainWindow(QMainWindow):
                 if name == DEFAULT_PROFILE_NAME and not self._profile_has_games(name):
                     label = f"{name} (no game)"
                 combo.addItem(game_icon, label, userData=name)
+            combo.addItem(icons.icon("plus", icons.color(icons.NORMAL), size=16),
+                          "Add a game…", userData=_ADD_GAME_SENTINEL)
             combo.setCurrentIndex(max(combo.findData(active), 0))
             combo.blockSignals(False)
         for name in self._profile_manager.list_profiles():
@@ -696,9 +699,11 @@ class MainWindow(QMainWindow):
             action.setChecked(name == active)
             action.triggered.connect(lambda _=False, n=name: self._switch_profile(n))
         self._profile_menu.addSeparator()
-        new_action = self._profile_menu.addAction("New Profile…")
+        add_action = self._profile_menu.addAction("Add a Game…")
+        add_action.triggered.connect(lambda: self._show_add_game_menu(self._profile_combo))
+        new_action = self._profile_menu.addAction("New Empty Profile…")
         new_action.triggered.connect(self._create_profile)
-        delete_action = self._profile_menu.addAction("Delete Profile…")
+        delete_action = self._profile_menu.addAction("Delete a Game's Profile…")
         delete_action.triggered.connect(self._delete_profile)
 
     # ----------------------------------------------------------------
@@ -800,10 +805,8 @@ class MainWindow(QMainWindow):
             "and detection setup. Your keys and look are the same in all of them."
         )
         self._profile_combo.setMinimumWidth(210)
-        self._profile_combo.activated.connect(
-            lambda index: self._switch_profile(self._profile_combo.itemData(index))
-        )
-        profile_button = self._top_button("users", "Profiles: switch, add or delete")
+        self._profile_combo.activated.connect(self._on_profile_box)
+        profile_button = self._top_button("users", "Games and profiles: switch, add or delete")
         profile_button.setMenu(self._profile_menu)
         self._bell = NotificationBell()
         for text, icon, label, action in getattr(self, "_early_notes", []):
@@ -1052,7 +1055,7 @@ class MainWindow(QMainWindow):
         week_layout.addWidget(self._week_chart, 1)
 
         # Bosses beaten: the ring shows the count (the tile's own value would repeat it).
-        self._home_bosses = StatTile("Bosses beaten")
+        self._home_bosses = StatTile("Bosses defeated")
         self._home_bosses.value.hide()
         self._boss_ring = ProgressRing(diameter=96)
         self._home_bosses.layout().addStretch()
@@ -1067,9 +1070,9 @@ class MainWindow(QMainWindow):
         detect_layout.addWidget(section_title("Auto-detect"))
         self._home_detect = StatusPill("Auto-detect off")
         self._home_detect.setWordWrap(True)
-        detect_layout.addWidget(self._home_detect, 0, Qt.AlignmentFlag.AlignLeft)
+        detect_layout.addWidget(self._home_detect)  # no alignment: long text wraps
         detect_layout.addStretch()
-        detect_button = QPushButton(" Detection")
+        detect_button = QPushButton(" Open Detection")
         detect_button.setObjectName("GhostButton")
         icons.set_icon(detect_button, "scan-eye", size=16)
         detect_button.clicked.connect(lambda: self._show_page(_PAGE_DETECTION))
@@ -1107,7 +1110,7 @@ class MainWindow(QMainWindow):
         text.setWordWrap(True)
         welcome_layout.addWidget(text)
         welcome_layout.addSpacing(6)
-        from_exe = QPushButton(" Pick the Game's .exe")
+        from_exe = QPushButton(" Pick the Game's .exe…")
         from_exe.setObjectName("AccentButton")
         icons.set_icon(from_exe, "folder-open", icons.ACCENT, size=17)
         from_exe.setToolTip("Best: auto-detect can then follow the game.")
@@ -1165,7 +1168,7 @@ class MainWindow(QMainWindow):
         for name in get_template_names():
             ready.addAction(name, lambda n=name: self._add_template_game(n))
         menu.addSeparator()
-        menu.addAction("Show me how (guide)", lambda: self.maybe_show_welcome(force=True))
+        menu.addAction("Open the Guide", lambda: self.maybe_show_welcome(force=True))
         menu.exec(anchor.mapToGlobal(QPoint(0, anchor.height() + 4)))
 
     # Death Counter ----------------------------------------------------
@@ -1209,7 +1212,7 @@ class MainWindow(QMainWindow):
             button.setObjectName("IconButton")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             icons.set_icon(button, icon_name)
-        manage_button = QPushButton(" Games && Bosses")
+        manage_button = QPushButton(" Games && Bosses…")
         manage_button.setObjectName("GhostButton")
         manage_button.setToolTip("Add, rename and delete games and bosses; boss lists")
         icons.set_icon(manage_button, "library", size=17)
@@ -1222,11 +1225,14 @@ class MainWindow(QMainWindow):
         boss_layout.addWidget(self._boss_combo, 1)
         for button in (self._prev_boss_btn, self._next_boss_btn, self._defeated_btn):
             boss_layout.addWidget(button)
-        game_field = field("Game", self._game_combo)
+        # The game is picked in the top bar (each game has its own profile);
+        # _game_combo stays as hidden state for the rest of the window.
+        self._game_combo.setParent(self)
+        self._game_combo.hide()
         boss_field = field("Boss", boss_row)
         selectors = ResponsiveGrid(
-            [game_field, boss_field, manage_button],
-            stretch=(2, 3, 0),
+            [boss_field, manage_button],
+            stretch=(5, 0),
             spacing=14,
             align={manage_button: Qt.AlignmentFlag.AlignBottom},
         )
@@ -1332,7 +1338,7 @@ class MainWindow(QMainWindow):
         status_layout.addWidget(self._detect_last_label)
         layout.addWidget(status)
 
-        set_count_btn = QPushButton(" Set Exact Count")
+        set_count_btn = QPushButton(" Set Exact Count…")
         set_count_btn.setObjectName("GhostButton")
         icons.set_icon(set_count_btn, "pencil", size=16)
         set_count_btn.clicked.connect(self._on_set_count)
@@ -1417,10 +1423,10 @@ class MainWindow(QMainWindow):
         )
         self._timer_window_btn.clicked.connect(self._toggle_timer_window)
         self._timer_window.visibility_changed.connect(self._timer_window_btn.set_on)
-        splits_button = QPushButton(" Edit Splits")
+        splits_button = QPushButton(" Edit Splits…")
         icons.set_icon(splits_button, "list-ordered", size=16)
         splits_button.clicked.connect(self._open_splits_dialog)
-        history_button = QPushButton(" Run History && Records")
+        history_button = QPushButton(" Run History && Records…")
         icons.set_icon(history_button, "history", size=16)
         history_button.clicked.connect(self._open_run_history)
         layout.addLayout(row(self._timer_window_btn, splits_button, history_button))
@@ -1446,7 +1452,7 @@ class MainWindow(QMainWindow):
             "worst": StatTile("Most deaths on"),
             "played": StatTile("Time played"),
             "rate": StatTile("Deaths per hour"),
-            "everything": StatTile("All games"),
+            "everything": StatTile("Deaths, all games"),
         }
         grid = QGridLayout()
         grid.setSpacing(10)
@@ -1478,7 +1484,7 @@ class MainWindow(QMainWindow):
         counting, counting_layout = card(margins=18)
         self._counting_card = counting
         counting_layout.addWidget(section_title("Counting"))
-        self._match_label = QLabel("Live match: shows while the game is watched.")
+        self._match_label = QLabel("Live match: shows here while DUDC watches the game.")
         self._match_label.setTextFormat(Qt.TextFormat.RichText)
         counting_layout.addWidget(self._match_label)
         row = QHBoxLayout()
@@ -1507,7 +1513,8 @@ class MainWindow(QMainWindow):
         hint.setWordWrap(True)
         counting_layout.addWidget(hint)
         feedback = QHBoxLayout()
-        for key, text in ((SETTING_DETECT_SOUND, "Sound when a death is auto-counted"),
+        for key, text in ((SETTING_DETECT_SOUND,
+                           "Play a sound when a death is counted automatically"),
                           (SETTING_DETECT_FLASH, "Flash the overlay")):
             check = QCheckBox(text)
             check.setChecked(self._database.get_setting(key, "true") == "true")
@@ -1533,10 +1540,12 @@ class MainWindow(QMainWindow):
     def _show_match_score(self, score: float) -> None:
         needed = self._threshold_slider.value()
         percent = max(0, round(score * 100))
-        color = "#3ad07a" if percent >= needed else dashboard.color("muted")
+        ok = percent >= needed
+        green = "#157a41" if dashboard.color("light") else "#3ad07a"
+        color = green if ok else dashboard.color("muted")
         self._match_label.setText(
-            f"Live match: <b style='color: {color};'>{percent}%</b> &nbsp;·&nbsp; "
-            f"counts at {needed}%"
+            f"Live match: <b style='color: {color};'>{percent}%</b>"
+            f"{' (would count)' if ok else ''} &nbsp;·&nbsp; counts at {needed}%"
         )
 
     def _build_detection_page(self) -> QWidget:
@@ -1615,7 +1624,7 @@ class MainWindow(QMainWindow):
         self._watch_card = watch
         layout.addWidget(watch)
 
-        setup_button = QPushButton(" Set Up Detection")
+        setup_button = QPushButton(" Set Up Detection…")
         setup_button.setObjectName("AccentButton")
         icons.set_icon(setup_button, "wand-sparkles", icons.ACCENT, size=16)
         setup_button.clicked.connect(self._open_auto_detect_window)
@@ -1626,10 +1635,10 @@ class MainWindow(QMainWindow):
             "from the last few seconds (or a screenshot)."
         )
         capture_button.clicked.connect(self._open_death_screen_dialog)
-        self._pause_btn_detect = QPushButton(" Pause")
+        self._pause_btn_detect = QPushButton(" Pause Auto-detect")
         icons.set_icon(self._pause_btn_detect, "pause", size=16)
         self._pause_btn_detect.clicked.connect(self._toggle_detection_pause)
-        library_button = QPushButton(" Setups Library")
+        library_button = QPushButton(" Setups Library…")
         icons.set_icon(library_button, "library", size=16)
         library_button.setToolTip(
             "Ready-made setups from other players: deaths count with no calibrating. "
@@ -1891,9 +1900,10 @@ class MainWindow(QMainWindow):
         self._phone_link.setWordWrap(True)
         copy_link = QPushButton(" Copy Link")
         icons.set_icon(copy_link, "copy", size=16)
-        copy_link.clicked.connect(
-            lambda: QGuiApplication.clipboard().setText(self._phone_remote.url())
-        )
+        copy_link.clicked.connect(lambda: (
+            QGuiApplication.clipboard().setText(self._phone_remote.url()),
+            self._toast.say("Link copied: open it on your phone", icon="copy"),
+        ))
         new_link = QPushButton(" New Link")
         new_link.setObjectName("GhostButton")
         new_link.setToolTip("Make a new link: phones with the old one stop working")
@@ -1953,7 +1963,7 @@ class MainWindow(QMainWindow):
         self._stop_window_btn.setObjectName("GhostButton")
         icons.set_icon(self._stop_window_btn, "x", size=16)
         self._stop_window_btn.clicked.connect(self._stop_console_window)
-        setup = QPushButton(" Set Up Detection")
+        setup = QPushButton(" Set Up Detection…")
         icons.set_icon(setup, "wand-sparkles", size=16)
         setup.clicked.connect(self._open_auto_detect_window)
         capture_layout.addLayout(row(use_window, setup, self._stop_window_btn))
@@ -2060,7 +2070,7 @@ class MainWindow(QMainWindow):
         game_id = self._counter_manager.current_game_id
         choice = self._window_combo.currentData()
         if game_id is None:
-            QMessageBox.information(self, "Select a Game", "Select or add your game first.")
+            QMessageBox.information(self, "Select a Game", "Select or add a game first.")
             return
         if not choice:
             return
@@ -2120,7 +2130,7 @@ class MainWindow(QMainWindow):
         game_id = self._counter_manager.current_game_id
         source = self._obs_source_combo.currentText()
         if game_id is None:
-            QMessageBox.information(self, "Select a Game", "Select or add your game first.")
+            QMessageBox.information(self, "Select a Game", "Select or add a game first.")
             return
         if not source:
             QMessageBox.information(self, "Connect First", "Connect to OBS, then pick a source.")
@@ -2430,7 +2440,7 @@ class MainWindow(QMainWindow):
         tiles["sessions"].set_value(str(db.get_total_sessions(game_id)))
         bosses = db.get_bosses(game_id)
         beaten = sum(1 for boss in bosses if boss["defeated"])
-        tiles["bosses"].set_value(f"{beaten} / {len(bosses)}" if bosses else "–")
+        tiles["bosses"].set_value(f"{beaten}/{len(bosses)}" if bosses else "–")
         totals = [row for row in db.get_boss_death_totals(game_id) if row["total"] > 0]
         if totals:
             worst = max(totals, key=lambda row: row["total"])
@@ -2444,10 +2454,12 @@ class MainWindow(QMainWindow):
                 continue
             when = datetime.fromisoformat(event["timestamp"]).astimezone()
             where = event["boss_name"] or "No boss"
-            text = f"†  {when:%a %H:%M}   ·   {where}"
+            text = f"{when:%a %H:%M}   ·   {where}"
             if event["note"]:
                 text += f"   ·   {event['note']}"
-            self._recent_list.addItem(text)
+            self._recent_list.addItem(
+                QListWidgetItem(icons.icon("skull", icons.color(icons.NORMAL), size=14), text)
+            )
             if self._recent_list.count() >= 15:
                 break
         if self._recent_list.count() == 0:
@@ -2510,8 +2522,8 @@ class MainWindow(QMainWindow):
             f"{self._detection_next_step(game_id, mode, counts[SCREEN_DEATH])}"
             f"<b>Method:</b> {_MODE_NAMES.get(mode, mode)} &nbsp; · &nbsp; "
             f"<b>Watching:</b> {watched}<br>"
-            f"<b>Saved screens:</b> {counts[SCREEN_DEATH]} death · "
-            f"{counts[SCREEN_VICTORY]} boss victory · {counts[SCREEN_PAUSE]} pause/loading"
+            f"<b>Saved screens:</b> death {counts[SCREEN_DEATH]} · "
+            f"boss victory {counts[SCREEN_VICTORY]} · pause/loading {counts[SCREEN_PAUSE]}"
         )
 
     def _detection_next_step(self, game_id: int, mode: str, death_screens: int) -> str:
@@ -2534,7 +2546,8 @@ class MainWindow(QMainWindow):
         else:
             step = (f"Step 3 of 3: ready. Die once: the count goes up by itself "
                     f"(<b>{undo}</b> takes back a wrong one).")
-        return f"<span style='color: {ACCENT_COLOR}; font-weight: 600;'>{step}</span><br>"
+        number, _colon, rest = step.partition(":")
+        return f"<b>{number}:</b>{rest}<br>"
 
     # ----------------------------------------------------------------
     # System tray
@@ -2557,13 +2570,13 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         plus_action = menu.addAction("+1 Death")
         plus_action.triggered.connect(self._on_increment)
-        minus_action = menu.addAction("-1 Death")
+        minus_action = menu.addAction("−1 Death")
         minus_action.triggered.connect(self._on_decrement)
         undo_action = menu.addAction("Undo")
         undo_action.triggered.connect(self._on_undo)
         defeated_action = menu.addAction("Boss Defeated")
         defeated_action.triggered.connect(lambda: self._defeat_current_boss(detected=False))
-        pause_action = menu.addAction("Pause / Resume Auto-Detect")
+        pause_action = menu.addAction("Pause / Resume Auto-detect")
         pause_action.triggered.connect(self._toggle_detection_pause)
         menu.addSeparator()
         split_action = menu.addAction("Timer: Start / Split")
@@ -2690,10 +2703,12 @@ class MainWindow(QMainWindow):
         ):
             button.set_key(key(action))
             button.setToolTip(tooltip(action, text))
-        self._pause_btn.setToolTip(
-            tooltip("pause_detection", "Pause/resume auto-detection (cutscenes, co-op…)")
-        )
+        for pause in (self._pause_btn, self._pause_btn_detect):
+            pause.setToolTip(
+                tooltip("pause_detection", "Pause/resume auto-detect (cutscenes, co-op…)")
+            )
         self._prev_boss_btn.setToolTip(tooltip("prev_boss", "Previous boss"))
+        QTimer.singleShot(0, lambda: icons.name_icon_buttons(self))  # tooltips just changed
         self._next_boss_btn.setToolTip(tooltip("next_boss", "Next boss not yet defeated"))
         self._defeated_btn.setToolTip(
             tooltip("boss_defeated", "Boss defeated: mark it beaten and move to the next boss")
@@ -2763,8 +2778,19 @@ class MainWindow(QMainWindow):
 
     def _on_hotkeys_recovered(self, freed: list) -> None:
         keys = ", ".join(key.upper() for _action, key in freed)
+        self._mark_taken_keys({action for action, _key in freed}, False)
         self._toast.say(f"{keys} works now: the other program let go of it", icon="keyboard")
         self._note(f"{keys} works again: the other program let go of it.", "keyboard")
+
+    def _mark_taken_keys(self, actions: set[str], taken: bool) -> None:
+        """Warning-coloured key chips for keys another program holds (cleared once free)."""
+        buttons = {"increment": getattr(self, "_plus_btn", None),
+                   "decrement": getattr(self, "_minus_btn", None),
+                   "undo": getattr(self, "_undo_btn", None)}
+        for action in actions:
+            button = buttons.get(action)
+            if button is not None:
+                button.mark_key_taken(taken)
 
     def _note_detection_trouble(self, status: str) -> None:
         """Auto-detect statuses worth keeping in the bell (the rest only show on the page)."""
@@ -2781,7 +2807,8 @@ class MainWindow(QMainWindow):
             f"launcher) is using it. {APP_SHORT_NAME} keeps trying and tells you when it "
             "works, or pick a different key in Settings → Controls."
         )
-        self._note(f"Taken by another program: {keys}. {APP_SHORT_NAME} keeps trying.",
+        self._mark_taken_keys({action for action, _key in failures}, True)
+        self._note(f"Another app is using {keys}. {APP_SHORT_NAME} keeps trying.",
                    "keyboard", "Change Keys",
                    lambda: self._open_settings_window(SettingsWindow.TAB_CONTROLS))
         if self._tray is not None:
@@ -2962,14 +2989,16 @@ class MainWindow(QMainWindow):
 
         self._reload_bosses(game_id)  # show it beaten, still on this boss
         if settings.get(SETTING_BOSS_AUTO_ADVANCE, "true") == "true":
-            self._select_adjacent_boss(+1)
+            self._select_adjacent_boss(+1, say=False)
 
         plural = "" if deaths == 1 else "s"
         message = f"{boss['name']} defeated after {deaths} death{plural}!"
         if split:
             message += " Split recorded."
         self._detect_last_label.setText(
-            message + (" Wrong? Unmark it in Games & Bosses on the Home page." if detected else "")
+            message
+            + (" Wrong? Unmark it in Games & Bosses on the Death Counter page."
+               if detected else "")
         )
         self._notify(message, 6000)
         self._configure_detection()  # watch for the next boss's victory instead
@@ -2997,11 +3026,11 @@ class MainWindow(QMainWindow):
         options = self._database.get_detection_options(game_id)
         log_path = str(options.get("log_path") or "")
         if not log_path:
-            return None, "Log detection: choose the game's log file in Auto-Detect…"
+            return None, "Log detection: choose the game's log file in Set Up Detection."
         try:
             pattern = compile_death_pattern(str(options.get("log_pattern") or ""))
         except ValueError:
-            return None, "Log detection: set the death text in Auto-Detect…"
+            return None, "Log detection: type the death text in Set Up Detection."
         return LogWatchConfig(game_id=game_id, log_path=log_path, pattern=pattern), None
 
     def _toggle_detection_pause(self) -> None:
@@ -3009,14 +3038,13 @@ class MainWindow(QMainWindow):
         for button in (self._pause_btn, self._pause_btn_detect):
             button.setText(" Resume" if self._detection_paused else " Pause")
             icons.set_icon(button, "play" if self._detection_paused else "pause", size=16)
+        self._pause_btn_detect.setText(
+            " Resume Auto-detect" if self._detection_paused else " Pause Auto-detect"
+        )
         self._configure_detection()
-        if self._tray is not None:  # the hotkey is usually pressed in-game
-            self._tray.showMessage(
-                APP_BRAND,
-                "Auto-detect paused" if self._detection_paused else "Auto-detect resumed",
-                QSystemTrayIcon.MessageIcon.Information,
-                2000,
-            )
+        # The hotkey is usually pressed in the game: the window, else the tray.
+        self._notify("Auto-detect paused" if self._detection_paused else "Auto-detect resumed",
+                     2000)
 
     def _check_game_launches(self) -> None:
         """
@@ -3890,6 +3918,9 @@ class MainWindow(QMainWindow):
         self._home_today.set_value(str(max(today_deaths, 0)))
         self._home_session.set_value(str(snapshot.session_deaths))
         self._home_total.set_value(str(snapshot.total_deaths))
+        shown = self._database.get_setting(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE)
+        self._home_session.setVisible(shown != "session")  # Now Playing shows it already
+        self._home_total.setVisible(shown != "total")
         bosses = self._database.get_bosses(game_id)
         beaten = sum(1 for boss in bosses if boss["defeated"])
         self._home_bosses.set_value(f"{beaten}/{len(bosses)}" if bosses else "–")
@@ -4071,7 +4102,7 @@ class MainWindow(QMainWindow):
         try:
             self._database.rename_game(game_id, name.strip())
         except (ValueError, sqlite3.Error) as exc:
-            QMessageBox.warning(self, "Could Not Rename", f"{exc}\n\nIs the name already used?")
+            QMessageBox.warning(self, "Couldn't Rename", f"{exc}\n\nIs the name already used?")
             return
         self._reload_games(select_game_id=game_id)
         self._toast.say(f"Game renamed to {name.strip()}", icon="pencil")
@@ -4087,7 +4118,7 @@ class MainWindow(QMainWindow):
         try:
             self._database.rename_boss(boss_id, name.strip())
         except (ValueError, sqlite3.Error) as exc:
-            QMessageBox.warning(self, "Could Not Rename", f"{exc}\n\nIs the name already used?")
+            QMessageBox.warning(self, "Couldn't Rename", f"{exc}\n\nIs the name already used?")
             return
         self._reload_bosses(self._counter_manager.current_game_id)
         self._toast.say(f"Boss renamed to {name.strip()}", icon="pencil")
@@ -4105,6 +4136,16 @@ class MainWindow(QMainWindow):
     # ----------------------------------------------------------------
     # Profiles
     # ----------------------------------------------------------------
+    def _on_profile_box(self, index: int) -> None:
+        name = self._profile_combo.itemData(index)
+        if name == _ADD_GAME_SENTINEL:
+            self._rebuild_profile_menu()  # back on the game being played
+            self._show_add_game_menu(self._profile_combo)
+            return
+        if name != self._profile_manager.active_profile:
+            self._switch_profile(name)
+            self._toast.say(f"Now playing: {name}", icon="gamepad-2")
+
     def _games_into_own_profiles(self) -> int:
         """
         At start: every game in a profile of its own (moving any that share one,
@@ -4236,7 +4277,7 @@ class MainWindow(QMainWindow):
         try:
             self._profile_manager.create_profile(name.strip())
         except ValueError as exc:
-            QMessageBox.warning(self, "Could not create profile", str(exc))
+            QMessageBox.warning(self, "Couldn't Create Profile", str(exc))
             return
         self._rebuild_profile_menu()
         self._toast.say(f"Profile created: {name.strip()}", icon="users")
@@ -4252,7 +4293,8 @@ class MainWindow(QMainWindow):
         ]
         if not candidates:
             QMessageBox.information(
-                self, "No Profiles", "There are no deletable profiles (Default is protected)."
+                self, "No Profiles",
+                "There's no profile to delete. The Default profile can't be deleted.",
             )
             return
         name, ok = QInputDialog.getItem(
@@ -4263,7 +4305,8 @@ class MainWindow(QMainWindow):
         confirm = QMessageBox.warning(
             self,
             "Delete Profile",
-            f"Delete profile '{name}' and its entire database? This cannot be undone.",
+            f"Delete profile '{name}' with all its games, deaths and settings? "
+            "This can't be undone.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -4275,13 +4318,15 @@ class MainWindow(QMainWindow):
         try:
             self._profile_manager.delete_profile(name)
         except ValueError as exc:
-            QMessageBox.warning(self, "Could not delete profile", str(exc))
+            QMessageBox.warning(self, "Couldn't Delete Profile", str(exc))
         self._rebuild_profile_menu()
 
     # ----------------------------------------------------------------
     # Data loading
     # ----------------------------------------------------------------
     def _reload_games(self, select_game_id: int | None = None) -> None:
+        if hasattr(self, "_profile_combo"):
+            self._rebuild_profile_menu()
         self._game_combo.blockSignals(True)
         self._game_combo.clear()
         games = self._database.get_games()
@@ -4348,7 +4393,7 @@ class MainWindow(QMainWindow):
         self._boss_combo.blockSignals(False)
         self._on_boss_changed(index)
 
-    def _select_adjacent_boss(self, step: int) -> None:
+    def _select_adjacent_boss(self, step: int, say: bool = True) -> None:
         """Select the next (+1) or previous (-1) boss, skipping defeated ones."""
         combo = self._boss_combo
         index = combo.currentIndex() + step
@@ -4359,6 +4404,9 @@ class MainWindow(QMainWindow):
                 combo.setCurrentIndex(index)  # the overlay shows the new boss
                 return
             index += step
+        if say:
+            self._notify("No more bosses to go to." if step > 0
+                         else "Already at the first boss.", 2500)
 
     # ----------------------------------------------------------------
     # Selector event handlers
@@ -4417,9 +4465,19 @@ class MainWindow(QMainWindow):
         if self._counter_manager.current_game_id is None:
             self._say_no_game()
             return
-        # Only a speedrun needs the count from before (a full snapshot is 3 queries).
-        before = self._session_manager.get_session_deaths() if self._speedrun is not None else 0
+        was = self._counter_manager.get_snapshot()
+        before = was.session_deaths
         snapshot = action()
+        counts = (snapshot.session_deaths, snapshot.total_deaths, snapshot.boss_deaths)
+        if counts == (was.session_deaths, was.total_deaths, was.boss_deaths):
+            self._notify("Nothing to undo." if action == self._counter_manager.undo
+                         else "This session is at 0: nothing to take off (Set Exact Count "
+                         "changes the all-time total).", 3000)
+            return
+        self._bump_counter(up=snapshot.total_deaths > was.total_deaths)
+        if not self.isActiveWindow() and self._database.get_setting(
+                SETTING_DETECT_FLASH, "true") == "true":
+            self._overlay.flash()  # a key pressed in the game: proof it counted
         if self._speedrun is not None:
             self._speedrun.add_deaths(
                 self._counter_manager.current_game_id, snapshot.session_deaths - before
@@ -4428,6 +4486,16 @@ class MainWindow(QMainWindow):
                 self._autosave()
             self._timer_window.refresh()
         self._apply_snapshot(snapshot)
+
+    def _bump_counter(self, up: bool) -> None:
+        """The big number lights up for a moment (accent for +1, muted for -1/undo)."""
+        label = self._counter_label
+        label.setProperty("bump", "up" if up else "down")
+        label.style().unpolish(label)
+        label.style().polish(label)
+        QTimer.singleShot(260, lambda: (label.setProperty("bump", ""),
+                                        label.style().unpolish(label),
+                                        label.style().polish(label)))
 
     def _say_no_game(self) -> None:
         """A death key with no game picked: say so, where the player will see it."""
@@ -4452,31 +4520,44 @@ class MainWindow(QMainWindow):
         else:
             self._toast.say(message, icon="gamepad-2")
 
+    def _confirm(self, title: str, text: str, action: str) -> bool:
+        """
+        A destructive action: its button names it, and Cancel is the default,
+        so a stray Enter from the game can't wipe anything.
+        """
+        box = QMessageBox(QMessageBox.Icon.Warning, title, text, parent=self)
+        do_it = box.addButton(action, QMessageBox.ButtonRole.DestructiveRole)
+        do_it.setObjectName("DangerButton")
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        return box.clickedButton() is do_it
+
     def _on_reset_session(self) -> None:
-        confirm = QMessageBox.question(
-            self,
-            "Reset Session",
-            "Start the session count over at 0?\n\n"
-            "The all-time total and boss counts keep these deaths.",
-        )
-        if confirm == QMessageBox.StandardButton.Yes:
+        before = self._counter_manager.get_snapshot().session_deaths
+        if self._confirm("Reset Session", f"Start the session count ({before}) over at 0?\n\n"
+                         "The all-time total and boss counts keep these deaths.",
+                         "Reset Session"):
             self._apply_snapshot(self._counter_manager.reset_session())
-            self._toast.say("New session started at 0", icon="rotate-ccw")
+            self._toast.show_message(
+                "New session started at 0", "Undo",
+                lambda: self._apply_snapshot(self._counter_manager.set_session_count(before)),
+                seconds=10, icon="rotate-ccw",
+            )
 
     def _on_reset_total(self) -> None:
-        confirm = QMessageBox.question(
-            self,
-            "Reset Total",
-            "Set this game's all-time total to 0?\n\n"
-            "The session count and boss counts stay as they are.",
-        )
-        if confirm == QMessageBox.StandardButton.Yes:
+        before = self._counter_manager.get_snapshot().total_deaths
+        if self._confirm("Reset Total", f"Set this game's all-time total ({before}) to 0?\n\n"
+                         "The session count and boss counts stay as they are.", "Reset Total"):
             self._apply_snapshot(self._counter_manager.reset_total())
-            self._toast.say("All-time total set to 0", icon="trash-2")
+            self._toast.show_message(
+                "All-time total set to 0", "Undo",
+                lambda: self._apply_snapshot(self._counter_manager.set_total_count(before)),
+                seconds=10, icon="trash-2",
+            )
 
     def _on_set_count(self) -> None:
         if self._counter_manager.current_game_id is None:
-            QMessageBox.information(self, "Select a Game", "Select a game first.")
+            QMessageBox.information(self, "Select a Game", "Select or add a game first.")
             return
         snapshot = self._counter_manager.get_snapshot()
         choices = ["This session", "All-time total"]
@@ -4505,6 +4586,7 @@ class MainWindow(QMainWindow):
     def _show_counter_source_menu(self) -> None:
         current = self._database.get_setting(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE)
         menu = QMenu(self)
+        menu.addSection("Big number, overlay and mini mode show:")
         group = QActionGroup(menu)
         for value, text in (
             ("total", "All-time deaths in this game"),
@@ -4520,8 +4602,9 @@ class MainWindow(QMainWindow):
             action.setChecked(value == current)
             group.addAction(action)
             action.triggered.connect(
-                lambda _=False, v=value: self._set_overlay_setting(
-                    SETTING_OVERLAY_COUNTER_SOURCE, v
+                lambda _=False, v=value, t=text: (
+                    self._set_overlay_setting(SETTING_OVERLAY_COUNTER_SOURCE, v),
+                    self._toast.say(f"Now showing: {t}", icon="layers"),
                 )
             )
         caption = self._counter_caption
@@ -4583,6 +4666,10 @@ class MainWindow(QMainWindow):
             else "Select a boss to count deaths against it."
         )
         self._tile_total.set_value(str(snapshot.total_deaths))
+        # The big number already shows one of these: its tile would repeat it.
+        for tile, shows in ((self._tile_session, "session"), (self._tile_boss, "boss"),
+                            (self._tile_total, "total")):
+            tile.setVisible(source != shows)
         if self._pages.currentIndex() == _PAGE_STATS:
             self._refresh_stats_page()
         self._overlay.update_counters(snapshot)
@@ -4923,20 +5010,12 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Export Failed", str(exc))
 
     def _clear_all_data(self) -> None:
-        confirm = QMessageBox.warning(
-            self,
-            "Clear All Data",
-            "This will permanently delete every game, boss, session, and death event\n"
-            "in the CURRENT profile.\n\n"
-            "A copy is saved first in the Saved Progress folder (Load Progress\n"
-            "brings it back).\n\n"
-            "Are you sure?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if confirm != QMessageBox.StandardButton.Yes:
+        if not self._confirm("Clear All Data",
+                             "Delete every game, boss, session and death in this profile?\n\n"
+                             "A copy is saved first in the Saved Progress folder, so Load "
+                             "Save can bring it back.", "Delete Everything"):
             return
-        # A copy first, in Saved Progress: Load Progress brings it all back.
+        # A copy first, in Saved Progress: Load Save brings it all back.
         backup = None
         if self._database.get_games():
             folder = save_files.saves_folder(self._database.path)
@@ -4953,7 +5032,7 @@ class MainWindow(QMainWindow):
                        "back).", "trash-2", "Open Folder", self._open_saves_folder)
         self._toast.say(
             "All games, bosses and deaths of this profile deleted"
-            + (". A copy is in Saved Progress (Load Progress brings it back)" if backup else ""),
+            + (". A copy is in Saved Progress (Load Save brings it back)" if backup else ""),
             icon="trash-2",
         )
 
@@ -4972,7 +5051,7 @@ class MainWindow(QMainWindow):
     def _open_auto_detect_window(self) -> None:
         game_id = self._counter_manager.current_game_id
         if game_id is None:
-            QMessageBox.information(self, "Select a Game", "Select a game first.")
+            QMessageBox.information(self, "Select a Game", "Select or add a game first.")
             return
         dialog = AutoDetectWindow(
             self._database,
@@ -4988,7 +5067,7 @@ class MainWindow(QMainWindow):
     def _open_death_log(self) -> None:
         game_id = self._counter_manager.current_game_id
         if game_id is None:
-            QMessageBox.information(self, "Select a Game", "Select a game first.")
+            QMessageBox.information(self, "Select a Game", "Select or add a game first.")
             return
         dialog = DeathLogWindow(
             self._database, game_id, self._game_combo.currentText(), parent=self
@@ -5062,7 +5141,7 @@ class MainWindow(QMainWindow):
             seen = "0"
         if changelog.newer_than(changelog.load(), seen, APP_VERSION):
             since = "" if seen == "0" else seen
-            self._note(f"Updated to v{APP_VERSION}.", "sparkles", "What's New",
+            self._note(f"Updated to version {APP_VERSION}.", "sparkles", "What's New",
                        lambda: self._open_whats_new(since=since))
             self._open_whats_new(since=since)
 
@@ -5499,7 +5578,7 @@ class MainWindow(QMainWindow):
 
     def _open_run_history(self) -> None:
         if self._speedrun is None or self._speedrun.game_id is None:
-            QMessageBox.information(self, "Select a Game", "Select a game first.")
+            QMessageBox.information(self, "Select a Game", "Select or add a game first.")
             return
         dialog = RunHistoryDialog(self._database, self._speedrun, parent=self)
         dialog.exec()
@@ -5528,7 +5607,7 @@ class MainWindow(QMainWindow):
     def _open_splits_dialog(self) -> None:
         game_id = self._counter_manager.current_game_id
         if game_id is None:
-            QMessageBox.information(self, "Select a Game", "Select a game first.")
+            QMessageBox.information(self, "Select a Game", "Select or add a game first.")
             return
         if self._speedrun is not None and self._speedrun.running:
             QMessageBox.information(
@@ -5564,7 +5643,7 @@ class MainWindow(QMainWindow):
         box.setIcon(QMessageBox.Icon.Question)
         box.setText(f"Close {APP_SHORT_NAME}?")
         box.setInformativeText(
-            "Your session and speedrun run are saved. Load Save… brings them back "
+            "Your session and timer run are saved. Load Save… brings them back "
             "any time." if saved else "Your deaths are saved."
         )
         never = QCheckBox("Don't ask again")

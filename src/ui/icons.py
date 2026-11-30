@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QAbstractButton, QWidget
+from PySide6.QtWidgets import QAbstractButton, QTabBar, QWidget
 
 from src.utils.constants import ICONS_DIR
 
@@ -100,3 +100,14 @@ def refresh_icons(root: QWidget) -> None:
     """Re-tint every themed icon under ``root`` (after a theme change)."""
     for button in root.findChildren(QAbstractButton):
         _apply(button)
+    for bar in root.findChildren(QTabBar):  # tab icons named in their tab data
+        for index in range(bar.count()):
+            if isinstance(bar.tabData(index), str):
+                bar.setTabIcon(index, icon(bar.tabData(index), color(NORMAL), size=16))
+
+
+def name_icon_buttons(root: QWidget) -> None:
+    """Icon-only buttons: the tooltip's first line is what a screen reader says."""
+    for button in root.findChildren(QAbstractButton):
+        if not button.text().strip() and button.toolTip():
+            button.setAccessibleName(button.toolTip().splitlines()[0])

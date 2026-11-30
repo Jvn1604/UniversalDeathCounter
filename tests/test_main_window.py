@@ -233,7 +233,7 @@ def test_stats_page_shows_this_games_numbers(window) -> None:
     tiles = window._stat_tiles
     assert tiles["total"].value.text() == "2"
     assert tiles["today"].value.text() == "2"
-    assert tiles["bosses"].value.text() == "0 / 2"
+    assert tiles["bosses"].value.text() == "0/2"
     assert tiles["worst"].value.text() == "2" and "MARGIT" in tiles["worst"].caption.text()
     assert window._recent_list.count() == 2
     window._on_increment()  # the open page follows new deaths
@@ -249,13 +249,14 @@ def test_detection_status_shows_on_both_pages(window) -> None:
     window._detect_status_label.setText("Capture of game.exe is black.")
     assert window._detect_status_label_mirror.property("state") == "warning"
     window._toggle_detection_pause()
-    assert window._pause_btn_detect.text() == window._pause_btn.text() == " Resume"
+    assert window._pause_btn.text() == " Resume"
+    assert window._pause_btn_detect.text() == " Resume Auto-detect"  # says what it resumes
     window._toggle_detection_pause()
     db = window._database
     game_id = db.create_game("Elden Ring")
     window._reload_games(select_game_id=game_id)
     window._show_page(_PAGE_DETECTION)
-    assert "0 death" in window._detect_page_info.text()
+    assert "death 0" in window._detect_page_info.text()
 
 
 def test_timer_page_mirrors_the_timer(window) -> None:

@@ -144,7 +144,7 @@ class CalibrationDialog(QDialog):
     Subclasses change the wording and override :meth:`_build_result`.
     """
 
-    _TITLE = "Calibrate Death Screen"
+    _TITLE = "Teach Death Screen"
     _INSTRUCTIONS = (
         "Drag a box tightly around the death text (e.g. \"YOU DIED\").\n"
         "Pick something that looks the same every time you die, and avoid "
@@ -403,7 +403,7 @@ class AutoDetectWindow(QDialog):
         self._database = database
         self._game_id = game_id
         self._recent_frames = recent_frames
-        self.setWindowTitle(f"Auto Death Detection: {game_name}")
+        self.setWindowTitle(f"Set Up Detection: {game_name}")
         self.setMinimumWidth(560)
         self._build_ui()
         self._load_current_values()
@@ -413,7 +413,8 @@ class AutoDetectWindow(QDialog):
     def _hint(text: str) -> QLabel:
         label = QLabel(text)
         label.setWordWrap(True)
-        label.setStyleSheet("color: #999999; font-size: 11px;")
+        label.setObjectName("Muted")
+        label.setStyleSheet("font-size: 11px;")
         return label
 
     @staticmethod

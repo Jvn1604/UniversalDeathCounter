@@ -305,7 +305,7 @@ SETTING_TIMER_AUTOSAVE: str = "timer_autosave"
 # since controller presses also reach the game).
 CONTROL_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
     ("increment", "+1 Death", SETTING_HOTKEY_INCREMENT, DEFAULT_HOTKEY_INCREMENT),
-    ("decrement", "-1 Death", SETTING_HOTKEY_DECREMENT, DEFAULT_HOTKEY_DECREMENT),
+    ("decrement", "−1 Death", SETTING_HOTKEY_DECREMENT, DEFAULT_HOTKEY_DECREMENT),
     ("undo", "Undo", SETTING_HOTKEY_UNDO, DEFAULT_HOTKEY_UNDO),
     (
         "toggle_overlay",
@@ -313,10 +313,10 @@ CONTROL_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
         SETTING_HOTKEY_TOGGLE_OVERLAY,
         DEFAULT_HOTKEY_TOGGLE_OVERLAY,
     ),
-    ("calibrate", "Calibrate Death Screen", SETTING_HOTKEY_CALIBRATE, DEFAULT_HOTKEY_CALIBRATE),
+    ("calibrate", "Teach Death Screen", SETTING_HOTKEY_CALIBRATE, DEFAULT_HOTKEY_CALIBRATE),
     (
         "pause_detection",
-        "Pause Auto-Detect",
+        "Pause Auto-detect",
         SETTING_HOTKEY_PAUSE_DETECTION,
         DEFAULT_HOTKEY_PAUSE_DETECTION,
     ),

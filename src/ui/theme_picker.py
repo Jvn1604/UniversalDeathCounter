@@ -102,6 +102,8 @@ class ThemeCard(QFrame):
         self.setObjectName("ThemeCard")
         self.info = info
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # Tab reaches it; Enter picks it
+        self.setAccessibleName(f"{info.name} theme")
         self.setToolTip(info.description)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
@@ -146,6 +148,15 @@ class ThemeCard(QFrame):
             self.uninstall_requested.emit(self.info.name)
         else:
             self.download_requested.emit(self.info.name)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            if is_installed(self.info.name):
+                self.chosen.emit(self.info.name)
+            else:
+                self.download_requested.emit(self.info.name)
+            return
+        super().keyPressEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(

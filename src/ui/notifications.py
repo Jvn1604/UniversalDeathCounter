@@ -69,7 +69,7 @@ class NotificationBell(QPushButton):
         self._badge.setObjectName("BellBadge")
         self._badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._badge.setStyleSheet(
-            "QLabel#BellBadge { background-color: #ff3d55; color: #ffffff; border-radius: 8px;"
+            "QLabel#BellBadge { background-color: #d91f3c; color: #ffffff; border-radius: 8px;"
             " font-size: 10px; font-weight: 800; padding: 0 4px; }"
         )
         self._badge.hide()
@@ -123,6 +123,7 @@ class NotificationBell(QPushButton):
         self.setToolTip(
             f"Notifications: {count} new" if count else "Notifications"
         )
+        self.setAccessibleName(self.toolTip())  # the badge is only seen
         self.changed.emit()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
@@ -199,7 +200,8 @@ class NotificationPanel(QFrame):
         layout.setContentsMargins(10, 8, 10, 8)
         layout.setSpacing(10)
         icon = QLabel()
-        icon.setPixmap(icons.pixmap(item.icon, "#ff3d55" if not item.read else "#8a8f9c", 18))
+        tint = icons.color(icons.DANGER) if not item.read else icons.color(icons.NAV)
+        icon.setPixmap(icons.pixmap(item.icon, tint, 18))
         layout.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
         texts = QVBoxLayout()
         texts.setSpacing(2)

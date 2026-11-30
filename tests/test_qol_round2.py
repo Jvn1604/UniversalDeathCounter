@@ -156,7 +156,7 @@ def test_rename_game_and_boss_from_home(window, monkeypatch) -> None:
     assert window._game_combo.currentText() == "ELDEN RING"
     assert window._boss_combo.currentText() == "Margit, the Fell Omen"
     window._rename_current_game()  # a name another game has
-    assert warnings == ["Could Not Rename"]
+    assert warnings == ["Couldn't Rename"]
     assert window._game_combo.currentText() == "ELDEN RING"
 
     window._set_boss_defeated(True)
