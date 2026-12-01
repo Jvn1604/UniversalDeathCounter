@@ -7,6 +7,15 @@ newest first. Downloads are on the
 ## [Unreleased]
 
 ### New
+- **Add a game, step by step:** one guide for every kind of game. Step 1 asks
+  where you play it from: a Steam / Epic / GOG game (pick its .exe), a
+  **Microsoft Store, Xbox app or Game Pass** game (start it, then click it in
+  a list that finds it by itself, with the steps shown beside it), or an
+  emulator, cloud game or console stream (the app watches the display).
+  Step 2 asks **how you know you died**, with a clear choice for games
+  **without a death screen**: the health bar, the game's log file, its own
+  death count in the save file, or just a key. The Detection page has the same
+  choice under **No Death Screen?**.
 - **Two new themes, Synthwave and Bonfire:** hot pink and cyan neon over a
   deep purple night, and charred panels with ember gold over a warm glow.
   Download them in Settings → Appearance (about 28 KB each); uninstall any time.

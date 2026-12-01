@@ -127,8 +127,14 @@ def _one_running_game(monkeypatch):
 
     monkeypatch.setattr(mw, "list_windows",
                         lambda: [WindowInfo("Forza Horizon 5", _STORE_EXE, 1920, 1080)])
-    monkeypatch.setattr(mw.QInputDialog, "getItem",
-                        staticmethod(lambda _p, _t, _l, items, *_a: (items[0], True)))
+
+    def pick_first(dialog):  # instead of waiting for a click
+        dialog.games.refresh()
+        dialog.games.list.setCurrentRow(0)
+        dialog.use_btn.click()
+        return dialog.result()
+
+    monkeypatch.setattr(mw.RunningGameDialog, "exec", pick_first)
 
 
 def test_a_store_game_is_set_from_its_running_window(window, monkeypatch) -> None:
@@ -138,26 +144,13 @@ def test_a_store_game_is_set_from_its_running_window(window, monkeypatch) -> Non
     assert window._database.get_game_detection(game)["exe_path"] == _STORE_EXE
 
 
-def test_a_store_game_can_be_added_from_its_running_window(window, monkeypatch) -> None:
-    import src.ui.main_window as mw
+def test_no_running_game_waits_and_says_what_to_do(monkeypatch) -> None:
+    from PySide6.QtWidgets import QApplication
 
-    _one_running_game(monkeypatch)
-    names = []
-    monkeypatch.setattr(mw.QInputDialog, "getText", staticmethod(
-        lambda _p, _t, _l, text="": (names.append(text) or text, True)))
-    monkeypatch.setattr(window, "_suggest_library_setup", lambda *_a: None)
-    window._add_running_game()
-    assert names == ["Forza Horizon 5"]  # the window's title as the name
-    game = window._counter_manager.current_game_id
-    assert window._database.get_game(game)["name"] == "Forza Horizon 5"
-    assert window._database.get_game_detection(game)["exe_path"] == _STORE_EXE
+    from src.ui.add_game_wizard import RunningGameDialog
 
-
-def test_no_running_game_says_what_to_do(window, monkeypatch) -> None:
-    import src.ui.main_window as mw
-
-    said = []
-    monkeypatch.setattr(mw, "list_windows", lambda: [])
-    monkeypatch.setattr(mw.QMessageBox, "information",
-                        staticmethod(lambda _p, _t, text: said.append(text)))
-    assert window._choose_running_game() is None and "Start the game" in said[0]
+    QApplication.instance() or QApplication([])
+    dialog = RunningGameDialog(lambda: [])
+    dialog.games.refresh()
+    assert "start it now" in dialog.games.status.text()
+    assert not dialog.use_btn.isEnabled()

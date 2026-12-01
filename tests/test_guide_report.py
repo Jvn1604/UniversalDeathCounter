@@ -167,11 +167,9 @@ def test_add_a_game_without_its_exe(window, monkeypatch) -> None:
     from src.utils.constants import DETECTION_MODE_TEMPLATE, OPTION_SCREEN_DISPLAY
 
     combo = window._game_combo
-    labels = [combo.itemText(i) for i in range(combo.count())]
-    assert "+ Add game without .exe…" in labels
     monkeypatch.setattr(mw.QInputDialog, "getText", lambda *a, **k: ("Cloud Game", True))
     monkeypatch.setattr(mw.QMessageBox, "information", lambda *a, **k: None)
-    combo.setCurrentIndex(combo.findData(mw._ADD_NO_EXE_SENTINEL))
+    window._add_game_without_exe()
     game = window._counter_manager.current_game_id
     assert combo.currentText() == "Cloud Game"
     db = window._database

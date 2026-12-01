@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
+    QDialog,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -135,6 +136,17 @@ from src.overlay.overlay_window import OverlayWindow, available_screen_rects
 from src.themes.theme_manager import active_theme, apply_theme, outdated_themes, theme_info
 from src.ui import dashboard, icons
 from src.ui.about_window import AboutWindow
+from src.ui.add_game_wizard import (
+    DEATH_HEALTH,
+    DEATH_KEYS,
+    DEATH_LOG,
+    DEATH_SAVE,
+    DEATH_SCREEN,
+    SOURCE_DISPLAY,
+    AddGameWizard,
+    DeathMethodDialog,
+    RunningGameDialog,
+)
 from src.ui.auto_detect_window import (
     AutoDetectWindow,
     CalibrationDialog,
@@ -209,6 +221,7 @@ from src.utils.constants import (
     CREATOR_CHANNEL_URL,
     CREATOR_NAME,
     DEFAULT_COUNTER_SOURCE,
+    DEFAULT_HOTKEY_INCREMENT,
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
     DETECTION_MODE_OFF,
@@ -240,6 +253,7 @@ from src.utils.constants import (
     SETTING_FEATURE_TIMER,
     SETTING_GAME_ARTWORK,
     SETTING_HOTKEY_CALIBRATE,
+    SETTING_HOTKEY_INCREMENT,
     SETTING_HOTKEY_UNDO,
     SETTING_LAST_BOSS_ID,
     SETTING_LAST_GAME_ID,
@@ -315,9 +329,7 @@ logger = get_logger(__name__)
 
 # Last entry of the Game dropdown, which opens the add-game-from-.exe flow.
 _ADD_GAME_SENTINEL = "__add_game_from_exe__"
-_ADD_GAME_LABEL = "+ Add game from .exe…"
-_ADD_NO_EXE_SENTINEL = "__add_game_without_exe__"
-_ADD_NO_EXE_LABEL = "+ Add game without .exe…"
+_ADD_GAME_LABEL = "+ Add a game…"
 _GAME_LAUNCH_POLL_MS = 3000
 _AUTOSAVE_MS = 10_000  # a run in progress is saved this often (crash recovery)
 _PROGRESS_SAVE_MS = 5 * 60_000  # the auto-save file (save_files) is rewritten this often
@@ -1116,24 +1128,21 @@ class MainWindow(QMainWindow):
         text.setWordWrap(True)
         welcome_layout.addWidget(text)
         welcome_layout.addSpacing(6)
-        from_exe = QPushButton(" Pick the Game's .exe…")
+        from_exe = QPushButton(" Add a Game…")
         from_exe.setObjectName("AccentButton")
-        icons.set_icon(from_exe, "folder-open", icons.ACCENT, size=17)
-        from_exe.setToolTip("Best: auto-detect can then follow the game.")
-        from_exe.clicked.connect(self._add_game_from_exe)
-        no_exe = QPushButton(" No .exe? Watch a Display")
-        icons.set_icon(no_exe, "monitor", size=17)
-        no_exe.setToolTip("For launchers, emulators and cloud gaming.")
-        no_exe.clicked.connect(self._add_game_without_exe)
+        icons.set_icon(from_exe, "plus", icons.ACCENT, size=17)
+        from_exe.setToolTip("Step by step: Steam and other PC games, Microsoft Store and "
+                            "Game Pass, emulators and cloud gaming.")
+        from_exe.clicked.connect(self._open_add_game_wizard)
         ready = QComboBox()
         ready.addItems(get_template_names())
         add_ready = QPushButton(" Add Boss List")
         icons.set_icon(add_ready, "library", size=17)
         add_ready.setToolTip("A game with its bosses already listed.")
         add_ready.clicked.connect(lambda: self._add_template_game(ready.currentText()))
-        for button in (from_exe, no_exe, add_ready):
+        for button in (from_exe, add_ready):
             button.setMinimumHeight(42)
-        welcome_layout.addLayout(row(from_exe, no_exe))
+        welcome_layout.addLayout(row(from_exe))
         ready_row = QHBoxLayout()
         ready_label = QLabel("Or a ready-made boss list:")
         ready_label.setObjectName("Muted")
@@ -1154,19 +1163,9 @@ class MainWindow(QMainWindow):
         """The ways to add a game, under the button that asked."""
         menu = QMenu(self)
         menu.addAction(
-            icons.icon("folder-open", icons.color(icons.NORMAL), size=16),
-            "Pick the game's .exe…  (best: auto-detect follows the game)",
-            self._add_game_from_exe,
-        )
-        menu.addAction(
-            icons.icon("monitor", icons.color(icons.NORMAL), size=16),
-            "Game without .exe…  (launcher, emulator, cloud)",
-            self._add_game_without_exe,
-        )
-        menu.addAction(
-            icons.icon("app-window", icons.color(icons.NORMAL), size=16),
-            "A running game…  (Microsoft Store, Game Pass)",
-            self._add_running_game,
+            icons.icon("plus", icons.color(icons.NORMAL), size=16),
+            "Add a game, step by step…  (Steam, Microsoft Store, emulator…)",
+            self._open_add_game_wizard,
         )
         ready = menu.addMenu(
             icons.icon("library", icons.color(icons.NORMAL), size=16), "Ready-made boss list"
@@ -1651,12 +1650,21 @@ class MainWindow(QMainWindow):
             "Share yours there too."
         )
         library_button.clicked.connect(self._open_library)
-        for button in (setup_button, capture_button, self._pause_btn_detect, library_button):
+        no_screen_button = QPushButton(" No Death Screen?")
+        icons.set_icon(no_screen_button, "circle-help", size=16)
+        no_screen_button.setToolTip(
+            "Health bar, log file, the game's own death count, or a key: pick how deaths "
+            "count for this game."
+        )
+        no_screen_button.clicked.connect(self._open_death_method_dialog)
+        for button in (setup_button, capture_button, self._pause_btn_detect, library_button,
+                       no_screen_button):
             button.setMinimumHeight(42)
         self._needs_game += [setup_button, library_button, capture_button,
-                             self._pause_btn_detect]
+                             self._pause_btn_detect, no_screen_button]
         layout.addLayout(
-            row(setup_button, library_button, capture_button, self._pause_btn_detect)
+            row(setup_button, library_button, capture_button, no_screen_button,
+                self._pause_btn_detect)
         )
         layout.addWidget(self._build_save_card())
 
@@ -1667,8 +1675,8 @@ class MainWindow(QMainWindow):
             "afterwards with Capture Screen.<br>"
             "• <b>Boss victory</b>: after a boss, Capture Screen → \"A boss victory "
             "screen\". Kills then mark the boss defeated and can split the timer.<br>"
-            "• <b>No death screen?</b> Use the health bar or the game's log file in "
-            "Set Up Detection.<br>"
+            "• <b>No death screen?</b> Click No Death Screen? and pick the health bar, "
+            "the game's log file, its own death count, or a key.<br>"
             "• <b>Speedruns</b>: mark pause and loading screens there too, so game time "
             "leaves them out."
         )
@@ -3241,34 +3249,82 @@ class MainWindow(QMainWindow):
         if dialog.count_death:
             self._on_increment()
 
-    def _choose_running_game(self) -> tuple[str, str] | None:
+    def _choose_running_game(self) -> RunningGameDialog | None:
         """
-        A running game's ``(exe path, window title)``, picked from its window.
-        For Microsoft Store / Game Pass games, whose folder can't be browsed.
+        A running game picked from its window (``.window``), or "watch the whole
+        display" (``.use_display``). For Microsoft Store / Game Pass games, whose
+        folder can't be browsed: the list waits for the game to start.
         """
-        windows = list_windows()
-        if not windows:
-            QMessageBox.information(
-                self, "Pick a Running Game",
-                "No game window found. Start the game (windowed or borderless is "
-                "easiest), then try again. Or choose A whole display on the Detection page.",
-            )
-            return None
-        labels = [drawable(window.label) for window in windows]
-        choice, ok = QInputDialog.getItem(
-            self, "Pick a Running Game", "Which window is your game?", labels, 0, False
-        )
-        if not ok:
-            return None
-        window = windows[labels.index(choice)]
-        return window.exe_path, window.title
+        dialog = RunningGameDialog(lambda: list_windows(), self)
+        return dialog if dialog.exec() == QDialog.DialogCode.Accepted else None
 
-    def _add_running_game(self) -> None:
-        picked = self._choose_running_game()
-        if picked is not None:
-            self._add_game_from_exe(*picked)
+    def _increment_key(self) -> str:
+        return self._database.get_setting(
+            SETTING_HOTKEY_INCREMENT, DEFAULT_HOTKEY_INCREMENT).upper()
 
-    def _add_game_from_exe(self, path: str = "", title: str = "") -> None:
+    def _open_add_game_wizard(self) -> None:
+        """Add a game step by step: where it comes from, then how a death shows."""
+        wizard = AddGameWizard(self._increment_key(), lambda: list_windows(), self)
+        if wizard.exec() != QDialog.DialogCode.Accepted:
+            return
+        hints = wizard.death == DEATH_SCREEN
+        if wizard.source == SOURCE_DISPLAY:
+            self._add_game_without_exe(wizard.name, hints=hints)
+        else:
+            self._add_game_from_exe(wizard.exe_path, name=wizard.name, hints=hints)
+        game_id = self._counter_manager.current_game_id
+        if game_id is not None and not hints:
+            self._apply_death_method(game_id, wizard.death)
+
+    def _death_method(self, game_id: int) -> str:
+        """How deaths count for a game now, as the death-method choices name it."""
+        row = self._database.get_game_detection(game_id)
+        mode = row["mode"] if row is not None else DETECTION_MODE_OFF
+        if mode == DETECTION_MODE_HEALTH:
+            return DEATH_HEALTH
+        if mode == DETECTION_MODE_LOG:
+            return DEATH_LOG
+        if self._save_config(game_id).get("path"):
+            return DEATH_SAVE
+        return DEATH_KEYS if mode == DETECTION_MODE_OFF else DEATH_SCREEN
+
+    def _open_death_method_dialog(self) -> None:
+        game_id = self._counter_manager.current_game_id
+        if game_id is None:
+            return
+        dialog = DeathMethodDialog(self._game_combo.currentText(), self._increment_key(),
+                                   self._death_method(game_id), self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._apply_death_method(game_id, dialog.picker.method())
+
+    def _apply_death_method(self, game_id: int, method: str) -> None:
+        """Set a game up for the way its deaths show, and open the next step."""
+        row = self._database.get_game_detection(game_id)
+        exe_path = row["exe_path"] if row is not None else None
+        mode = {DEATH_HEALTH: DETECTION_MODE_HEALTH, DEATH_LOG: DETECTION_MODE_LOG,
+                DEATH_KEYS: DETECTION_MODE_OFF}.get(method)
+        if mode is None and (row is None or row["mode"] == DETECTION_MODE_OFF):
+            mode = DETECTION_MODE_TEMPLATE  # back to watching for a death screen
+        if mode is not None:
+            self._database.set_game_detection(game_id, exe_path, mode)
+        self._configure_detection()
+        if method == DEATH_KEYS:
+            self._show_page(_PAGE_COUNTER)
+            self._toast.say(f"Press {self._increment_key()} (or your controller button) "
+                            "for each death", icon="keyboard", seconds=8)
+        elif method == DEATH_SAVE:
+            self._show_page(_PAGE_DETECTION)
+            self._choose_save_file()
+        elif method in (DEATH_HEALTH, DEATH_LOG):
+            self._show_page(_PAGE_DETECTION)
+            self._open_auto_detect_window()
+        else:
+            self._show_page(_PAGE_DETECTION)
+            if not self._database.get_death_templates(game_id):
+                self._show_first_death_hint()
+
+    def _add_game_from_exe(self, path: str = "", title: str = "", name: str = "",
+                           hints: bool = True) -> None:
         """Create (or reuse) a game from its .exe and set up detection in one go."""
         if not path:
             path, _ = QFileDialog.getOpenFileName(
@@ -3277,11 +3333,12 @@ class MainWindow(QMainWindow):
         if not path:
             return
         path = str(Path(path))
-        name, ok = QInputDialog.getText(
-            self, "Add Game", "Game name:", text=title or exe_display_name(path)
-        )
-        if not ok or not name.strip():
-            return
+        if not name:
+            name, ok = QInputDialog.getText(
+                self, "Add Game", "Game name:", text=title or exe_display_name(path)
+            )
+            if not ok or not name.strip():
+                return
         existing = {g["name"].casefold(): g["id"] for g in self._database.get_games()}
         game_id = existing.get(name.strip().casefold())
         if game_id is None:
@@ -3293,7 +3350,7 @@ class MainWindow(QMainWindow):
         )
         game_id = self._own_profile(game_id)
         self._reload_games(select_game_id=game_id)
-        if not preset and not has_templates:
+        if hints and not preset and not has_templates:
             self._suggest_library_setup(game_id, Path(path).name)
 
     def _show_first_death_hint(self) -> None:
@@ -3352,11 +3409,12 @@ class MainWindow(QMainWindow):
             f"Using the {game} setup: deaths count by themselves now", seconds=6, icon="check"
         )
 
-    def _add_game_without_exe(self) -> None:
+    def _add_game_without_exe(self, name: str = "", hints: bool = True) -> None:
         """A game whose .exe isn't known (or isn't found): watch the display it's on."""
-        name, ok = QInputDialog.getText(self, "Add Game", "Game name:")
-        if not ok or not name.strip():
-            return
+        if not name:
+            name, ok = QInputDialog.getText(self, "Add Game", "Game name:")
+            if not ok or not name.strip():
+                return
         existing = {g["name"].casefold(): g["id"] for g in self._database.get_games()}
         game_id = existing.get(name.strip().casefold())
         if game_id is None:
@@ -3365,7 +3423,7 @@ class MainWindow(QMainWindow):
         game_id = self._own_profile(game_id)
         self._reload_games(select_game_id=game_id)
         self._show_page(_PAGE_DETECTION)
-        if not self._database.get_death_templates(game_id):
+        if hints and not self._database.get_death_templates(game_id):
             hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
             QMessageBox.information(self, "Teach It Your Death Screen", first_death_hint(hotkey))
 
@@ -3410,8 +3468,14 @@ class MainWindow(QMainWindow):
 
     def _pick_running_game_exe(self, game_id: int) -> None:
         picked = self._choose_running_game()
-        if picked is not None:
-            self._pick_game_exe(game_id, picked[0])
+        if picked is None:
+            return
+        if picked.use_display:
+            self._watch_display(game_id, self._main_display())
+            self._configure_detection()
+            self._refresh_detection_page()
+        elif picked.window is not None:
+            self._pick_game_exe(game_id, picked.window.exe_path)
 
     def _pick_game_exe(self, game_id: int, path: str = "") -> None:
         if not path:
@@ -3751,7 +3815,7 @@ class MainWindow(QMainWindow):
             ACTION_TIMER: _PAGE_TIMER,
         }
         if action == ACTION_ADD_EXE:
-            self._add_game_from_exe()
+            self._open_add_game_wizard()
         elif action.startswith(ACTION_TEMPLATE):
             self._add_template_game(action[len(ACTION_TEMPLATE):])
         elif action in pages and not self._nav_buttons[pages[action]].isVisibleTo(self):
@@ -4347,7 +4411,6 @@ class MainWindow(QMainWindow):
         if games:
             self._game_combo.insertSeparator(self._game_combo.count())
         self._game_combo.addItem(_ADD_GAME_LABEL, userData=_ADD_GAME_SENTINEL)
-        self._game_combo.addItem(_ADD_NO_EXE_LABEL, userData=_ADD_NO_EXE_SENTINEL)
         self._game_combo.blockSignals(False)
         if games:
             if select_game_id is None:  # reopen on the game used last time
@@ -4424,18 +4487,14 @@ class MainWindow(QMainWindow):
     # Selector event handlers
     # ----------------------------------------------------------------
     def _on_game_changed(self, index: int) -> None:
-        if self._game_combo.itemData(index) in (_ADD_GAME_SENTINEL, _ADD_NO_EXE_SENTINEL):
+        if self._game_combo.itemData(index) == _ADD_GAME_SENTINEL:
             # Snap back to the previous game, then run the add flow (which
             # selects the new game itself if one is added).
-            without_exe = self._game_combo.itemData(index) == _ADD_NO_EXE_SENTINEL
             previous = self._game_combo.findData(self._counter_manager.current_game_id)
             self._game_combo.blockSignals(True)
             self._game_combo.setCurrentIndex(previous)
             self._game_combo.blockSignals(False)
-            if without_exe:
-                self._add_game_without_exe()
-            else:
-                self._add_game_from_exe()
+            self._open_add_game_wizard()
             return
         game_id = self._game_combo.itemData(index)
         game_name = self._game_combo.itemText(index) if index >= 0 else None
