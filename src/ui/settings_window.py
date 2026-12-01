@@ -660,8 +660,8 @@ class SettingsWindow(QDialog):
         self._gallery = ThemeGallery()
         theme_layout.addWidget(self._gallery)
         theme_note = QLabel(
-            "Glass and Clay are downloaded when you pick them (a few KB) and can be "
-            "uninstalled again. Click a theme to try it."
+            "Glass, Clay, Synthwave and Bonfire are downloaded when you pick them (a few KB) "
+            "and can be uninstalled again. Click a theme to try it."
         )
         theme_note.setObjectName("Muted")
         theme_note.setWordWrap(True)

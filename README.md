@@ -137,7 +137,7 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 
 ### 🎨 Themes
 - **Phantom Dark** and **Daylight** are built in.
-- **Glass** (frosted dark panels over a lime and teal glow) and **Clay** (soft, puffy white shapes over pastel blobs on lavender) are **downloaded only when you pick them** in Settings → Appearance (about 22 KB each, from this repository) and can be **uninstalled** again, so the install stays small. They're built from the built-in themes (`packaging/make_themes.py`), so every screen looks right in them.
+- **Glass** (frosted dark panels over a lime and teal glow), **Clay** (soft, puffy white shapes over pastel blobs on lavender), **Synthwave** (hot pink and cyan neon over a deep purple night) and **Bonfire** (charred panels and ember gold over a warm glow) are **downloaded only when you pick them** in Settings → Appearance (about 28 KB each, from this repository) and can be **uninstalled** again, so the install stays small. They're built from the built-in themes (`packaging/make_themes.py`), so every screen looks right in them.
 - Every button has a clear icon ([Lucide](https://lucide.dev), ISC licence).
 
 ### ✨ Comfort
@@ -172,7 +172,7 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 - A 31 MB installer (about 100 MB installed), and **no** background services.
 - Detection checks the game window 5 times a second and stops when the game isn't running.
 - Controller polling only runs while a pad is connected.
-- Your data is a local SQLite file, and nothing is uploaded. The only network requests are an optional update check against GitHub Releases, if you pick Glass or Clay that theme's download, if you turn on game artwork, one look-up on Steam per game (its Steam folder or its name; the picture is then kept), and the Setups Library's list when you open it or add a game (only with update checks on).
+- Your data is a local SQLite file, and nothing is uploaded. The only network requests are an optional update check against GitHub Releases, if you pick a downloadable theme (Glass, Clay, Synthwave, Bonfire) that theme's download, if you turn on game artwork, one look-up on Steam per game (its Steam folder or its name; the picture is then kept), and the Setups Library's list when you open it or add a game (only with update checks on).
 
 ## Quick start
 
@@ -322,7 +322,7 @@ src/
 ├── themes/           # Built-in stylesheets (Phantom Dark, Daylight) + theme catalog
 └── utils/            # Constants, platform info, profiles, startup, phone remote, updater
 packaging/            # PyInstaller spec, Inno Setup script, AppImage script, signing, icon/screenshot tools
-themes/               # Downloadable themes (Glass, Clay), fetched by the app on request
+themes/               # Downloadable themes (Glass, Clay, Synthwave, Bonfire), fetched by the app on request
 tests/                # pytest suite (320+ tests, run on Windows, macOS and Linux)
 ```
 

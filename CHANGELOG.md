@@ -7,6 +7,9 @@ newest first. Downloads are on the
 ## [Unreleased]
 
 ### New
+- **Two new themes, Synthwave and Bonfire:** hot pink and cyan neon over a
+  deep purple night, and charred panels with ember gold over a warm glow.
+  Download them in Settings → Appearance (about 28 KB each); uninstall any time.
 - **Proof that auto-detect counted:** a sound and a red flash around the
   overlay when a death is counted by itself, so you know even in fullscreen.
   Both can be turned off on the Detection page.

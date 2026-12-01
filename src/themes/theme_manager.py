@@ -2,7 +2,7 @@
 Theme loading, application, and the downloadable theme catalog.
 
 Dark and Light ship with the app (``src/themes/<name>.qss``). Extra themes
-(Glass, Clay) are listed in :data:`THEMES` but downloaded on request into
+(Glass, Clay, Synthwave, Bonfire) are listed in :data:`THEMES` but downloaded on request into
 ``saves/themes/<name>.qss``, so the install stays small and a theme the
 player doesn't like can be removed again. Downloads come only from this
 project's GitHub repository.
@@ -92,6 +92,30 @@ THEMES: dict[str, ThemeInfo] = {
             (0.95, 0.30, 0.36, "#9ff0c8", 220),
             (0.85, 0.98, 0.40, "#ffcfa3", 230),
             (0.30, 0.95, 0.34, "#d4c8ff", 220),
+        ),
+    ),
+    "synthwave": ThemeInfo(
+        "synthwave", "Synthwave", "Hot pink and cyan neon over a deep purple night.",
+        base="#0e0a1f", text="#f4ecff", surface="#201642", accent="#ff4fd8",
+        icon="#e6dcff", icon_muted="#a99cc9", danger="#ff6b8b",
+        builtin=False, size_kb=28,
+        backdrop=(
+            (0.20, 1.00, 0.55, "#ff4fd8", 150),
+            (0.90, 0.15, 0.45, "#5ef2ff", 110),
+            (0.65, 0.95, 0.40, "#8b5cf6", 140),
+            (0.05, 0.10, 0.30, "#6d28d9", 90),
+        ),
+    ),
+    "bonfire": ThemeInfo(
+        "bonfire", "Bonfire", "Charred panels and ember gold. Rest here a while.",
+        base="#0f0b08", text="#f3e6d0", surface="#241912", accent="#f2a33a",
+        icon="#e8d8be", icon_muted="#b39f86", danger="#ff7a5c",
+        builtin=False, size_kb=28, on_accent="#1a1005",
+        backdrop=(
+            (0.50, 1.10, 0.60, "#f27828", 150),
+            (0.15, 0.95, 0.40, "#d9481e", 110),
+            (0.85, 0.90, 0.38, "#f2a33a", 100),
+            (0.75, 0.05, 0.30, "#7a3410", 70),
         ),
     ),
 }

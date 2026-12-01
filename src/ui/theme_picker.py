@@ -70,13 +70,13 @@ class _Swatch(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(info.base))
         painter.drawRoundedRect(rect, 9, 9)
-        if info.name == "glass":  # its violet glow
+        if info.backdrop and not info.light:  # its colored glow
             glow = QColor(info.accent)
             glow.setAlpha(70)
             painter.setBrush(glow)
             painter.drawEllipse(QRectF(rect.width() * 0.55, -18, 80, 60))
         side = QColor(info.surface)
-        if info.name == "glass":
+        if info.backdrop and not info.light:
             side.setAlpha(150)
         painter.setBrush(side)
         painter.drawRoundedRect(QRectF(6, 6, 22, rect.height() - 12), 5, 5)
