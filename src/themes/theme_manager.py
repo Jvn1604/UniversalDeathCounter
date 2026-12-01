@@ -2,7 +2,7 @@
 Theme loading, application, and the downloadable theme catalog.
 
 Dark and Light ship with the app (``src/themes/<name>.qss``). Extra themes
-(Glass, Clay) are listed in :data:`THEMES` but downloaded on request into
+(Glass, Clay, Synthwave, Bonfire) are listed in :data:`THEMES` but downloaded on request into
 ``saves/themes/<name>.qss``, so the install stays small and a theme the
 player doesn't like can be removed again. Downloads come only from this
 project's GitHub repository.
@@ -19,6 +19,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QWidget
 
+from src.utils import i18n
 from src.utils.constants import (
     APP_VERSION,
     GITHUB_REPO,
@@ -74,7 +75,7 @@ THEMES: dict[str, ThemeInfo] = {
         "glass", "Glass", "Frosted dark panels over a lime and teal glow.",
         base="#0d0f12", text="#f2f4f3", surface="#1c1f24", accent="#c8f169",
         icon="#e3e8e6", icon_muted="#a6adab", danger="#ff7b86",
-        builtin=False, size_kb=22, on_accent="#10140c",
+        builtin=False, size_kb=26, on_accent="#10140c",
         backdrop=(
             (0.22, 0.88, 0.55, "#a3e635", 165),
             (0.88, 0.28, 0.50, "#2dd4bf", 135),
@@ -86,12 +87,36 @@ THEMES: dict[str, ThemeInfo] = {
         "clay", "Clay", "Soft, puffy white shapes on lavender. Made to be pressed.",
         base="#efecfa", text="#1e2145", surface="#ffffff", accent="#6c5ce7",
         icon="#4e4b73", icon_muted="#7d7a9e", danger="#d93a4a", light=True,
-        builtin=False, size_kb=22,
+        builtin=False, size_kb=26,
         backdrop=(
             (0.15, 0.12, 0.42, "#b9a6ff", 230),
             (0.95, 0.30, 0.36, "#9ff0c8", 220),
             (0.85, 0.98, 0.40, "#ffcfa3", 230),
             (0.30, 0.95, 0.34, "#d4c8ff", 220),
+        ),
+    ),
+    "synthwave": ThemeInfo(
+        "synthwave", "Synthwave", "Hot pink and cyan neon over a deep purple night.",
+        base="#0e0a1f", text="#f4ecff", surface="#201642", accent="#ff4fd8",
+        icon="#e6dcff", icon_muted="#a99cc9", danger="#ff6b8b",
+        builtin=False, size_kb=28,
+        backdrop=(
+            (0.20, 1.00, 0.55, "#ff4fd8", 150),
+            (0.90, 0.15, 0.45, "#5ef2ff", 110),
+            (0.65, 0.95, 0.40, "#8b5cf6", 140),
+            (0.05, 0.10, 0.30, "#6d28d9", 90),
+        ),
+    ),
+    "bonfire": ThemeInfo(
+        "bonfire", "Bonfire", "Charred panels and ember gold. Rest here a while.",
+        base="#0f0b08", text="#f3e6d0", surface="#241912", accent="#f2a33a",
+        icon="#e8d8be", icon_muted="#b39f86", danger="#ff7a5c",
+        builtin=False, size_kb=28, on_accent="#1a1005",
+        backdrop=(
+            (0.50, 1.10, 0.60, "#f27828", 150),
+            (0.15, 0.95, 0.40, "#d9481e", 110),
+            (0.85, 0.90, 0.38, "#f2a33a", 100),
+            (0.75, 0.05, 0.30, "#7a3410", 70),
         ),
     ),
 }
@@ -259,6 +284,7 @@ def customize_stylesheet(
             own backgrounds.
     """
     info = theme_info(theme_name)
+    stylesheet = i18n.adapt_stylesheet(stylesheet)  # a font with the language's letters
     if see_through:
         stylesheet = stylesheet.replace(
             f"QWidget {{\n    background-color: {info.base};",

@@ -122,11 +122,10 @@ def test_deleting_the_game_mid_run_drops_the_run(window) -> None:
 
 
 def test_clear_all_data_mid_run(window, monkeypatch) -> None:
-    from PySide6.QtWidgets import QMessageBox
 
     from src.ui.main_window import _PAGE_TIMER
 
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(window, "_confirm", lambda *a: True)  # "Delete Everything"
     db = window._database
     game = db.create_game("Elden Ring")
     window._reload_games(select_game_id=game)

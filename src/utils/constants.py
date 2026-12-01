@@ -22,7 +22,7 @@ APP_BRAND: str = "DePhantom"  # big header text; APP_SUBTITLE goes underneath
 APP_SUBTITLE: str = "Universal Death Counter (DUDC)"
 # APP_ORG (below), the exe name and the data folder intentionally keep the
 # old internal name, so existing installs upgrade in place and keep data.
-APP_VERSION: str = "2.20.0"
+APP_VERSION: str = "3.0.0"
 APP_ORG: str = "UniversalDeathCounter"
 
 # GitHub repository ("owner/repo") used by the update checker. Edit this
@@ -202,6 +202,9 @@ BUG_SHEET_URL: str = (
 SETTING_SAVE_DEATHS_PREFIX: str = "save_deaths_"
 # Overlay design: "classic" or one drawn in src/overlay/designs.py.
 SETTING_OVERLAY_DESIGN: str = "overlay_design"
+# Proof that auto-detect counted a death: a sound, and a flash of the overlay.
+SETTING_DETECT_SOUND: str = "detect_sound"
+SETTING_DETECT_FLASH: str = "detect_flash"
 # A drawn design's own touches ("" = the design's own colour / font).
 SETTING_OVERLAY_DESIGN_ACCENT: str = "overlay_design_accent"
 SETTING_OVERLAY_DESIGN_NUMBER: str = "overlay_design_number"
@@ -258,6 +261,7 @@ SETTING_EDITION_APPLIED: str = "edition_applied"
 SETTING_SIDEBAR_COLLAPSED: str = "sidebar_collapsed"
 SETTING_GAME_ARTWORK: str = "game_artwork"  # "true" = faded game banner behind the cards
 SETTING_CHECK_UPDATES: str = "check_updates"
+SETTING_LANGUAGE: str = "language"  # "en" or "ta"; applies from the next start
 
 # --- auto death detection ---
 SETTING_HOTKEY_CALIBRATE: str = "hotkey_calibrate"
@@ -302,7 +306,7 @@ SETTING_TIMER_AUTOSAVE: str = "timer_autosave"
 # since controller presses also reach the game).
 CONTROL_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
     ("increment", "+1 Death", SETTING_HOTKEY_INCREMENT, DEFAULT_HOTKEY_INCREMENT),
-    ("decrement", "-1 Death", SETTING_HOTKEY_DECREMENT, DEFAULT_HOTKEY_DECREMENT),
+    ("decrement", "−1 Death", SETTING_HOTKEY_DECREMENT, DEFAULT_HOTKEY_DECREMENT),
     ("undo", "Undo", SETTING_HOTKEY_UNDO, DEFAULT_HOTKEY_UNDO),
     (
         "toggle_overlay",
@@ -310,10 +314,10 @@ CONTROL_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
         SETTING_HOTKEY_TOGGLE_OVERLAY,
         DEFAULT_HOTKEY_TOGGLE_OVERLAY,
     ),
-    ("calibrate", "Calibrate Death Screen", SETTING_HOTKEY_CALIBRATE, DEFAULT_HOTKEY_CALIBRATE),
+    ("calibrate", "Teach Death Screen", SETTING_HOTKEY_CALIBRATE, DEFAULT_HOTKEY_CALIBRATE),
     (
         "pause_detection",
-        "Pause Auto-Detect",
+        "Pause Auto-detect",
         SETTING_HOTKEY_PAUSE_DETECTION,
         DEFAULT_HOTKEY_PAUSE_DETECTION,
     ),

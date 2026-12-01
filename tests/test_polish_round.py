@@ -219,13 +219,11 @@ def test_a_death_key_with_no_game_says_so_once_in_a_while(window, monkeypatch) -
 
 
 def test_clear_all_data_keeps_a_copy_to_load_back(window, monkeypatch) -> None:
-    from PySide6.QtWidgets import QMessageBox
 
     from src.utils import save_files
 
     window._on_increment()
-    monkeypatch.setattr(QMessageBox, "warning",
-                        staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+    monkeypatch.setattr(window, "_confirm", lambda *a: True)  # "Delete Everything"
     window._clear_all_data()
     assert window._database.get_games() == []
     folder = save_files.saves_folder(window._database.path)

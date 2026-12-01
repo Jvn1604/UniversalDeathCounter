@@ -90,3 +90,18 @@ def test_it_opens_once_after_an_update_not_on_a_fresh_install(tmp_path, monkeypa
     finally:
         window._quit_app()
         app.processEvents()
+
+
+def test_the_notes_keep_their_lines_and_lists() -> None:
+    from PySide6.QtWidgets import QApplication
+
+    from src.ui.whats_new_window import WhatsNewWindow
+    from src.ui.widgets import drawable
+
+    QApplication.instance() or QApplication([])
+    assert drawable("### New\n\n- One.\n- Two  words.") == "### New\n\n- One.\n- Two words."
+    window = WhatsNewWindow(releases=changelog.parse(_SAMPLE))
+    window.versions.setCurrentRow(1)
+    text = window.notes.toPlainText()
+    assert "###" not in text and "\nNew\n" in text  # a heading, not "### New -"
+    window.close()

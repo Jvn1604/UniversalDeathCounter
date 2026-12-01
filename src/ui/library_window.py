@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.database.database import Database
+from src.detection.setup import DetectionSetup
 from src.ui import icons
 from src.utils import presets
 from src.utils.constants import GITHUB_REPO
@@ -122,8 +123,8 @@ class LibraryDialog(QDialog):
             return
         self._entries = entries
         self._fill()
-        detection = self._database.get_game_detection(self._game_id)
-        exe = Path(detection["exe_path"] or "").name if detection is not None else ""
+        exe_path = DetectionSetup(self._database, self._game_id).exe_path
+        exe = Path(exe_path).name if exe_path else ""
         name = self._game_name.casefold()
         for row in range(self._list.count()):
             entry = self._list.item(row).data(_ROLE)
@@ -182,8 +183,8 @@ class LibraryDialog(QDialog):
         if error or preset is None:
             self._status.setText(f"Couldn't get that setup: {error}")
             return
-        own = sum(len(self._database.get_death_templates(self._game_id, kind))
-                  for kind in ("death", "victory", "pause"))
+        setup = DetectionSetup(self._database, self._game_id)
+        own = sum(setup.screen_count(kind) for kind in ("death", "victory", "pause"))
         if own and QMessageBox.question(
             self, "Use This Setup?",
             f"{self._game_name} already has {own} saved screen{'s' if own != 1 else ''}. "

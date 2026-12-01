@@ -47,10 +47,10 @@ from src.hotkeys.hotkey_manager import HotkeyManager, global_hotkeys_available
 from src.overlay.count_text import SEPARATORS
 from src.overlay.designs import DESIGNS
 from src.overlay.overlay_window import OverlayWindow
-from src.ui import icons
+from src.ui import dashboard, icons
 from src.ui.theme_picker import ThemeGallery
 from src.ui.widgets import guard_wheel
-from src.utils import startup
+from src.utils import i18n, startup
 from src.utils.backgrounds import IMAGE_FILTER, import_background
 from src.utils.constants import (
     CONTROL_ACTIONS,
@@ -68,6 +68,7 @@ from src.utils.constants import (
     SETTING_FEATURE_COUNTER,
     SETTING_FEATURE_TIMER,
     SETTING_GAME_ARTWORK,
+    SETTING_LANGUAGE,
     SETTING_MINIMIZE_TO_TRAY,
     SETTING_OVERLAY_ALIGN,
     SETTING_OVERLAY_ALWAYS_ON_TOP,
@@ -139,7 +140,7 @@ _COUNTER_SOURCE_LABELS: tuple[tuple[str, str], ...] = (
     ("session", "Deaths this session"),
     ("boss", "Deaths on this boss"),
     ("total", "All-time deaths"),
-    ("run", "Deaths this speedrun run"),
+    ("run", "Deaths this run"),
     ("save", "In-game deaths (from the save file, experimental)"),
 )
 
@@ -164,6 +165,7 @@ class _ColorChoice(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         self._button = QPushButton()
+        self._button.setToolTip("Pick a color…")
         self._button.clicked.connect(self._pick)
         reset = QPushButton("Reset")
         reset.setToolTip(f"Back to {default_label.lower()}")
@@ -403,6 +405,7 @@ class SettingsWindow(QDialog):
         self._space_out()
         guard_wheel(self)
         self._reset_baseline()
+        icons.name_icon_buttons(self)  # icon-only buttons get a name
 
     # ----------------------------------------------------------------
     # Embedded page: unsaved changes
@@ -526,7 +529,10 @@ class SettingsWindow(QDialog):
             (self._build_speedrun_page(), "Speedrun", "timer"),
             (self._build_controls_page(), "Controls", "gamepad-2"),
         ):
-            tabs.addTab(page, icons.icon(icon_name, icons.color(icons.NORMAL), size=16), title)
+            index = tabs.addTab(
+                page, icons.icon(icon_name, icons.color(icons.NORMAL), size=16), title
+            )
+            tabs.tabBar().setTabData(index, icon_name)  # re-tinted with the theme
 
         # --- General ---
         general_group = QGroupBox("General")
@@ -544,6 +550,11 @@ class SettingsWindow(QDialog):
         general_form.addRow(self._start_with_windows_check)
         self._check_updates_check = QCheckBox("Check for updates on startup")
         general_form.addRow(self._check_updates_check)
+        self._language_combo = QComboBox()
+        for code, name in i18n.LANGUAGES.items():
+            self._language_combo.addItem(name, userData=code)
+        self._language_combo.setToolTip("Applies the next time the app starts.")
+        general_form.addRow("Language", self._language_combo)
         layout.addWidget(general_group)
 
         features_group = QGroupBox("Features")
@@ -555,7 +566,8 @@ class SettingsWindow(QDialog):
             "back on any time."
         )
         features_note.setWordWrap(True)
-        features_note.setStyleSheet("color: #999999; font-size: 11px;")
+        features_note.setObjectName("Muted")
+        features_note.setStyleSheet("font-size: 11px;")
         features_layout.addWidget(features_note)
         self._feature_checks: dict[str, QCheckBox] = {}
         for key, label, tip in FEATURES:
@@ -577,7 +589,8 @@ class SettingsWindow(QDialog):
             "fight. The Boss Defeated key (Controls) does the same by hand."
         )
         boss_note.setWordWrap(True)
-        boss_note.setStyleSheet("color: #999999; font-size: 11px;")
+        boss_note.setObjectName("Muted")
+        boss_note.setStyleSheet("font-size: 11px;")
         boss_layout.addWidget(boss_note)
         layout.addWidget(boss_group)
 
@@ -613,9 +626,9 @@ class SettingsWindow(QDialog):
         self._deaths_txt_template = QLineEdit()
         self._deaths_txt_template.setPlaceholderText("{game} - {boss}: {deaths}")
         self._deaths_txt_template.setToolTip(
-            "Placeholders: {game} {boss} {deaths} {session} {boss_deaths} {total}"
+            "Words in { } are filled in: {game} {boss} {deaths} {session} {boss_deaths} {total}"
         )
-        stream_form.addRow("Template", self._deaths_txt_template)
+        stream_form.addRow("Text format", self._deaths_txt_template)
         layout.addWidget(stream_group)
 
         layout.addStretch()
@@ -653,8 +666,8 @@ class SettingsWindow(QDialog):
         self._gallery = ThemeGallery()
         theme_layout.addWidget(self._gallery)
         theme_note = QLabel(
-            "Glass and Clay are downloaded when you pick them (a few KB) and can be "
-            "uninstalled again. Click a theme to try it."
+            "Glass, Clay, Synthwave and Bonfire are downloaded when you pick them (a few KB) "
+            "and can be uninstalled again. Click a theme to try it."
         )
         theme_note.setObjectName("Muted")
         theme_note.setWordWrap(True)
@@ -751,7 +764,7 @@ class SettingsWindow(QDialog):
         design_note = QLabel(
             "Classic card uses everything below. The other designs are complete looks "
             "of their own: they show the count with your death word (DEATH shows as "
-            "\"Deaths\"), on the overlay and in the OBS Browser Source. Colour them "
+            "\"Deaths\"), on the overlay and in the OBS Browser Source. Color them "
             "and pick their font above."
         )
         design_note.setObjectName("Muted")
@@ -1051,7 +1064,8 @@ class SettingsWindow(QDialog):
             "cutscene screens on the Detection page. Needs the game's .exe set."
         )
         note.setWordWrap(True)
-        note.setStyleSheet("color: #999999; font-size: 11px;")
+        note.setObjectName("Muted")
+        note.setStyleSheet("font-size: 11px;")
         pause_layout.addWidget(note)
         layout.addWidget(pause_group)
         layout.addStretch()
@@ -1110,7 +1124,7 @@ class SettingsWindow(QDialog):
             grid.addWidget(key_edit, row, 1)
             clear_key = QPushButton()
             icons.set_icon(clear_key, "x", size=14)
-            clear_key.setToolTip("Clear keyboard binding")
+            clear_key.setToolTip("Remove this key")
             clear_key.setFixedSize(36, 34)
             clear_key.setStyleSheet("padding: 0;")
             clear_key.clicked.connect(key_edit.clear)
@@ -1128,7 +1142,7 @@ class SettingsWindow(QDialog):
             grid.addWidget(record, row, 4)
             clear_pad = QPushButton()
             icons.set_icon(clear_pad, "x", size=14)
-            clear_pad.setToolTip("Clear controller binding")
+            clear_pad.setToolTip("Remove this controller button")
             clear_pad.setFixedSize(36, 34)
             clear_pad.setStyleSheet("padding: 0;")
             clear_pad.clicked.connect(lambda _=False, a=action: self._set_pad(a, ""))
@@ -1141,7 +1155,8 @@ class SettingsWindow(QDialog):
 
         bottom = QHBoxLayout()
         self._pad_status = QLabel()
-        self._pad_status.setStyleSheet("color: #999999; font-size: 11px;")
+        self._pad_status.setObjectName("Muted")
+        self._pad_status.setStyleSheet("font-size: 11px;")
         reset = QPushButton("Reset to Defaults")
         reset.clicked.connect(self._reset_controls)
         bottom.addWidget(self._pad_status, 1)
@@ -1240,7 +1255,10 @@ class SettingsWindow(QDialog):
         for c in conflicts:
             if worst.get((c.action, c.kind)) != ERROR:
                 worst[(c.action, c.kind)] = c.severity
-        colors = {ERROR: "#ff4d4d", WARNING: "#f0a030"}
+        light = bool(dashboard.color("light"))  # readable shades on a light theme
+        red, amber, green = ("#cc1734", "#a3620a", "#157a41") if light else (
+            "#ff4d4d", "#f0a030", "#43b581")
+        colors = {ERROR: red, WARNING: amber}
         for action, edit in self._key_edits.items():
             severity = worst.get((action, "keyboard"))
             edit.setStyleSheet(f"border: 2px solid {colors[severity]};" if severity else "")
@@ -1254,8 +1272,8 @@ class SettingsWindow(QDialog):
         ]
         self._conflict_label.setText("\n".join(lines) or "No conflicts")
         self._conflict_label.setStyleSheet(
-            "color: #ff4d4d;" if has_errors(conflicts)
-            else "color: #f0a030;" if conflicts else "color: #43b581;"
+            f"color: {red};" if has_errors(conflicts)
+            else f"color: {amber};" if conflicts else f"color: {green};"
         )
 
     def _update_color_button(self) -> None:
@@ -1309,6 +1327,9 @@ class SettingsWindow(QDialog):
         self._start_with_windows_check.setChecked(startup.is_enabled())
         self._check_updates_check.setChecked(
             settings.get(SETTING_CHECK_UPDATES, "true") == "true"
+        )
+        self._language_combo.setCurrentIndex(
+            max(0, self._language_combo.findData(settings.get(SETTING_LANGUAGE, "en")))
         )
         for key, check in self._boss_checks.items():
             check.setChecked(settings.get(key, "true") == "true")
@@ -1417,11 +1438,17 @@ class SettingsWindow(QDialog):
             try:
                 startup.set_enabled(self._start_with_windows_check.isChecked())
             except OSError as exc:
-                QMessageBox.warning(self, login_item_label(), f"Could not update: {exc}")
+                QMessageBox.warning(self, login_item_label(), f"Couldn't update it: {exc}")
         db.set_setting(
             SETTING_CHECK_UPDATES,
             "true" if self._check_updates_check.isChecked() else "false",
         )
+        language = self._language_combo.currentData() or "en"
+        if language != db.get_setting(SETTING_LANGUAGE, "en"):
+            db.set_setting(SETTING_LANGUAGE, language)
+            QMessageBox.information(
+                self, "Language", "The new language shows the next time you start the app."
+            )
         for key, check in self._boss_checks.items():
             db.set_setting(key, "true" if check.isChecked() else "false")
         for key, check in self._feature_checks.items():

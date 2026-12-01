@@ -181,3 +181,30 @@ def test_home_without_a_game_shows_how_to_add_one(tmp_path, monkeypatch) -> None
     finally:
         win._quit_app()
         app.processEvents()
+
+
+def test_a_hidden_bento_card_leaves_no_hole_and_the_rest_stay() -> None:
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    from src.ui.widgets import BentoGrid
+
+    QApplication.instance() or QApplication([])
+    cards = [QLabel(str(n)) for n in range(3)]
+    grid = BentoGrid([(card, 1) for card in cards])  # not shown yet: all "isHidden"
+    assert grid._grid.count() == 3
+    grid.set_shown(cards[1], False)
+    assert grid._grid.count() == 2
+    grid.set_shown(cards[1], True)
+    assert grid._grid.count() == 3
+
+
+def test_the_last_bento_card_fills_its_row() -> None:
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    from src.ui.widgets import BentoGrid
+
+    QApplication.instance() or QApplication([])
+    first, last = QLabel("a"), QLabel("b")
+    grid = BentoGrid([(first, 2), (last, 1)], columns=4)
+    index = grid._grid.indexOf(last)
+    assert grid._grid.getItemPosition(index) == (0, 2, 1, 2)  # columns 2-3, not just 2

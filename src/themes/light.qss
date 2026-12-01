@@ -119,7 +119,7 @@ QFrame#Sidebar {
 }
 
 QLabel#NavSection {
-    color: #9a9eaa;
+    color: #6b6f7b;
     font-size: 10px;
     font-weight: 800;
     letter-spacing: 2px;
@@ -152,20 +152,20 @@ QPushButton#NavButton:checked {
 }
 
 QLabel#NavState {
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 800;
     letter-spacing: 1px;
     border-radius: 7px;
     padding: 2px 7px;
-    color: #7a7e8a;
+    color: #626674;
     background-color: #eceef3;
     border: 1px solid #e2e4ea;
 }
 
 QLabel#NavState[on="true"] {
     color: #ffffff;
-    background-color: #1f9d55;
-    border: 1px solid #1f9d55;
+    background-color: #157a41;
+    border: 1px solid #157a41;
 }
 
 QFrame#CreditCard {
@@ -194,7 +194,7 @@ QLabel#CreditName {
 }
 
 QLabel#NavFooter {
-    color: #9a9eaa;
+    color: #6b6f7b;
     font-size: 10px;
     padding: 6px 22px 2px 22px;
 }
@@ -212,7 +212,7 @@ QLabel#PageSubtitle, QLabel#Muted {
 }
 
 QLabel#FieldLabel, QLabel#SectionTitle {
-    color: #7a7e8a;
+    color: #646876;
     font-size: 10px;
     font-weight: 800;
     letter-spacing: 1.8px;
@@ -375,7 +375,7 @@ QPushButton:hover {
 }
 
 QPushButton:pressed {
-    background-color: #ffffff;
+    background-color: #dfe2e9;
 }
 
 QPushButton:checked {
@@ -514,7 +514,7 @@ QComboBox#ProfileCombo QAbstractItemView {
 
 QComboBox {
     background-color: #eef0f4;
-    border: 1px solid #d9dce4;
+    border: 1px solid #8e929c;
     border-radius: 10px;
     padding: 8px 12px;
     color: #1b1c21;
@@ -525,7 +525,7 @@ QComboBox:hover {
 }
 
 QComboBox:focus {
-    border: 1px solid #b4b8c3;
+    border: 1px solid #6b6f7b;
 }
 
 QComboBox::drop-down {
@@ -551,7 +551,7 @@ QComboBox QAbstractItemView {
 
 QLineEdit, QSpinBox, QDoubleSpinBox, QKeySequenceEdit {
     background-color: #eef0f4;
-    border: 1px solid #d9dce4;
+    border: 1px solid #8e929c;
     border-radius: 10px;
     padding: 7px 12px;
     color: #1b1c21;
@@ -570,7 +570,7 @@ QCheckBox::indicator {
     width: 18px;
     height: 18px;
     border-radius: 6px;
-    border: 1px solid #c3c7d1;
+    border: 1px solid #8e929c;
     background-color: #eef0f4;
 }
 
@@ -590,7 +590,7 @@ QSlider {
 
 QSlider::groove:horizontal {
     height: 4px;
-    background: #d9dce4;
+    background: #8e929c;
     border-radius: 2px;
 }
 
@@ -624,6 +624,7 @@ QProgressBar::chunk {
 /* ---------------------------------------------------------------- lists & tables */
 
 QListWidget, QTableWidget {
+    outline: none;
     background-color: #ffffff;
     border: 1px solid #e2e4ea;
     border-radius: 12px;
@@ -990,4 +991,144 @@ QLabel#StepMark {
 QLabel#StepMark[done="true"] {
     background-color: rgb(31, 143, 82);
     border: 1px solid rgb(31, 143, 82);
+}
+
+/* ---------------------------------------------------------------- states
+   Design review: every control shows keyboard focus (neutral, so a clicked
+   button doesn't look selected), a pressed state, and a disabled look. */
+
+QPushButton:focus, QPushButton#NavButton:focus, QPushButton#GhostButton:focus,
+QPushButton#TopIconButton:focus, QPushButton#DangerButton:focus,
+QPushButton#CounterCaption:focus, QTabBar::tab:focus {
+    border: 1px solid #6b6f7b;
+}
+
+/* Keyboard focus on a selected button: a different border than "selected". */
+QPushButton:checked:focus, QPushButton#NavButton:checked:focus {
+    border: 1px solid #1b1c21;
+}
+
+QCheckBox::indicator:focus {
+    border: 1px solid #6b6f7b;
+}
+
+QSlider::handle:horizontal:focus {
+    background: #cc1734;
+    border-color: #1b1c21;
+}
+
+QSlider::handle:horizontal:hover {
+    background: #ffe3e7;
+}
+
+QListWidget::item:focus {
+    border: 1px solid #6b6f7b;
+}
+
+QPushButton#NavButton:pressed, QPushButton#TopIconButton:pressed,
+QPushButton#GhostButton:pressed {
+    background-color: #dfe2e9;
+}
+
+QPushButton#DangerButton:pressed {
+    background-color: rgba(204, 31, 55, 0.16);
+}
+
+QPushButton#CounterCaption:hover, QPushButton#CounterCaption:pressed {
+    background-color: rgba(27, 28, 33, 0.07);
+}
+
+QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
+    color: #a3a7b2;
+    background-color: #f3f4f7;
+    border-color: #e2e4ea;
+}
+
+QCheckBox:disabled {
+    color: #a3a7b2;
+}
+
+QCheckBox::indicator:disabled {
+    background-color: #f3f4f7;
+    border-color: #e2e4ea;
+}
+
+QCheckBox::indicator:checked:disabled {
+    background-color: #e8b3bc;
+    border-color: #e8b3bc;
+}
+
+QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled {
+    background: #e2e4ea;
+    border-color: #e2e4ea;
+}
+
+QSpinBox::up-button, QSpinBox::down-button,
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
+    subcontrol-origin: border;
+    width: 22px;
+    border: none;
+    background: transparent;
+}
+
+QSpinBox::up-button:hover, QSpinBox::down-button:hover,
+QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
+    background: #e6e8ee;
+}
+
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
+    image: url(@ICONS@/ui/chevron-up-light.png);
+    width: 10px;
+    height: 10px;
+}
+
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
+    image: url(@ICONS@/ui/chevron-down-light.png);
+    width: 10px;
+    height: 10px;
+}
+
+/* A key another program holds: amber, and its tooltip says so. */
+QLabel#KeyCap[taken="true"], QPushButton#AccentButton QLabel#KeyCap[taken="true"] {
+    background-color: #f0a030;
+    border-color: #f0a030;
+    color: #1b1300;
+}
+
+QPushButton#DangerButton QLabel#KeyCap {
+    color: #cc1734;
+}
+
+/* The big number for a moment after it changes: +1 brighter, -1/undo muted. */
+QLabel#CounterLabel[bump="up"] {
+    color: #ffffff;
+}
+
+QLabel#CounterLabel[bump="down"] {
+    color: #6b7080;
+}
+
+/* Focus on buttons whose own rule sets a border. */
+QPushButton#AccentButton:focus {
+    border: 1px solid #1b1c21;
+}
+
+QPushButton#UpdateCheck:focus {
+    border: 1px solid #6b6f7b;
+}
+
+QComboBox#ProfileCombo:focus {
+    border: 2px solid #cc1734;
+}
+
+QFrame#ThemeCard:focus {
+    border: 2px solid #6b6f7b;
+}
+
+QLabel#HomeCount[bump="up"] {
+    color: #1b1c21;
+}
+
+QLabel#HomeCount[bump="down"] {
+    color: #6b7080;
 }

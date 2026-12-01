@@ -17,6 +17,7 @@ import zlib
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from src.database.database import Database
 from src.detection.save_deaths import (
     DEATHS_TO_LEARN,
     SaveLearner,
@@ -24,6 +25,7 @@ from src.detection.save_deaths import (
     SaveReadError,
     read_save,
 )
+from src.utils.constants import SETTING_SAVE_DEATHS_PREFIX
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -48,15 +50,90 @@ def load_config(text: str) -> dict:
     return config if isinstance(config, dict) else {}
 
 
-def shown_count(config: dict) -> int | None:
-    """The count to show: the save's total, or this cycle's if chosen."""
-    last = config.get("last")
-    if last is None:
-        return None
-    base = config.get("cycle_base")
-    if config.get("cycle_only") and base is not None:
-        return max(0, last - base)
-    return last
+class SaveCount:
+    """
+    One game's save-file count as stored: which save, the count last read
+    from it, where in the file the count sits, and the NG+ cycle choice.
+
+    Reads the database fresh on every call, and each change writes only the
+    fields it's about, so the watcher's reading and the player's cycle choice
+    never overwrite each other.
+    """
+
+    def __init__(self, database: Database, game_id: int) -> None:
+        self._db = database
+        self.game_id = game_id
+        self._key = f"{SETTING_SAVE_DEATHS_PREFIX}{game_id}"
+
+    @property
+    def config(self) -> dict:
+        return load_config(self._db.get_setting(self._key, ""))
+
+    def _write(self, config: dict) -> None:
+        self._db.set_setting(self._key, json.dumps(config) if config.get("path") else "")
+
+    @property
+    def path(self) -> str:
+        path = self.config.get("path")
+        return path if isinstance(path, str) else ""
+
+    @property
+    def last(self) -> int | None:
+        """The count last read from the save (None until it's found)."""
+        last = self.config.get("last")
+        return last if isinstance(last, int) else None
+
+    @property
+    def cycle_only(self) -> bool:
+        return bool(self.config.get("cycle_only"))
+
+    @property
+    def cycle_base(self) -> int | None:
+        base = self.config.get("cycle_base")
+        return base if isinstance(base, int) else None
+
+    @property
+    def shown(self) -> int | None:
+        """The count to show: the save's total, or this cycle's if chosen."""
+        last, base = self.last, self.cycle_base
+        if last is None:
+            return None
+        return max(0, last - base) if self.cycle_only and base is not None else last
+
+    @property
+    def caption(self) -> str:
+        """The big number's caption when it shows this count."""
+        return "IN-GAME DEATHS THIS CYCLE" if self.cycle_only else "IN-GAME DEATHS (SAVE FILE)"
+
+    def set_path(self, path: str) -> bool:
+        """Read this save from now on ("" stops); False if it was already so."""
+        if path == self.path:
+            return False
+        self._write({"path": path} if path else {})  # a new file is learned afresh
+        return True
+
+    def set_cycle_only(self, on: bool) -> None:
+        config = self.config
+        config["cycle_only"] = on
+        if on and self.cycle_base is None:
+            config["cycle_base"] = self.last or 0
+        self._write(config)
+
+    def start_cycle(self) -> int:
+        """A new cycle (NG+) starts now: count from here. Returns the base."""
+        config = self.config
+        config["cycle_base"] = self.last or 0
+        config["cycle_only"] = True
+        self._write(config)
+        return config["cycle_base"]
+
+    def store_reading(self, last: int, location: str | None) -> None:
+        """What the watcher read: the count and where it sits. Nothing else changes."""
+        config = self.config
+        if not config.get("path"):
+            return  # stopped while the save was being read
+        config["last"], config["location"] = last, location
+        self._write(config)
 
 
 class SaveWatcher(QObject):
@@ -64,17 +141,17 @@ class SaveWatcher(QObject):
     Watches one game's save file.
 
     Signals:
-        config_changed: (game id, config) to store: the learned spot, the latest count.
+        count_changed: (game id): a new count was read and stored in its SaveCount.
         status_changed: What it's doing, for the Detection page.
     """
 
-    config_changed = Signal(int, dict)
+    count_changed = Signal(int)
     status_changed = Signal(str)
     _loaded = Signal(int, object, str, int)  # token, contents, error text, deaths at read
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._game_id: int | None = None
+        self._count: SaveCount | None = None
         self._config: dict = {}
         self._location: SaveLocation | None = None
         self._learner = SaveLearner()
@@ -94,16 +171,18 @@ class SaveWatcher(QObject):
         self._loaded.connect(self._on_loaded)
 
     # ---------------------------------------------------------------- setup
-    def set_game(self, game_id: int | None, config: dict, deaths: int) -> None:
-        """Watch ``game_id``'s save as ``config`` says (no path: stop)."""
+    def set_game(self, count: SaveCount | None, deaths: int) -> None:
+        """Watch the save ``count`` names, storing what's read there (no path: stop)."""
         self._token += 1  # results of an earlier read are for another game/file
-        self._game_id, self._config = game_id, dict(config)
-        self._location = SaveLocation.from_json(config.get("location") or "")
+        # Handed in each time: after a profile switch it can't write to the old profile.
+        self._count = count
+        self._config = count.config if count is not None else {}
+        self._location = SaveLocation.from_json(self._config.get("location") or "")
         self._learner.reset()
         self._deaths, self._last_death, self._checkpoint = deaths, 0.0, None
         self._learning_since, self._scrambled = None, False
         self._stamp, self._pending, self._reading = None, True, False
-        if game_id is None or not config.get("path"):
+        if count is None or not self._config.get("path"):
             self._timer.stop()
             self._set_status("")
             return
@@ -228,8 +307,9 @@ class SaveWatcher(QObject):
         if value != self._config.get("last") or location != self._config.get("location"):
             self._config["last"] = value
             self._config["location"] = location  # its surroundings may have moved
-            if self._game_id is not None:
-                self.config_changed.emit(self._game_id, dict(self._config))
+            if self._count is not None:
+                self._count.store_reading(value, location)
+                self.count_changed.emit(self._count.game_id)
 
     def _set_status(self, text: str) -> None:
         if text != self.status:

@@ -167,3 +167,17 @@ def test_main_window_artwork_is_optional(tmp_path, monkeypatch) -> None:
     finally:
         window._quit_app()
         app.processEvents()
+
+
+def test_a_steam_result_is_used_only_when_its_name_matches(monkeypatch) -> None:
+    import json
+
+    from src.utils import artwork
+
+    results = {"items": [{"id": 2537590, "name": "Microsoft Flight Simulator 2024"},
+                         {"id": 1245620, "name": "ELDEN RING™"}]}
+    monkeypatch.setattr(artwork, "_get", lambda _url: json.dumps(results).encode())
+    assert artwork.steam_app_id_by_name("mi") is None  # was Flight Simulator's banner
+    assert artwork.steam_app_id_by_name("Elden Ring") == 1245620
+    assert artwork.same_game("Hollow Knight", "Hollow Knight")
+    assert not artwork.same_game("Hades", "Hades II")

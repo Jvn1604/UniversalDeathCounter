@@ -114,7 +114,7 @@ QFrame#Sidebar {
 }
 
 QLabel#NavSection {
-    color: #7d8582;
+    color: #787c8a;
     font-size: 10px;
     font-weight: 800;
     letter-spacing: 2px;
@@ -147,12 +147,12 @@ QPushButton#NavButton:checked {
 }
 
 QLabel#NavState {
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 800;
     letter-spacing: 1px;
     border-radius: 7px;
     padding: 2px 7px;
-    color: #6b6f7b;
+    color: #a6adab;
     background-color: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.10);
 }
@@ -189,7 +189,7 @@ QLabel#CreditName {
 }
 
 QLabel#NavFooter {
-    color: #7d8582;
+    color: #787c8a;
     font-size: 10px;
     padding: 6px 22px 2px 22px;
 }
@@ -207,7 +207,7 @@ QLabel#PageSubtitle, QLabel#Muted {
 }
 
 QLabel#FieldLabel, QLabel#SectionTitle {
-    color: #6b6f7b;
+    color: #858995;
     font-size: 10px;
     font-weight: 800;
     letter-spacing: 1.8px;
@@ -390,7 +390,7 @@ QPushButton QLabel {
 
 QPushButton#AccentButton {
     background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
-                                      stop: 0 #ff4d63, stop: 1 #d91f3c);
+                                      stop: 0 #df2a43, stop: 1 #c51b36);
     color: #ffffff;
     border: 1px solid #ff6a7d;
 }
@@ -523,7 +523,7 @@ QComboBox:hover {
 }
 
 QComboBox:focus {
-    border: 1px solid #4a4e5c;
+    border: 1px solid #7d8291;
 }
 
 QComboBox::drop-down {
@@ -568,7 +568,7 @@ QCheckBox::indicator {
     width: 18px;
     height: 18px;
     border-radius: 6px;
-    border: 1px solid #3a3e4a;
+    border: 1px solid #62666f;
     background-color: rgba(255, 255, 255, 0.07);
 }
 
@@ -588,7 +588,7 @@ QSlider {
 
 QSlider::groove:horizontal {
     height: 4px;
-    background: rgba(255, 255, 255, 0.12);
+    background: #5f6470;
     border-radius: 2px;
 }
 
@@ -622,6 +622,7 @@ QProgressBar::chunk {
 /* ---------------------------------------------------------------- lists & tables */
 
 QListWidget, QTableWidget {
+    outline: none;
     background-color: rgba(26, 29, 34, 0.55);
     border: 1px solid rgba(255, 255, 255, 0.10);
     border-radius: 12px;
@@ -640,7 +641,7 @@ QListWidget::item:hover {
 }
 
 QListWidget::item:selected, QTableWidget::item:selected {
-    background-color: #c8f169;
+    background-color: #d91f3c;
     color: #ffffff;
 }
 
@@ -988,6 +989,146 @@ QLabel#StepMark {
 QLabel#StepMark[done="true"] {
     background-color: rgb(58, 208, 122);
     border: 1px solid rgb(58, 208, 122);
+}
+
+/* ---------------------------------------------------------------- states
+   Design review: every control shows keyboard focus (neutral, so a clicked
+   button doesn't look selected), a pressed state, and a disabled look. */
+
+QPushButton:focus, QPushButton#NavButton:focus, QPushButton#GhostButton:focus,
+QPushButton#TopIconButton:focus, QPushButton#DangerButton:focus,
+QPushButton#CounterCaption:focus, QTabBar::tab:focus {
+    border: 1px solid #7d8291;
+}
+
+/* Keyboard focus on a selected button: a different border than "selected". */
+QPushButton:checked:focus, QPushButton#NavButton:checked:focus {
+    border: 1px solid #ffffff;
+}
+
+QCheckBox::indicator:focus {
+    border: 1px solid #7d8291;
+}
+
+QSlider::handle:horizontal:focus {
+    background: #c8f169;
+    border-color: #ffffff;
+}
+
+QSlider::handle:horizontal:hover {
+    background: #ffe3e7;
+}
+
+QListWidget::item:focus {
+    border: 1px solid #7d8291;
+}
+
+QPushButton#NavButton:pressed, QPushButton#TopIconButton:pressed,
+QPushButton#GhostButton:pressed {
+    background-color: #121319;
+}
+
+QPushButton#DangerButton:pressed {
+    background-color: rgba(200, 241, 105, 0.20);
+}
+
+QPushButton#CounterCaption:hover, QPushButton#CounterCaption:pressed {
+    background-color: rgba(179, 182, 194, 0.10);
+}
+
+QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
+    color: #555a66;
+    background-color: rgba(26, 29, 34, 0.55);
+    border-color: rgba(255, 255, 255, 0.10);
+}
+
+QCheckBox:disabled {
+    color: #555a66;
+}
+
+QCheckBox::indicator:disabled {
+    background-color: rgba(26, 29, 34, 0.55);
+    border-color: rgba(255, 255, 255, 0.10);
+}
+
+QCheckBox::indicator:checked:disabled {
+    background-color: #5a2630;
+    border-color: #5a2630;
+}
+
+QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled {
+    background: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.10);
+}
+
+QSpinBox::up-button, QSpinBox::down-button,
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
+    subcontrol-origin: border;
+    width: 22px;
+    border: none;
+    background: transparent;
+}
+
+QSpinBox::up-button:hover, QSpinBox::down-button:hover,
+QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
+    background: #252833;
+}
+
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
+    image: url(@ICONS@/ui/chevron-up-dark.png);
+    width: 10px;
+    height: 10px;
+}
+
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
+    image: url(@ICONS@/ui/chevron-down-dark.png);
+    width: 10px;
+    height: 10px;
+}
+
+/* A key another program holds: amber, and its tooltip says so. */
+QLabel#KeyCap[taken="true"], QPushButton#AccentButton QLabel#KeyCap[taken="true"] {
+    background-color: #f0a030;
+    border-color: #f0a030;
+    color: #1b1300;
+}
+
+QPushButton#DangerButton QLabel#KeyCap {
+    color: #c51b36;
+}
+
+/* The big number for a moment after it changes: +1 brighter, -1/undo muted. */
+QLabel#CounterLabel[bump="up"] {
+    color: #ffffff;
+}
+
+QLabel#CounterLabel[bump="down"] {
+    color: #a6adab;
+}
+
+/* Focus on buttons whose own rule sets a border. */
+QPushButton#AccentButton:focus {
+    border: 1px solid #ffffff;
+}
+
+QPushButton#UpdateCheck:focus {
+    border: 1px solid #7d8291;
+}
+
+QComboBox#ProfileCombo:focus {
+    border: 2px solid #c8f169;
+}
+
+QFrame#ThemeCard:focus {
+    border: 2px solid #7d8291;
+}
+
+QLabel#HomeCount[bump="up"] {
+    color: #ffffff;
+}
+
+QLabel#HomeCount[bump="down"] {
+    color: #a6adab;
 }
 
 /* ================================================================ Glass layer

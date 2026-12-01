@@ -81,7 +81,7 @@ class BossWindow(QDialog):
         games_column.addLayout(game_buttons_row1)
 
         game_buttons_row2 = QHBoxLayout()
-        history_btn = QPushButton("Session History")
+        history_btn = QPushButton("Session History…")
         history_btn.clicked.connect(self._open_session_history)
         delete_game_btn = QPushButton("Delete Game")
         delete_game_btn.setObjectName("DangerButton")
@@ -94,7 +94,7 @@ class BossWindow(QDialog):
         template_row = QHBoxLayout()
         self._template_combo = QComboBox()
         self._template_combo.addItems(get_template_names())
-        add_template_btn = QPushButton("Quick-Add Template")
+        add_template_btn = QPushButton("Add Boss List")
         add_template_btn.clicked.connect(self._add_from_template)
         template_row.addWidget(self._template_combo)
         template_row.addWidget(add_template_btn)
@@ -122,7 +122,7 @@ class BossWindow(QDialog):
         bosses_column.addLayout(boss_buttons)
 
         defeated_row = QHBoxLayout()
-        defeated_btn = QPushButton("Toggle Defeated")
+        defeated_btn = QPushButton("Mark Defeated / Not Defeated")
         defeated_btn.clicked.connect(self._toggle_defeated)
         defeated_row.addWidget(defeated_btn)
         bosses_column.addLayout(defeated_row)
@@ -132,7 +132,8 @@ class BossWindow(QDialog):
         root_layout.addLayout(columns_layout)
 
         hint = QLabel("Tip: double-click any Game or Boss to rename it.")
-        hint.setStyleSheet("color: #888888; font-size: 11px;")
+        hint.setObjectName("Muted")
+        hint.setStyleSheet("font-size: 11px;")
         root_layout.addWidget(hint)
 
     # ----------------------------------------------------------------
@@ -186,7 +187,7 @@ class BossWindow(QDialog):
         try:
             self._database.create_game(name.strip())
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Could not create game", str(exc))
+            QMessageBox.warning(self, "Couldn't Create Game", str(exc))
             return
         self._reload_games()
         self._toast.say(f"Game added: {name.strip()}")
@@ -201,7 +202,7 @@ class BossWindow(QDialog):
         try:
             self._database.rename_game(item.data(_USER_ROLE), new_name.strip())
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Could not rename game", str(exc))
+            QMessageBox.warning(self, "Couldn't Rename Game", str(exc))
             return
         self._reload_games()
         self._toast.say(f"Game renamed to {new_name.strip()}")
@@ -265,7 +266,7 @@ class BossWindow(QDialog):
 
     def _open_session_history(self) -> None:
         if self._selected_game_id is None:
-            QMessageBox.information(self, "Select a Game", "Select a game first.")
+            QMessageBox.information(self, "Select a Game", "Select or add a game first.")
             return
         dialog = SessionHistoryWindow(self._database, self._selected_game_id, parent=self)
         dialog.exec()
@@ -275,7 +276,7 @@ class BossWindow(QDialog):
     # ----------------------------------------------------------------
     def _create_boss(self) -> None:
         if self._selected_game_id is None:
-            QMessageBox.information(self, "Select a Game", "Select a game first.")
+            QMessageBox.information(self, "Select a Game", "Select or add a game first.")
             return
         name, ok = QInputDialog.getText(self, "Create Boss", "Boss name:")
         if not ok or not name.strip():
@@ -283,7 +284,7 @@ class BossWindow(QDialog):
         try:
             self._database.create_boss(self._selected_game_id, name.strip())
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Could not create boss", str(exc))
+            QMessageBox.warning(self, "Couldn't Create Boss", str(exc))
             return
         self._reload_bosses()
         self._toast.say(f"Boss added: {name.strip()}")
@@ -303,7 +304,7 @@ class BossWindow(QDialog):
         try:
             self._database.rename_boss(item.data(_USER_ROLE), new_name.strip())
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Could not rename boss", str(exc))
+            QMessageBox.warning(self, "Couldn't Rename Boss", str(exc))
             return
         self._reload_bosses()
         self._toast.say(f"Boss renamed to {new_name.strip()}")

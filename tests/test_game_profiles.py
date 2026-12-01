@@ -114,3 +114,95 @@ def test_old_profile_saves_join_the_shared_folder(tmp_path) -> None:
     assert (shared / "same.json").read_text(encoding="utf-8") == '{"new": 1}'  # kept
     assert not old.exists()
     assert gather_saves(tmp_path) == 0
+
+
+# ---------------------------------------------------------------- GameProfiles
+def _game_profiles(tmp_path):
+    from src.core.game_profiles import GameProfiles
+
+    return GameProfiles(ProfileManager(tmp_path))
+
+
+def test_start_opens_the_profile_of_the_game_played_last(tmp_path) -> None:
+    profiles = _default_with_two_games(tmp_path)
+    db = Database(profiles.db_path(DEFAULT_PROFILE_NAME))
+    hollow = next(g["id"] for g in db.get_games() if g["name"] == "Hollow Knight")
+    db.set_setting("last_game_id", hollow)
+    db.close()
+    game_profiles = _game_profiles(tmp_path)
+    assert game_profiles.start() == 2
+    assert game_profiles.active == "Hollow Knight"
+    assert game_profiles.start() == 0  # nothing left to move
+
+
+def test_a_running_exe_names_the_profile_it_belongs_to(tmp_path) -> None:
+    game_profiles = _game_profiles(tmp_path)
+    game_profiles.create("Hades")
+    db = Database(game_profiles.manager.db_path("Hades"))
+    db.set_game_detection(db.create_game("Hades"), r"C:\Games\Hades\Hades.exe", "template")
+    db.close()
+    assert game_profiles.exes_elsewhere() == {r"C:\Games\Hades\Hades.exe": "Hades"}
+    game_profiles.set_active("Hades")
+    assert game_profiles.exes_elsewhere() == {}  # its own profile isn't "elsewhere"
+
+
+def test_deleting_a_profile_forgets_its_exes(tmp_path) -> None:
+    game_profiles = _game_profiles(tmp_path)
+    game_profiles.create("Hades")
+    db = Database(game_profiles.manager.db_path("Hades"))
+    db.set_game_detection(db.create_game("Hades"), r"C:\Games\Hades\Hades.exe", "template")
+    db.close()
+    assert game_profiles.exes_elsewhere()  # read and kept
+    game_profiles.delete("Hades")
+    # Was kept: a running Hades.exe then tried to switch to a deleted profile.
+    assert game_profiles.exes_elsewhere() == {}
+
+
+def test_a_new_game_gets_its_own_profile(tmp_path) -> None:
+    game_profiles = _game_profiles(tmp_path)
+    db = Database(game_profiles.manager.db_path(DEFAULT_PROFILE_NAME))
+    game = db.create_game("Sekiro")
+    moved = game_profiles.give_own_profile(db)
+    db.close()
+    assert moved == {game: "Sekiro"} and "Sekiro" in game_profiles.names()
+
+
+def test_opening_a_profile_builds_its_counter_on_its_own_database(tmp_path) -> None:
+    game_profiles = _game_profiles(tmp_path)
+    opened = game_profiles.open(run_deaths=lambda _game: 4)
+    try:
+        game = opened.database.create_game("Lies of P")
+        opened.counter.set_current_game(game, "Lies of P")
+        snapshot = opened.counter.increment()
+        assert snapshot.total_deaths == 1 and snapshot.run_deaths == 4
+        assert opened.sessions.current_session_id is not None
+        assert opened.database.path == game_profiles.manager.active_db_path()
+    finally:
+        opened.database.close()
+
+
+def test_the_session_is_found_again_after_its_game_moves(tmp_path) -> None:
+    from src.core.game_profiles import GameProfiles
+
+    game_profiles = _game_profiles(tmp_path)
+    db = Database(game_profiles.manager.db_path(DEFAULT_PROFILE_NAME))
+    game = db.create_game("Sekiro")
+    session = db.start_session(game)
+    db.add_death_event(game, None, session, 1)
+    started = GameProfiles.session_start(db, game, session)
+    game_profiles.give_own_profile(db)
+    db.close()
+    moved = Database(game_profiles.manager.db_path("Sekiro"))
+    new_game = moved.get_games()[0]["id"]
+    found = GameProfiles.session_started_at(moved, new_game, started)
+    assert found is not None and moved.get_session_death_count(found) == 1
+    moved.close()
+
+
+def test_each_profile_has_its_own_artwork_folder(tmp_path) -> None:
+    game_profiles = _game_profiles(tmp_path)
+    game_profiles.create("Hades")
+    default = game_profiles.artwork_folder()
+    game_profiles.set_active("Hades")
+    assert game_profiles.artwork_folder() != default
+    assert game_profiles.artwork_folder().name == "hades"

@@ -1,0 +1,75 @@
+# Glossary
+
+The words this project uses for its own ideas. Code, issues and reviews use
+them with these meanings.
+
+**Detection setup**
+How one game's deaths are noticed: its detection method, what to watch, its
+options and its saved screens. Owned by `DetectionSetup` (`src/detection/setup.py`);
+nothing else reads or writes the stored rows.
+
+**Detection method** (*mode* in the database)
+The way auto-detect decides a death happened: a learned death screen
+(`template`), the Souls preset (`souls`), the health bar emptying (`health`),
+a line in the game's log file (`log`), or `off`.
+
+**Death method**
+The player's answer to "How do you know you died?" in the add-game guide and
+Detection → No Death Screen?: death screen, health bar, log file, save file,
+or a key. Maps onto a detection method (the save file and key choices turn
+screen detection off or leave it as it is).
+
+**What to watch** (*source*)
+Where the screen is read from: the game's own window (found from its .exe),
+a whole display (games with no .exe), another program's window (console
+games through Remote Play or a capture viewer), or an OBS source.
+
+**Saved screen** (*template* in the code)
+A small picture the app compares live frames against. Kinds: **death
+screen** (counts a death), **boss victory screen** (marks the boss
+defeated), **pause/loading screen** (stops the speedrun's game time).
+
+**Watch config**
+What the watchers are handed for the current game (`WatchConfig` for the
+screen watcher, `LogWatchConfig` for the log watcher), built by
+`DetectionSetup.watch()` from the detection setup and the app's state
+(paused, capture available, selected boss, speedrun running).
+
+**Session**
+One sitting with a game. Coming back within 16 hours (a restart, a crash, a
+night's sleep) carries the same session on; after a longer break a new one
+starts. **Reset Session** always starts a new one, and its Undo carries the
+old one on. Owned by `SessionManager`.
+
+**Snapshot**
+Every count for the current game at one moment: session, boss, all-time,
+the speedrun in progress and the save-file count (`CounterSnapshot`, built by
+`CounterManager.get_snapshot()`). The window, overlay, mini mode, phone
+remote, deaths.txt and the OBS page all show from the same snapshot.
+
+**Counter source** (*Big number shows*)
+Which count the big number shows: session, boss, total (all-time), run or
+save. `CounterSnapshot.count_for(source)` and `caption_for(source)` turn it
+into the number and its caption.
+
+**Save-file count** (Experimental)
+The death total a game keeps in its own save file, read by the app: every
+death of that character, from before the app was used too. Stored per game by
+`SaveCount` (`src/detection/save_watcher.py`): the save's path, the count last
+read, where in the file the count sits, and the cycle choice. `SaveWatcher`
+notices when the game writes the save, reads it, and stores only the count and
+its position.
+
+**Cycle (NG+)**
+A new playthrough of the same character. With *count this cycle only*, the
+save-file count shows the deaths since the cycle started (the count then is
+the *cycle base*).
+
+**Profile**
+One database file with its games, deaths and settings. Every game has its own
+profile, named after it; the player's settings (keys, look) are carried
+between them. `GameProfiles` (`src/core/game_profiles.py`) owns which profile
+opens at start, giving a new game its own profile, creating and deleting
+profiles, opening one's database and services, its artwork folder, and which
+other profile owns a running game's .exe. `ProfileManager` is only the list of
+names and files.

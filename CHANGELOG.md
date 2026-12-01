@@ -6,6 +6,69 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-01
+
+### New
+- **Tamil:** Settings → General → Language. The menus, page titles,
+  buttons, Settings, the Add a Game guide, statuses and tips are in Tamil from
+  the next start (longer help texts stay in English for now). Uses Windows'
+  own Tamil font; Tamil mode needs about 45 MB more memory for it.
+- **Add a game, step by step:** one guide for every kind of game. Step 1 asks
+  where you play it from: a Steam / Epic / GOG game (pick its .exe), a
+  **Microsoft Store, Xbox app or Game Pass** game (start it, then click it in
+  a list that finds it by itself, with the steps shown beside it), or an
+  emulator, cloud game or console stream (the app watches the display).
+  Step 2 asks **how you know you died**, with a clear choice for games
+  **without a death screen**: the health bar, the game's log file, its own
+  death count in the save file, or just a key. The Detection page has the same
+  choice under **No Death Screen?**.
+- **Two new themes, Synthwave and Bonfire:** hot pink and cyan neon over a
+  deep purple night, and charred panels with ember gold over a warm glow.
+  Download them in Settings → Appearance (about 28 KB each); uninstall any time.
+- **Proof that auto-detect counted:** a sound and a red flash around the
+  overlay when a death is counted by itself, so you know even in fullscreen.
+  Both can be turned off on the Detection page.
+- **Live match score and sensitivity:** the Detection page shows how alike the
+  screen is to your saved death screen right now (*Live match: 62% · counts at
+  80%*), with a slider per game. Missing deaths? Lower it a little; counting the
+  wrong screens? Raise it.
+- **Time played and deaths per hour** on the Stats page.
+- **Microsoft Store and Game Pass games:** their folder can't be browsed, so
+  start the game and use *A running game…* (add-game menu) or *Pick a Running
+  Game…* (Detection page): the app takes the game's .exe from its window, and
+  auto-detect follows it like any other game.
+- **Two new overlay designs:** *HUD Panel* (an angular black-and-white game HUD
+  with the skull in its own bracket) and *Ghost* (a cute ghost in purple flames,
+  with a small skull beside the number). Both take your colors and font.
+
+### Changed
+- **Every click shows something:** a press that changes nothing says why, the
+  big number lights up when it changes, keys pressed in a game flash the
+  overlay, and switching games, pausing auto-detect, copying the phone link and
+  choosing what the big number shows all confirm.
+- **Safer resets:** Reset Session, Reset Total and Clear All Data name the
+  action on their button with Cancel as the default, and the resets can be
+  undone for 10 seconds.
+- **One game picker** (top right, with *Add a game…*), and no number shown twice.
+- A key another app holds is marked amber on its button.
+- **Easier to use by keyboard and to read:** visible keyboard focus everywhere,
+  clearer pressed and disabled states, stronger contrast in both themes (most in
+  Light), and names for icon buttons and charts for screen readers.
+- Consistent wording: one name for each thing, and no jargon.
+
+### Fixed
+- **Wrong game picture behind the counter:** a game with a short or unusual
+  name (e.g. "mi") got the first Steam search result's banner (Microsoft
+  Flight Simulator). Steam artwork is now used only when the name matches the
+  game, and each profile keeps its own pictures (game numbers repeat between
+  profiles, so one game could show another's).
+- **−1 Death and the skull's "N more to…" line cut off** in narrower windows.
+- **A profile named "Death Counter" shared the Default profile's auto-save**
+  file, so each overwrote the other.
+- Auto-detect looks up running programs a little more cheaply while it waits
+  for the game.
+- What's New showed the notes as one long paragraph.
+
 ## [2.20.0] - 2026-11-12
 
 ### New
@@ -198,7 +261,8 @@ newest first. Downloads are on the
 - **Automatic death detection** from the screen, controller support, and the
   DUDC name.
 
-[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.20.0...HEAD
+[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.20.0...v3.0.0
 [2.20.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.17.0...v2.19.0
 [2.17.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.16.0...v2.17.0

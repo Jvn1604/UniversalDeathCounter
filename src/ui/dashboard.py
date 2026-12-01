@@ -24,8 +24,10 @@ from PySide6.QtWidgets import (
 
 from src.ui import icons
 from src.ui.skulls import TIERS, next_tier, skull_pixmap, tier_index
+from src.utils import i18n
 
-_colors = {"text": "#ececf1", "muted": "#7d8290", "accent": "#ff3d55", "track": "#262833"}
+_colors = {"text": "#ececf1", "muted": "#7d8290", "accent": "#ff3d55", "track": "#262833",
+           "light": ""}
 
 
 def set_colors(text: str, muted: str, accent: str, light: bool) -> None:
@@ -33,7 +35,8 @@ def set_colors(text: str, muted: str, accent: str, light: bool) -> None:
     track = QColor(text)
     track.setAlphaF(0.10 if light else 0.08)
     _colors.update(
-        text=text, muted=muted, accent=accent, track=track.name(QColor.NameFormat.HexArgb)
+        text=text, muted=muted, accent=accent, track=track.name(QColor.NameFormat.HexArgb),
+        light="1" if light else "",
     )
 
 
@@ -66,6 +69,8 @@ class SkullBadge(QWidget):
         self._hint = QLabel()
         self._hint.setObjectName("TierHint")
         self._hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        for label in (self._name, self._hint):  # long tier names wrap, never cut off
+            label.setWordWrap(True)
         layout.addWidget(self._art, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addWidget(self._name)
         layout.addWidget(self._bar)
@@ -114,6 +119,9 @@ class WeekChart(QWidget):
         """(label, deaths, is today) for each day, oldest first."""
         if days != self._days:
             self._days = days
+            self.setAccessibleName(
+                "Deaths this week: " + ", ".join(f"{day} {n}" for day, n, _today in days)
+            )
             self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802
@@ -158,7 +166,7 @@ class WeekChart(QWidget):
             painter.setPen(QColor(_colors["text"]) if today else muted)
             painter.drawText(
                 QRectF(index * slot, top + chart_height + 4, slot, label_height),
-                Qt.AlignmentFlag.AlignCenter, label,
+                Qt.AlignmentFlag.AlignCenter, i18n.tr(label),
             )
         painter.end()
 
@@ -175,6 +183,7 @@ class ProgressRing(QWidget):
     def set_values(self, done: int, total: int) -> None:
         if (done, total) != (self._done, self._total):
             self._done, self._total = done, total
+            self.setAccessibleName(f"Bosses defeated: {done} of {total}")
             self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -202,11 +211,11 @@ class ProgressRing(QWidget):
                          f"{self._done}/{self._total}" if self._total else "–")
         font.setPixelSize(10)
         font.setWeight(QFont.Weight.Bold)
-        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.5)
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0 if i18n.font_family() else 1.5)
         painter.setFont(font)
         painter.setPen(QColor(_colors["muted"]))
         caption = QRectF(area.x(), number.bottom(), area.width(), area.height() * 0.22)
-        painter.drawText(caption, Qt.AlignmentFlag.AlignCenter, "BEATEN")
+        painter.drawText(caption, Qt.AlignmentFlag.AlignCenter, i18n.tr("DEFEATED"))
         painter.end()
 
 
@@ -227,6 +236,10 @@ class BossRanking(QWidget):
         rows = rows[: self.ROWS]
         if (rows, empty) != (self._rows, self._empty):
             self._rows, self._empty = rows, empty
+            self.setAccessibleName(
+                "Toughest bosses: " + ", ".join(f"{name} {deaths}" for name, deaths in rows)
+                if rows else empty
+            )
             self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -235,11 +248,11 @@ class BossRanking(QWidget):
         font = QFont(self.font())
         font.setPixelSize(10)
         font.setWeight(QFont.Weight.Bold)
-        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.5)
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0 if i18n.font_family() else 1.5)
         painter.setFont(font)
         painter.setPen(QColor(_colors["muted"]))
         width = self.width()
-        painter.drawText(QRectF(0, 0, width, 16), Qt.AlignmentFlag.AlignLeft, "TOUGHEST")
+        painter.drawText(QRectF(0, 0, width, 16), Qt.AlignmentFlag.AlignLeft, i18n.tr("TOUGHEST"))
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0)
         font.setPixelSize(13)
         if not self._rows:
@@ -247,7 +260,7 @@ class BossRanking(QWidget):
             painter.setFont(font)
             painter.drawText(
                 QRectF(0, 22, width, self.height() - 22),
-                Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap, self._empty,
+                Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap, i18n.tr(self._empty),
             )
             painter.end()
             return

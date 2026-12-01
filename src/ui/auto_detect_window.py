@@ -42,6 +42,7 @@ from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Da
 from src.detection.game_window import capture_hint, detection_available, list_displays
 from src.detection.log_watcher import compile_death_pattern, scan_log
 from src.detection.matchers import SOULS_PRESET_EXES, DeathTemplate, HealthBar, Region
+from src.detection.setup import DetectionSetup
 from src.ui.widgets import guard_wheel
 from src.utils.constants import (
     DETECTION_MODE_HEALTH,
@@ -49,7 +50,6 @@ from src.utils.constants import (
     DETECTION_MODE_OFF,
     DETECTION_MODE_SOULS,
     DETECTION_MODE_TEMPLATE,
-    OPTION_OBS_SOURCE,
     OPTION_SCREEN_DISPLAY,
     SETTING_DETECTION_COOLDOWN,
     SETTING_HOTKEY_CALIBRATE,
@@ -144,7 +144,7 @@ class CalibrationDialog(QDialog):
     Subclasses change the wording and override :meth:`_build_result`.
     """
 
-    _TITLE = "Calibrate Death Screen"
+    _TITLE = "Teach Death Screen"
     _INSTRUCTIONS = (
         "Drag a box tightly around the death text (e.g. \"YOU DIED\").\n"
         "Pick something that looks the same every time you die, and avoid "
@@ -369,7 +369,7 @@ class DeathScreenDialog(QDialog):
             return
         image = QImage(path)
         if image.isNull():
-            QMessageBox.warning(self, "Could Not Open", "That file is not a readable image.")
+            QMessageBox.warning(self, "Couldn't Open", "That file isn't an image DUDC can read.")
             return
         self._calibrate(qimage_to_frame(image))
 
@@ -402,8 +402,9 @@ class AutoDetectWindow(QDialog):
         super().__init__(parent)
         self._database = database
         self._game_id = game_id
+        self._setup = DetectionSetup(database, game_id)
         self._recent_frames = recent_frames
-        self.setWindowTitle(f"Auto Death Detection: {game_name}")
+        self.setWindowTitle(f"Set Up Detection: {game_name}")
         self.setMinimumWidth(560)
         self._build_ui()
         self._load_current_values()
@@ -413,7 +414,8 @@ class AutoDetectWindow(QDialog):
     def _hint(text: str) -> QLabel:
         label = QLabel(text)
         label.setWordWrap(True)
-        label.setStyleSheet("color: #999999; font-size: 11px;")
+        label.setObjectName("Muted")
+        label.setStyleSheet("font-size: 11px;")
         return label
 
     @staticmethod
@@ -642,14 +644,14 @@ class AutoDetectWindow(QDialog):
         self.adjustSize()
 
     def _load_current_values(self) -> None:
-        row = self._database.get_game_detection(self._game_id)
-        if row is not None:
-            self._exe_edit.setText(row["exe_path"] or "")
-            index = self._mode_combo.findData(row["mode"])
+        setup = self._setup
+        if setup.exists:
+            self._exe_edit.setText(setup.exe_path or "")
+            index = self._mode_combo.findData(setup.mode)
             self._mode_combo.setCurrentIndex(max(index, 0))
-        options = self._database.get_detection_options(self._game_id)
-        display = options.get(OPTION_SCREEN_DISPLAY, 0)
-        if isinstance(display, int) and display > 0:
+        options = setup.options
+        display = setup.screen_display
+        if display:
             self._source_combo.setCurrentIndex(1)
             index = self._display_combo.findData(display)
             self._display_combo.setCurrentIndex(max(index, 0))
@@ -660,26 +662,24 @@ class AutoDetectWindow(QDialog):
         self._update_pause_label()
         self._update_victory_label()
         self._health_frame_button.setEnabled(bool(self._recent_frames and self._recent_frames()))
-        self._cooldown_spin.setValue(
-            int(self._database.get_setting(SETTING_DETECTION_COOLDOWN, "8") or 8)
-        )
+        self._cooldown_spin.setValue(int(setup.cooldown()))
         self._update_visible_rows()
 
     def _has_template(self) -> bool:
-        return bool(self._database.get_death_templates(self._game_id))
+        return bool(self._setup.screen_count())
 
     def _health_bar(self) -> HealthBar | None:
-        return HealthBar.from_options(self._database.get_detection_options(self._game_id))
+        return HealthBar.from_options(self._setup.options)
 
     def _update_calibration_label(self) -> None:
-        count = len(self._database.get_death_templates(self._game_id))
+        count = self._setup.screen_count()
         self._calibration_label.setText(
             "None saved" if count == 0 else f"{count} saved"
         )
         self._clear_button.setEnabled(count > 0)
 
     def _update_pause_label(self) -> None:
-        count = len(self._database.get_death_templates(self._game_id, SCREEN_PAUSE))
+        count = self._setup.screen_count(SCREEN_PAUSE)
         self._pause_label.setText("None saved" if count == 0 else f"{count} saved")
         self._pause_clear_button.setEnabled(count > 0)
 
@@ -687,12 +687,7 @@ class AutoDetectWindow(QDialog):
         dialog = PauseScreenDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.template is None:
             return
-        self._database.add_death_template(
-            self._game_id,
-            dialog.template.region_json(),
-            dialog.template.patch_bytes(),
-            SCREEN_PAUSE,
-        )
+        self._setup.add_screen(dialog.template, SCREEN_PAUSE)
         self._update_pause_label()
 
     def _pause_from_recent_frame(self) -> None:
@@ -716,11 +711,11 @@ class AutoDetectWindow(QDialog):
             self, "Clear Pause Screens", "Delete all saved pause/loading screens for this game?"
         )
         if confirm == QMessageBox.StandardButton.Yes:
-            self._database.clear_death_templates(self._game_id, SCREEN_PAUSE)
+            self._setup.clear_screens(SCREEN_PAUSE)
             self._update_pause_label()
 
     def _update_victory_label(self) -> None:
-        count = len(self._database.get_death_templates(self._game_id, SCREEN_VICTORY))
+        count = self._setup.screen_count(SCREEN_VICTORY)
         self._victory_label.setText("None saved" if count == 0 else f"{count} saved")
         self._victory_clear_button.setEnabled(count > 0)
 
@@ -731,12 +726,7 @@ class AutoDetectWindow(QDialog):
         dialog = VictoryScreenDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.template is None:
             return
-        self._database.add_death_template(
-            self._game_id,
-            dialog.template.region_json(),
-            dialog.template.patch_bytes(),
-            SCREEN_VICTORY,
-        )
+        self._setup.add_screen(dialog.template, SCREEN_VICTORY)
         self._update_victory_label()
 
     def _clear_victory_screens(self) -> None:
@@ -744,7 +734,7 @@ class AutoDetectWindow(QDialog):
             self, "Clear Victory Screens", "Delete all saved boss victory screens for this game?"
         )
         if confirm == QMessageBox.StandardButton.Yes:
-            self._database.clear_death_templates(self._game_id, SCREEN_VICTORY)
+            self._setup.clear_screens(SCREEN_VICTORY)
             self._update_victory_label()
 
     def _update_health_label(self) -> None:
@@ -762,7 +752,7 @@ class AutoDetectWindow(QDialog):
             self, "Clear Death Screens", "Delete all saved death screens for this game?"
         )
         if confirm == QMessageBox.StandardButton.Yes:
-            self._database.clear_death_templates(self._game_id)
+            self._setup.clear_screens()
             self._update_calibration_label()
 
     def _browse_exe(self) -> None:
@@ -786,7 +776,7 @@ class AutoDetectWindow(QDialog):
             return None
         image = QImage(path)
         if image.isNull():
-            QMessageBox.warning(parent, "Could Not Open", "That file is not a readable image.")
+            QMessageBox.warning(parent, "Couldn't Open", "That file isn't an image DUDC can read.")
             return None
         return qimage_to_frame(image)
 
@@ -797,9 +787,7 @@ class AutoDetectWindow(QDialog):
         dialog = CalibrationDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.template is None:
             return
-        self._database.add_death_template(
-            self._game_id, dialog.template.region_json(), dialog.template.patch_bytes()
-        )
+        self._setup.add_screen(dialog.template)
         if self._mode_combo.currentData() == DETECTION_MODE_OFF:
             self._mode_combo.setCurrentIndex(self._mode_combo.findData(DETECTION_MODE_TEMPLATE))
         self._update_calibration_label()
@@ -808,7 +796,7 @@ class AutoDetectWindow(QDialog):
         dialog = HealthBarDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.health_bar is None:
             return
-        self._database.update_detection_options(self._game_id, **dialog.health_bar.to_options())
+        self._setup.set_options(**dialog.health_bar.to_options())
         self._update_health_label()
 
     def _health_from_recent_frame(self) -> None:
@@ -865,8 +853,7 @@ class AutoDetectWindow(QDialog):
 
     def _console_source(self) -> bool:
         """Console games read OBS (set on the Console page) and need no .exe."""
-        options = self._database.get_detection_options(self._game_id)
-        return bool(options.get(OPTION_OBS_SOURCE))
+        return bool(self._setup.obs_source)
 
     def _save(self) -> None:
         mode = self._mode_combo.currentData()
@@ -881,9 +868,7 @@ class AutoDetectWindow(QDialog):
             except ValueError as exc:
                 QMessageBox.warning(self, "Check the Death Text", str(exc))
                 return
-            self._database.update_detection_options(
-                self._game_id, log_path=str(log_path), log_pattern=self._pattern_edit.text()
-            )
+            self._setup.set_options(log_path=str(log_path), log_pattern=self._pattern_edit.text())
         on_display = (
             mode in (DETECTION_MODE_TEMPLATE, DETECTION_MODE_SOULS, DETECTION_MODE_HEALTH)
             and self._source_combo.currentData() == "display"
@@ -903,9 +888,8 @@ class AutoDetectWindow(QDialog):
                 "Select the game's .exe first, or choose Watch: A whole display.",
             )
             return
-        self._database.update_detection_options(
-            self._game_id,
-            **{OPTION_SCREEN_DISPLAY: self._display_combo.currentData() if on_display else None},
+        self._setup.set_options(
+            **{OPTION_SCREEN_DISPLAY: self._display_combo.currentData() if on_display else None}
         )
         hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
         if mode == DETECTION_MODE_TEMPLATE and not self._has_template():
@@ -917,6 +901,6 @@ class AutoDetectWindow(QDialog):
                 f"Start the game, and at full health press {hotkey} and box your health bar. "
                 "Deaths are counted from then on.",
             )
-        self._database.set_game_detection(self._game_id, exe_path, mode)
+        self._setup.set(exe_path, mode)
         self._database.set_setting(SETTING_DETECTION_COOLDOWN, self._cooldown_spin.value())
         self.accept()

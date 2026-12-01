@@ -14,7 +14,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_DESIGN_WORD,
 )
 
-_DRAWN = ("seal", "neon", "tombstone", "banner")
+_DRAWN = ("seal", "neon", "tombstone", "banner", "hud", "ghost")
 
 
 def _draw(design: str, style: DesignStyle) -> QImage:

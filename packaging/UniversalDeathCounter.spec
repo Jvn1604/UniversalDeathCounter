@@ -96,6 +96,7 @@ a = Analysis(
         (str(PROJECT_ROOT / "src" / "themes" / "light.qss"), "src/themes"),
         (str(PROJECT_ROOT / "assets" / "icons"), "assets/icons"),
         (str(PROJECT_ROOT / "CHANGELOG.md"), "."),  # the What's New window
+        (str(PROJECT_ROOT / "src" / "i18n" / "ta.json"), "src/i18n"),  # Tamil
     ],
     hiddenimports=SRC_MODULES,
     hookspath=[],

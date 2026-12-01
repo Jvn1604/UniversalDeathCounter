@@ -42,14 +42,7 @@ def render_template(template: str, snapshot: CounterSnapshot, counter_source: st
     Returns:
         The rendered single-line (or multi-line) text.
     """
-    source_values = {
-        "session": snapshot.session_deaths,
-        "boss": snapshot.boss_deaths,
-        "total": snapshot.total_deaths,
-        "run": snapshot.run_deaths,
-        "save": snapshot.save_deaths,
-    }
-    deaths = source_values.get(counter_source, snapshot.session_deaths)
+    deaths = snapshot.count_for(counter_source)
 
     replacements = {
         "{game}": snapshot.game_name or "No Game",

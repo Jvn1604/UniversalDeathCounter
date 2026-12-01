@@ -113,7 +113,7 @@ Every 10 deaths your skull earns something new: horns, a nose ring, blades, a cr
 - **`deaths.txt`** for OBS Text sources, with your own template, e.g. `{game} - {boss}: {deaths}`.
 - **OBS Setup** (sidebar) walks you through every method, with one-click setup buttons. Best: the **Browser Source**. OBS shows the counter straight from the app, truly transparent (no green screen), and the number pops on every death. Only this PC can open its link.
 - **Right-click the overlay** to count from it, switch what the big number shows, change the background or number size, lock it in place, keep it on top, make it click-through, or move it to another display. **Hide From My Screen** moves it behind your other windows (your game covers it) and lets clicks through, while it keeps counting live for OBS (Window Capture or the Browser Source); the overlay key, the sidebar or *Bring Back* puts it in front again. **Turn Overlay Off** turns it off everywhere. It comes back the way you left it next time you start the app. Double-click it for all its settings.
-- **Overlay designs:** besides the classic card, four complete looks drawn by the app: **Kanji Seal** (a red 死 seal), **Neon Sign** (glowing neon tubes and a neon skull), **Tombstone** (an R.I.P. gravestone with candles, a pumpkin and a ghost) and **Death Banner** (a gothic title with ornate swirls). Pick one in Settings → Overlay or the overlay's right-click menu; it shows the same in the OBS Browser Source. Give any of them your own accent, number and word colours and font (Settings → Overlay → Design). No image files: they stay sharp at any size.
+- **Overlay designs:** besides the classic card, six complete looks drawn by the app: **Kanji Seal** (a red 死 seal), **Neon Sign** (glowing neon tubes and a neon skull), **Tombstone** (an R.I.P. gravestone with candles, a pumpkin and a ghost), **Death Banner** (a gothic title with ornate swirls), **HUD Panel** (an angular black-and-white game HUD) and **Ghost** (a cute ghost in purple flames, a small skull by the number). Pick one in Settings → Overlay or the overlay's right-click menu; it shows the same in the OBS Browser Source. Give any of them your own accent, number and word colours and font (Settings → Overlay → Design). No image files: they stay sharp at any size.
 - **Backgrounds:** card, green screen (for OBS Chroma Key), **transparent** (just the text floating over your game) or your own image.
 - **Overlay settings** (Settings → Overlay): font, number size and colour, the **death word** (DEATH, TRIES, or none) with its **own colour and size**, before or after the number, what goes between them (-, :, ×, ·, | or nothing), bold, letter spacing, skull size, space inside the card, alignment, card border and roundness, which lines show, always on top, lock position, and click-through (turn it off from the tray menu).
 - **Multi-monitor:** move the overlay to any display. The overlay and timer window remember their place and size as soon as you move them; if their monitor isn't on yet when the app starts, they go back once it is. Watching a whole display, F8 on a death screen switches to the monitor the game is on.
@@ -137,7 +137,7 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 
 ### 🎨 Themes
 - **Phantom Dark** and **Daylight** are built in.
-- **Glass** (frosted dark panels over a lime and teal glow) and **Clay** (soft, puffy white shapes over pastel blobs on lavender) are **downloaded only when you pick them** in Settings → Appearance (about 22 KB each, from this repository) and can be **uninstalled** again, so the install stays small. They're built from the built-in themes (`packaging/make_themes.py`), so every screen looks right in them.
+- **Glass** (frosted dark panels over a lime and teal glow), **Clay** (soft, puffy white shapes over pastel blobs on lavender), **Synthwave** (hot pink and cyan neon over a deep purple night) and **Bonfire** (charred panels and ember gold over a warm glow) are **downloaded only when you pick them** in Settings → Appearance (about 28 KB each, from this repository) and can be **uninstalled** again, so the install stays small. They're built from the built-in themes (`packaging/make_themes.py`), so every screen looks right in them.
 - Every button has a clear icon ([Lucide](https://lucide.dev), ISC licence).
 
 ### ✨ Comfort
@@ -160,6 +160,8 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 - **One place for everything:** pages and tools in the sidebar (Settings is a page too, not a separate window), profiles and saves at the top right. No duplicated menus.
 - **Keeps counting in the background:** closing asks whether to keep counting in the tray, so F9 / F10, the overlay and auto-detect keep working. Settings → Controls shows a key check: press a key anywhere (even in a game) and it shows when the app gets it.
 - **Death screens from screenshots match anyway:** a death screen taught from an uploaded screenshot framed a little differently from the game (whole monitor, title bar, another resolution) is still found. The Detection page names the next setup step.
+- **Microsoft Store / Game Pass games:** start the game, then *Add game → A running game…* (or *Pick a Running Game…* on the Detection page) takes its .exe from its window, since the Store's folder can't be browsed.
+- **Know it counted:** a sound and a red flash around the overlay when auto-detect counts a death; the Detection page shows the live match score with a per-game sensitivity slider. Stats shows time played and deaths per hour.
 - **Notification bell:** the bell at the top keeps the messages that matter (an update, a key another program took, auto-detect pausing, a failed save), even if you were in the game when they came; a red badge counts the new ones and each has a button to fix it.
 - **What's New:** the changelog inside the app (⋮ → *What's New*, or About). It opens once after an update with what changed.
 - **Roll back:** ⋮ → *Roll Back to an Earlier Version…* installs an older release if an update gave you trouble (your data stays).
@@ -170,7 +172,7 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 - A 31 MB installer (about 100 MB installed), and **no** background services.
 - Detection checks the game window 5 times a second and stops when the game isn't running.
 - Controller polling only runs while a pad is connected.
-- Your data is a local SQLite file, and nothing is uploaded. The only network requests are an optional update check against GitHub Releases, if you pick Glass or Clay that theme's download, if you turn on game artwork, one look-up on Steam per game (its Steam folder or its name; the picture is then kept), and the Setups Library's list when you open it or add a game (only with update checks on).
+- Your data is a local SQLite file, and nothing is uploaded. The only network requests are an optional update check against GitHub Releases, if you pick a downloadable theme (Glass, Clay, Synthwave, Bonfire) that theme's download, if you turn on game artwork, one look-up on Steam per game (its Steam folder or its name; the picture is then kept), and the Setups Library's list when you open it or add a game (only with update checks on).
 
 ## Quick start
 
@@ -320,7 +322,7 @@ src/
 ├── themes/           # Built-in stylesheets (Phantom Dark, Daylight) + theme catalog
 └── utils/            # Constants, platform info, profiles, startup, phone remote, updater
 packaging/            # PyInstaller spec, Inno Setup script, AppImage script, signing, icon/screenshot tools
-themes/               # Downloadable themes (Glass, Clay), fetched by the app on request
+themes/               # Downloadable themes (Glass, Clay, Synthwave, Bonfire), fetched by the app on request
 tests/                # pytest suite (320+ tests, run on Windows, macOS and Linux)
 ```
 

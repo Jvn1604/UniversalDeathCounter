@@ -46,8 +46,7 @@ def test_add_your_first_game_offers_the_ways_to_add_one(window, monkeypatch) -> 
 
     monkeypatch.setattr(mw, "QMenu", _Menu)
     window._first_game_btn.click()
-    assert shown[0][0].startswith("Pick the game's .exe")
-    assert shown[0][1].startswith("Game without .exe")
+    assert shown[0][0].startswith("Add a game, step by step")
     assert "Ready-made boss list" in shown[0]
     assert "Elden Ring" in shown[1]
     window._open_counter_or_add_game()  # Home's button does the same

@@ -70,13 +70,13 @@ class _Swatch(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(info.base))
         painter.drawRoundedRect(rect, 9, 9)
-        if info.name == "glass":  # its violet glow
+        if info.backdrop and not info.light:  # its colored glow
             glow = QColor(info.accent)
             glow.setAlpha(70)
             painter.setBrush(glow)
             painter.drawEllipse(QRectF(rect.width() * 0.55, -18, 80, 60))
         side = QColor(info.surface)
-        if info.name == "glass":
+        if info.backdrop and not info.light:
             side.setAlpha(150)
         painter.setBrush(side)
         painter.drawRoundedRect(QRectF(6, 6, 22, rect.height() - 12), 5, 5)
@@ -102,6 +102,8 @@ class ThemeCard(QFrame):
         self.setObjectName("ThemeCard")
         self.info = info
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # Tab reaches it; Enter picks it
+        self.setAccessibleName(f"{info.name} theme")
         self.setToolTip(info.description)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
@@ -146,6 +148,15 @@ class ThemeCard(QFrame):
             self.uninstall_requested.emit(self.info.name)
         else:
             self.download_requested.emit(self.info.name)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            if is_installed(self.info.name):
+                self.chosen.emit(self.info.name)
+            else:
+                self.download_requested.emit(self.info.name)
+            return
+        super().keyPressEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(

@@ -57,7 +57,7 @@ def format_time(ms: int | None, digits: int = 2) -> str:
         digits: Decimals after the seconds: 0, 1, 2 (default) or 3 (milliseconds).
     """
     if ms is None:
-        return "-"
+        return "–"
     ms = max(ms, 0)
     digits = min(max(digits, 0), 3)
     seconds = (ms // 1000) % 60
@@ -412,8 +412,8 @@ class TimerView:
     time_status: str
     rows: list[SplitRow] = field(default_factory=list)
     deaths: int = 0
-    pb: str = "-"
-    sum_of_best: str = "-"
+    pb: str = "–"
+    sum_of_best: str = "–"
     pb_deaths: int | None = None
     other_time: str = ""  # e.g. "Real 12:03.45" while showing game time
     paused_reason: str = ""  # e.g. "Paused", "Loading", "Game closed"

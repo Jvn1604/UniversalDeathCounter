@@ -10,13 +10,25 @@ global hotkey while the game is focused.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from src.core.session_manager import SessionManager
 from src.database.database import Database
+from src.detection.save_watcher import SaveCount
+from src.utils.constants import DEFAULT_COUNTER_SOURCE
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+# The big number's caption, by the "Big number shows" setting (the counter source).
+COUNTER_CAPTIONS = {
+    "session": "DEATHS THIS SESSION",
+    "boss": "DEATHS ON THIS BOSS",
+    "total": "ALL-TIME DEATHS",
+    "run": "DEATHS THIS RUN",
+    "save": "IN-GAME DEATHS (SAVE FILE)",
+}
 
 
 @dataclass(slots=True)
@@ -28,8 +40,36 @@ class CounterSnapshot:
     session_deaths: int
     total_deaths: int
     boss_deaths: int = 0
-    run_deaths: int = 0  # the speedrun in progress (filled in by the main window)
-    save_deaths: int = 0  # the game's own count, from its save file (main window)
+    run_deaths: int = 0  # the speedrun in progress
+    save_deaths: int = 0  # the game's own count, from its save file
+    save_cycle_only: bool = False  # save_deaths counts this NG+ cycle only
+
+    def count_for(self, source: str) -> int:
+        """The big number for a counter source (unknown: the session)."""
+        return {
+            "session": self.session_deaths,
+            "boss": self.boss_deaths,
+            "total": self.total_deaths,
+            "run": self.run_deaths,
+            "save": self.save_deaths,
+        }.get(source, self.session_deaths)
+
+    def caption_for(self, source: str) -> str:
+        """The big number's caption for a counter source."""
+        if source == "save" and self.save_cycle_only:
+            return "IN-GAME DEATHS THIS CYCLE"
+        return COUNTER_CAPTIONS.get(source, COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE])
+
+
+@dataclass(frozen=True, slots=True)
+class Counted:
+    """What a +1, -1 or undo did."""
+
+    snapshot: CounterSnapshot
+    changed: bool
+    reason: str = ""  # why nothing changed (for the player)
+    session_change: int = 0  # how much the session count moved (a speedrun adds it)
+    total_change: int = 0
 
 
 class CounterManager:
@@ -38,14 +78,18 @@ class CounterManager:
     mutations (increment, decrement, undo, reset).
     """
 
-    def __init__(self, database: Database, session_manager: SessionManager) -> None:
+    def __init__(self, database: Database, session_manager: SessionManager,
+                 run_deaths: Callable[[int], int] | None = None) -> None:
         """
         Args:
             database: Shared :class:`Database` instance.
             session_manager: Shared :class:`SessionManager` instance.
+            run_deaths: Deaths in the speedrun in progress for a game (0: none);
+                the timer lives in the window, so it's asked through this.
         """
         self._database = database
         self._session_manager = session_manager
+        self._run_deaths = run_deaths
         self._current_game_id: int | None = None
         self._current_game_name: str | None = None
         self._current_boss_id: int | None = None
@@ -112,10 +156,61 @@ class CounterManager:
                 logger.debug("Undo requested but no events exist for session_id=%s", session_id)
         return self.get_snapshot()
 
+    def count(self, action: str) -> Counted:
+        """
+        Run ``"increment"``, ``"decrement"`` or ``"undo"`` and say what it did:
+        whether anything changed, and if not, why.
+        """
+        was = self.get_snapshot()
+        snapshot = {"increment": self.increment, "decrement": self.decrement,
+                    "undo": self.undo}[action]()
+        before = (was.session_deaths, was.total_deaths, was.boss_deaths)
+        after = (snapshot.session_deaths, snapshot.total_deaths, snapshot.boss_deaths)
+        if after != before:
+            return Counted(snapshot, True,
+                           session_change=snapshot.session_deaths - was.session_deaths,
+                           total_change=snapshot.total_deaths - was.total_deaths)
+        if self._current_game_id is None:
+            reason = "Pick a game first."
+        elif action == "undo":
+            reason = "Nothing to undo."
+        elif action == "increment":
+            reason = "That death couldn't be counted."
+        elif was.session_deaths <= 0:
+            reason = ("This session is at 0: nothing to take off (Set Exact Count "
+                      "changes the all-time total).")
+        elif was.total_deaths <= 0:
+            reason = "The all-time total is at 0: nothing to take off."
+        else:
+            reason = (f"{was.boss_name} is at 0 deaths: nothing to take off (pick "
+                      "(No Boss) to take one off the session).")
+        return Counted(snapshot, False, reason)
+
     def reset_session(self) -> CounterSnapshot:
         """Start the session count over at zero; the total keeps its deaths."""
         self._session_manager.reset_session()
         return self.get_snapshot()
+
+    def reset_session_with_undo(self) -> tuple[CounterSnapshot, Callable[[], CounterSnapshot]]:
+        """
+        Reset Session, and the way back: the old session carries on, and the
+        new one goes only if nothing was counted in it (so no death is lost or
+        counted twice).
+        """
+        game_id, old = self._current_game_id, self._session_manager.current_session_id
+        snapshot = self.reset_session()
+        new = self._session_manager.current_session_id
+
+        def undo() -> CounterSnapshot:
+            if old is None or game_id is None or self._current_game_id != game_id:
+                return self.get_snapshot()  # another game since: leave it be
+            self._session_manager.continue_session(game_id, old)
+            # Only if nothing at all was filed under it (a total correction would go with it).
+            if new is not None and new != old and self._database.get_last_event(new) is None:
+                self._database.delete_session(new)
+            return self.get_snapshot()
+
+        return snapshot, undo
 
     def reset_total(self) -> CounterSnapshot:
         """Set the current game's total to zero; session and boss counts stay."""
@@ -179,12 +274,18 @@ class CounterManager:
             if self._current_boss_id is not None
             else 0
         )
+        game_id = self._current_game_id
+        save = SaveCount(self._database, game_id) if game_id is not None else None
         return CounterSnapshot(
             game_name=self._current_game_name,
             boss_name=self._current_boss_name,
             session_deaths=self._session_manager.get_session_deaths(),
             total_deaths=total,
             boss_deaths=boss_deaths,
+            run_deaths=self._run_deaths(game_id) if self._run_deaths and game_id is not None
+            else 0,
+            save_deaths=(save.shown if save is not None else None) or 0,
+            save_cycle_only=save is not None and save.cycle_only,
         )
 
     @property

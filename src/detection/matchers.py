@@ -286,6 +286,7 @@ class TemplateMatcher:
     ) -> None:
         self._template = template
         self._threshold = threshold
+        self._shifted = threshold + SHIFTED_MATCH_THRESHOLD - TEMPLATE_MATCH_THRESHOLD
         height, width = template.patch.shape
         self._half = resize_area(template.patch, max(height // 2, 4), max(width // 2, 4))
         # What's captured: the region plus the room the search needs.
@@ -305,7 +306,7 @@ class TemplateMatcher:
         if score >= self._threshold:
             return True, score
         shifted = self._search(frame)
-        if shifted >= SHIFTED_MATCH_THRESHOLD:
+        if shifted >= self._shifted:
             return True, shifted
         return False, max(score, shifted)
 
@@ -337,7 +338,7 @@ class TemplateMatcher:
             scores = _ncc_map(coarse, self._half)
             if scores.size == 0:
                 continue
-            if float(scores.max()) < SHIFTED_MATCH_THRESHOLD - 0.1:
+            if float(scores.max()) < self._shifted - 0.1:
                 best = max(best, float(scores.max()))
                 continue
             row, col = np.unravel_index(int(scores.argmax()), scores.shape)
@@ -348,7 +349,7 @@ class TemplateMatcher:
             exact = _ncc_map(window, self._template.patch)
             if exact.size:
                 best = max(best, float(exact.max()))
-            if best >= SHIFTED_MATCH_THRESHOLD:
+            if best >= self._shifted:
                 break
         return best
 
@@ -567,6 +568,18 @@ class AnyMatcher:
         return [region for matcher in self._matchers for region in matcher.regions()]
 
 
+OPTION_MATCH_THRESHOLD = "match_threshold"  # per game: how alike a death screen must be
+
+
+def match_threshold(options: Mapping[str, object]) -> float:
+    """The game's chosen threshold (0.60-0.95), or the default."""
+    try:
+        value = float(options.get(OPTION_MATCH_THRESHOLD, TEMPLATE_MATCH_THRESHOLD))
+    except (TypeError, ValueError):
+        return TEMPLATE_MATCH_THRESHOLD
+    return min(max(value, 0.60), 0.95)
+
+
 def build_matcher(
     mode: str,
     templates: Iterable[tuple[str, bytes]],
@@ -587,8 +600,9 @@ def build_matcher(
         if bar is not None:
             # First, so AnyMatcher feeds it every frame and its state stays current.
             matchers.append(HealthBarMatcher(bar))
+    threshold = match_threshold(options or {})
     matchers += [
-        TemplateMatcher(DeathTemplate.from_storage(region, bytes(patch)))
+        TemplateMatcher(DeathTemplate.from_storage(region, bytes(patch)), threshold)
         for region, patch in templates
     ]
     if mode == DETECTION_MODE_SOULS:

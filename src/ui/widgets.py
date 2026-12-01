@@ -8,7 +8,9 @@ colors and fonts apply to them automatically.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer, QUrl, Signal
+import re
+
+from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
@@ -185,7 +187,7 @@ class NavToggle(QPushButton):
         self._state.style().polish(self._state)
 
     def is_on(self) -> bool:
-        return self._state.text() == "ON"
+        return self._state.property("on") == "true"  # not its text: that may be translated
 
 
 class ActionButton(QPushButton):
@@ -220,6 +222,13 @@ class ActionButton(QPushButton):
         self.refresh_icon()
         self.set_key("")
 
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        # The label and keycap are children: without this the row squeezes them.
+        return self.layout().minimumSize().expandedTo(super().minimumSizeHint())
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        return self.layout().sizeHint().expandedTo(super().sizeHint())
+
     def refresh_icon(self) -> None:
         self._icon.setVisible(bool(self._icon_name))
         if self._icon_name:
@@ -240,6 +249,14 @@ class ActionButton(QPushButton):
     def set_key(self, key: str) -> None:
         self._key.setText(key)
         self._key.setVisible(bool(key))
+
+    def mark_key_taken(self, taken: bool) -> None:
+        """Another program holds this key: the chip turns amber and says so."""
+        self._key.setProperty("taken", taken)
+        self._key.setToolTip(f"{self._key.text()} is used by another app: it doesn't count "
+                             "from the game right now." if taken else "")
+        self._key.style().unpolish(self._key)
+        self._key.style().polish(self._key)
 
 
 class HeroCard(QFrame):
@@ -396,7 +413,7 @@ class UpdateCard(QFrame):
         self._state = state
         _icon_name, _color, title = self._LOOK[state]
         available = state == "available"
-        self._title.setText(f"{latest} is out!" if available else title)
+        self._title.setText(f"Version {latest} is out!" if available else title)
         self._detail.setText(f"You have v{self._version}")
         self.button.setText(f" Update to {latest}")
         self.button.setVisible(available)
@@ -566,6 +583,8 @@ class BentoGrid(QWidget):
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(spacing)
         self.compact: bool | None = None
+        # Cards set aside (not isHidden(): every widget is "hidden" until first shown).
+        self._hidden: set[QWidget] = set()
         self.set_compact(False)
 
     @staticmethod
@@ -589,8 +608,8 @@ class BentoGrid(QWidget):
             places.append((row, spot, span))
         return places
 
-    def set_compact(self, compact: bool) -> None:
-        if compact == self.compact:
+    def set_compact(self, compact: bool, force: bool = False) -> None:
+        if compact == self.compact and not force:
             return
         self.compact = compact
         grid = self._grid
@@ -599,9 +618,27 @@ class BentoGrid(QWidget):
         columns = self._compact_columns if compact else self._columns
         for column in range(max(grid.columnCount(), columns)):
             grid.setColumnStretch(column, 1 if column < columns else 0)
-        places = self.pack([span for _widget, span in self._cells], columns)
-        for (widget, _span), (row, column, span) in zip(self._cells, places, strict=True):
+        shown = [(widget, span) for widget, span in self._cells if widget not in self._hidden]
+        places = self.pack([span for _widget, span in shown], columns)
+        # The rightmost card of each row runs to its end: no empty slot after it.
+        for row in {r for r, _c, _s in places}:
+            last = max((i for i, place in enumerate(places) if place[0] == row),
+                       key=lambda i: places[i][1])
+            _r, column, _span = places[last]
+            places[last] = (row, column, columns - column)
+        for (widget, _span), (row, column, span) in zip(shown, places, strict=True):
             grid.addWidget(widget, row, column, 1, span)
+
+    def set_shown(self, widget: QWidget, shown: bool) -> None:
+        """Show or hide a card; the others close up (no empty slot)."""
+        if (widget in self._hidden) == (not shown):
+            return
+        if shown:
+            self._hidden.discard(widget)
+        else:
+            self._hidden.add(widget)
+        widget.setVisible(shown)
+        self.set_compact(bool(self.compact), force=True)
 
 
 class _WheelGuard(QObject):
@@ -696,6 +733,8 @@ class Toast(QFrame):
         self.show_message(text, seconds=seconds, icon=icon)
 
     def _tick(self) -> None:
+        if self.action.hasFocus() or self.underMouse():
+            return  # time to reach the button, by keyboard or mouse
         self._left -= 1
         if self._left <= 0:
             self._timer.stop()
@@ -772,7 +811,8 @@ def drawable(text: str) -> str:
             if not known:
                 continue
         kept.append(char)
-    return " ".join("".join(kept).split())  # no double spaces where emoji were
+    # No double spaces where emoji were; line breaks stay (What's New is Markdown).
+    return re.sub(r"(?<=\S) {2,}", " ", "".join(kept)).strip()
 
 
 def section_title(text: str) -> QLabel:

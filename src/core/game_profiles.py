@@ -21,15 +21,21 @@ it for all of them.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from src.core.counter_manager import CounterManager
+from src.core.session_manager import SessionManager
+from src.core.statistics import StatisticsService
 from src.database.database import Database
 from src.utils import save_files
 from src.utils.constants import (
     SETTING_LAST_BOSS_ID,
     SETTING_LAST_GAME_ID,
+    SETTING_SAVE_DEATHS_PREFIX,
     SETTING_TIMER_AUTOSAVE,
 )
 from src.utils.logger import get_logger
@@ -38,7 +44,7 @@ from src.utils.profiles import DEFAULT_PROFILE_NAME, ProfileManager
 logger = get_logger(__name__)
 
 # Settings that belong to one game (their key ends with its id).
-_PER_GAME_PREFIXES = ("save_deaths_", "artwork_path_", "artwork_missing_")
+_PER_GAME_PREFIXES = (SETTING_SAVE_DEATHS_PREFIX, "artwork_path_", "artwork_missing_")
 # Settings about what this profile was doing: never carried to another one.
 _PROFILE_STATE = {SETTING_LAST_GAME_ID, SETTING_LAST_BOSS_ID, SETTING_TIMER_AUTOSAVE}
 
@@ -244,3 +250,135 @@ def split_all(profiles: ProfileManager, skip: str | None = None) -> dict[tuple[s
         finally:
             database.close()
     return moved
+
+
+@dataclass(frozen=True)
+class ProfileServices:
+    """An open profile: its database and the services built on it."""
+
+    database: Database
+    sessions: SessionManager
+    counter: CounterManager
+    statistics: StatisticsService
+
+
+class GameProfiles:
+    """
+    The player's profiles, one game each: which opens, giving a new game its
+    own, adding and removing them, and which other profile owns a running .exe.
+
+    The .exe lookup reads every other profile's database, so it's kept until
+    the profiles change (a game moved, one created or deleted, another opened).
+    """
+
+    def __init__(self, manager: ProfileManager) -> None:
+        self.manager = manager
+        self._exes: tuple[str, dict[str, str]] | None = None  # (opened from, {exe: profile})
+
+    @property
+    def active(self) -> str:
+        return self.manager.active_profile
+
+    def names(self) -> list[str]:
+        return self.manager.list_profiles()
+
+    def set_active(self, name: str) -> None:
+        self.manager.set_active(name)
+
+    def create(self, name: str) -> None:
+        """A new, empty profile (ValueError: no name, or taken)."""
+        self.manager.create_profile(name)
+        self._exes = None
+
+    def delete(self, name: str) -> None:
+        """Remove a profile and its file (ValueError: Default, or unknown)."""
+        self.manager.delete_profile(name)
+        self._exes = None  # its games mustn't switch to it any more
+
+    def start(self) -> int:
+        """
+        At start: every game in a profile of its own (moving any that share one,
+        after a backup), then open the profile of the game played last.
+        Returns how many games moved.
+        """
+        active = self.active
+        try:
+            database = Database(self.manager.db_path(active))
+            try:
+                last = int(database.get_setting(SETTING_LAST_GAME_ID, "") or 0)
+            finally:
+                database.close()
+            gather_saves(self.manager.saves_dir)
+            moved = split_all(self.manager)
+        except Exception:  # noqa: BLE001 - never stop the app from starting
+            logger.exception("Couldn't give each game its own profile")
+            return 0
+        if (active, last) in moved:
+            self.set_active(moved[(active, last)])
+        elif any(profile == active for profile, _game in moved):
+            self.set_active(next(v for (k, _g), v in moved.items() if k == active))
+        self._exes = None
+        return len(moved)
+
+    def give_own_profile(self, database: Database) -> dict[int, str]:
+        """
+        The open profile's extra games (one just added) go to profiles of their
+        own. Returns ``{old game id: profile it went to}`` ({} if none moved).
+        """
+        try:
+            moved = split_profile(self.manager, self.active, database)
+        except Exception:  # noqa: BLE001 - the game stays where it is
+            logger.exception("Couldn't give the game its own profile")
+            return {}
+        if moved:
+            self._exes = None
+        return moved
+
+    def exes_elsewhere(self) -> dict[str, str]:
+        """``{game .exe: profile}`` for the other profiles (read once, then kept)."""
+        if self._exes is not None and self._exes[0] == self.active:
+            return self._exes[1]
+        found: dict[str, str] = {}
+        for profile in self.names():
+            if profile == self.active:
+                continue
+            try:
+                database = Database(self.manager.db_path(profile))
+                try:
+                    for row in database.get_all_game_detections():
+                        if row["exe_path"]:
+                            found.setdefault(row["exe_path"], profile)
+                finally:
+                    database.close()
+            except Exception:  # noqa: BLE001 - a broken profile file: skip it
+                logger.exception("Couldn't read profile %r", profile)
+        self._exes = (self.active, found)
+        return found
+
+    def open(self, run_deaths: Callable[[int], int] | None = None) -> ProfileServices:
+        """Open the active profile: its database, sessions, counter and statistics."""
+        database = Database(self.manager.active_db_path())
+        sessions = SessionManager(database)
+        return ProfileServices(database, sessions, CounterManager(database, sessions, run_deaths),
+                               StatisticsService(database))
+
+    def artwork_folder(self) -> Path:
+        """Where the open profile keeps game pictures (game numbers repeat between profiles)."""
+        path = self.manager.active_db_path()
+        return path.parent / "artwork" / path.stem
+
+    @staticmethod
+    def session_start(database: Database, game_id: int, session_id: int | None) -> str | None:
+        """When a session started: how it's found again after the game moves profile."""
+        if session_id is None:
+            return None
+        return next((s["started_at"] for s in database.get_sessions_with_counts(game_id)
+                     if s["id"] == session_id), None)
+
+    @staticmethod
+    def session_started_at(database: Database, game_id: int, started: str | None) -> int | None:
+        """The session that started at ``started``, in the game's (new) profile."""
+        if started is None:
+            return None
+        return next((s["id"] for s in database.get_sessions_with_counts(game_id)
+                     if s["started_at"] == started), None)

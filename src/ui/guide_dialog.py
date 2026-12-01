@@ -78,7 +78,7 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "<li><b>Reset Session</b> starts the session count at 0 (the all-time "
         "count keeps them). <b>Reset Total</b> clears the game's all-time count.</li>"
         "<li>Click the caption under the big number to choose what it counts: all-time, "
-        "this session, this boss or this speedrun run. The overlay follows.</li>"
+        "this session, this boss or this timer run. The overlay follows.</li>"
         "</ul>"
         "<p>Your skull evolves every 10 deaths, up to a golden God of Death at 1000.</p>",
         ("Go to Death Counter", "skull", "counter"),
@@ -92,12 +92,12 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "and click <b>Continue This Session</b> to keep counting in it.</li>"
         "<li>Everything is saved the moment it happens. On top of that, <b>Menu (top right) → Save "
         "Progress</b> (Ctrl+S) writes one file with everything, including the "
-        "session and speedrun run in progress: copy it to another PC or keep it "
+        "session and timer run in progress: copy it to another PC or keep it "
         "safe, and <b>Menu → Load Save</b> carries on from it.</li>"
         "<li>It also auto-saves every 5 minutes and when you close the app (closing "
         "asks first; turn that off in Settings → General).</li>"
         "</ul>",
-        ("Save Progress Now", "save", "save"),
+        ("Save Progress…", "save", "save"),
     ),
     (
         "Bosses", "trophy",
@@ -130,7 +130,7 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "deaths are missed.</li>"
         "</ol>"
         "<p>The dot shows what it's doing: <b>green</b> watching, <b>yellow</b> "
-        "waiting for the game, <b>red</b> needs attention, <b>grey</b> off.</p>",
+        "waiting for the game, <b>red</b> needs attention, <b>gray</b> off.</p>",
         ("Go to Detection", "scan-eye", "detection"),
     ),
     (
@@ -187,7 +187,7 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "on top of your game. Drag it anywhere.</li>"
         "<li>Right-click it for quick options; double-click for all its settings: "
         "background (card, <b>green screen</b> for OBS, <b>transparent</b>, or an "
-        "image), font, colours, what it shows, alignment.</li>"
+        "image), font, colors, what it shows, alignment.</li>"
         "<li><b>Click-through</b> lets clicks go to the game underneath. Turn it off "
         "from the tray icon's menu.</li>"
         "<li><b>OBS Setup</b> walks you through adding it to your stream: as a window "
@@ -223,8 +223,8 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "Make it yours", "palette",
         "<ul>"
         "<li><b>Settings → Appearance</b>: themes (Phantom Dark, Daylight, and the "
-        "downloadable Glass and Clay), text and number colours, any font, a "
-        "background image.</li>"
+        "downloadable Glass, Clay, Synthwave and Bonfire), text and number colors, any "
+        "font, a background image.</li>"
         "<li><b>Game artwork</b>: a faded banner of the game behind the counter "
         "(found on Steam, or right-click the game → Choose Artwork).</li>"
         "<li>The button at the top of the sidebar collapses it to icons.</li>"
@@ -444,7 +444,7 @@ class GuideDialog(QDialog):
             step = self._steps[key] = _Step(number, title, hints[key])
             layout.addWidget(step)
         game = self._steps["game"].actions
-        game.addWidget(self._button("Pick the Game's .exe", "folder-open", ACTION_ADD_EXE, True))
+        game.addWidget(self._button("Pick the Game's .exe…", "folder-open", ACTION_ADD_EXE, True))
         self._template_combo = QComboBox()
         self._template_combo.addItems(get_template_names())
         self._template_combo.setMinimumContentsLength(12)

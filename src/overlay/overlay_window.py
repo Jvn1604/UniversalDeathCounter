@@ -19,13 +19,14 @@ window behavior and background are shared with the speedrun timer through
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
     QMouseEvent,
     QPainter,
     QPaintEvent,
+    QPen,
     QPixmap,
 )
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
@@ -107,6 +108,7 @@ class OverlayWindow(CaptureWindow):
         self._design_style = DesignStyle()
         self._design_key: tuple = ()
         self._design_art: QPixmap | None = None
+        self._flashing = False
         self._skull_art: QPixmap | None = None
 
         self._last_snapshot: CounterSnapshot | None = None
@@ -206,10 +208,28 @@ class OverlayWindow(CaptureWindow):
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         if not is_design(self._design):
             super().paintEvent(event)
+        else:
+            painter = QPainter(self)
+            painter.drawPixmap(0, 0, self._design_pixmap())
+            painter.end()
+        if self._flashing:  # an auto-counted death: a red ring for a moment
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor("#ff3d55"), 5))
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(3, 3, -3, -3), 14, 14)
+            painter.end()
+
+    def flash(self) -> None:
+        """Show that an auto-counted death landed (a red ring, briefly)."""
+        if not self.isVisible() or self._flashing:
             return
-        painter = QPainter(self)
-        painter.drawPixmap(0, 0, self._design_pixmap())
-        painter.end()
+        self._flashing = True
+        self.update()
+        QTimer.singleShot(700, self._end_flash)
+
+    def _end_flash(self) -> None:
+        self._flashing = False
+        self.update()
 
     def _design_pixmap(self) -> QPixmap:
         """
@@ -293,14 +313,7 @@ class OverlayWindow(CaptureWindow):
             snapshot: The latest counter state.
         """
         self._last_snapshot = snapshot
-        source_values = {
-            "session": snapshot.session_deaths,
-            "boss": snapshot.boss_deaths,
-            "total": snapshot.total_deaths,
-            "run": snapshot.run_deaths,
-            "save": snapshot.save_deaths,
-        }
-        big_number = source_values.get(self._counter_source, snapshot.session_deaths)
+        big_number = snapshot.count_for(self._counter_source)
 
         self._game_label.setText(snapshot.game_name or "No Game Selected")
         self._boss_label.setText(snapshot.boss_name or "")

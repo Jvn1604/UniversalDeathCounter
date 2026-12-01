@@ -155,7 +155,7 @@ def test_compare_against_previous_run() -> None:
     runs = [_run([10_000, 20_000, 30_000]), _run([12_000, None, None], finished=False)]
     controller = _controller(runs, clock, COMPARE_PREVIOUS)
     view = controller.view()
-    assert [row.time for row in view.rows] == ["0:12.00", "-", "-"]
+    assert [row.time for row in view.rows] == ["0:12.00", "–", "–"]
     assert view.comparison == "Previous Run"
     controller.split()
     clock.advance(11)
@@ -397,10 +397,9 @@ def test_watching_starts_with_the_run(window) -> None:
     game_id = db.create_game("Game")
     db.set_game_detection(game_id, "C:/Games/game.exe", "off")
     window._reload_games(select_game_id=game_id)
-    row = db.get_game_detection(game_id)
-    assert not window._timer_needs_watching(game_id, row)
+    assert not window._timer_needs_watching(game_id)
     window._action_handlers["timer_split"]()
-    assert window._timer_needs_watching(game_id, row) == detection_available()
+    assert window._timer_needs_watching(game_id) == detection_available()
     if detection_available():
         config = window._death_watcher._config
         assert config is not None and config.watch_activity and config.matcher is None

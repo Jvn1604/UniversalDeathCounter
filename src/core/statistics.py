@@ -10,7 +10,10 @@ generic and the "business meaning" of the numbers in one place.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
+from datetime import datetime
+from itertools import pairwise
 
 from src.database.database import Database
 from src.utils.logger import get_logger
@@ -39,6 +42,32 @@ class GlobalStatistics:
     most_played_game: str | None
     most_played_game_sessions: int
     total_play_sessions: int
+
+
+# shortcut: play time is the time between a session's start, its deaths and its end,
+# each gap counted up to this much (a session reopened days later doesn't add days);
+# an hour without dying counts as 45 min. Track real play time if that matters.
+MAX_GAP_SECONDS = 45 * 60
+
+
+def _seconds(text: str) -> float:
+    return datetime.fromisoformat(text).timestamp()
+
+
+def play_time(sessions, deaths, now: float | None = None) -> tuple[float, int]:
+    """``(seconds played, deaths in them)`` from sessions and death times (see MAX_GAP)."""
+    now = time.time() if now is None else now
+    by_session: dict[int, list[float]] = {}
+    for row in deaths:
+        by_session.setdefault(row["session_id"], []).append(_seconds(row["timestamp"]))
+    total, counted = 0.0, 0
+    for session in sessions:
+        times = by_session.get(session["id"], [])
+        end = _seconds(session["ended_at"]) if session["ended_at"] else now
+        points = [_seconds(session["started_at"]), *times, end]
+        total += sum(min(max(b - a, 0.0), MAX_GAP_SECONDS) for a, b in pairwise(points))
+        counted += len(times)
+    return total, counted
 
 
 class StatisticsService:
@@ -84,6 +113,13 @@ class StatisticsService:
             least_deaths_count=least_count,
             average_deaths_per_boss=round(average, 2),
             total_runs=total_runs,
+        )
+
+    def play_time(self, game_id: int) -> tuple[float, int]:
+        """``(seconds played, deaths)`` for a game (see :func:`play_time`)."""
+        return play_time(
+            self._database.get_sessions_with_counts(game_id),
+            self._database.get_death_times(game_id),
         )
 
     def get_global_statistics(self) -> GlobalStatistics:

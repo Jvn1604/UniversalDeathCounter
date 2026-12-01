@@ -111,14 +111,7 @@ class MiniWindow(CaptureWindow):
         self.apply_outline((self._title, self._count, self._caption))
 
     def update_counters(self, snapshot: CounterSnapshot) -> None:
-        values = {
-            "session": snapshot.session_deaths,
-            "boss": snapshot.boss_deaths,
-            "total": snapshot.total_deaths,
-            "run": snapshot.run_deaths,
-            "save": snapshot.save_deaths,
-        }
-        self._count.setText(str(values.get(self._counter_source, snapshot.session_deaths)))
+        self._count.setText(str(snapshot.count_for(self._counter_source)))
         self._caption.setText(_CAPTIONS.get(self._counter_source, _CAPTIONS["session"]))
         title = snapshot.boss_name or snapshot.game_name or "No game"
         self._title.setText(title if len(title) <= 28 else title[:27] + "…")
