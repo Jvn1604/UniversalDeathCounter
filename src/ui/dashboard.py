@@ -68,6 +68,8 @@ class SkullBadge(QWidget):
         self._hint = QLabel()
         self._hint.setObjectName("TierHint")
         self._hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        for label in (self._name, self._hint):  # long tier names wrap, never cut off
+            label.setWordWrap(True)
         layout.addWidget(self._art, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addWidget(self._name)
         layout.addWidget(self._bar)

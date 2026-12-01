@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
@@ -221,6 +221,13 @@ class ActionButton(QPushButton):
         self._icon_name, self._role = icon_name, role
         self.refresh_icon()
         self.set_key("")
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        # The label and keycap are children: without this the row squeezes them.
+        return self.layout().minimumSize().expandedTo(super().minimumSizeHint())
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        return self.layout().sizeHint().expandedTo(super().sizeHint())
 
     def refresh_icon(self) -> None:
         self._icon.setVisible(bool(self._icon_name))

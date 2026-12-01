@@ -4059,7 +4059,9 @@ class MainWindow(QMainWindow):
 
     # Game artwork -------------------------------------------------------
     def _artwork_folder(self) -> Path:
-        return self._database.path.parent / "artwork"
+        # One folder per profile: game numbers restart in each profile's database.
+        path = self._database.path
+        return path.parent / "artwork" / path.stem
 
     def _refresh_artwork(self, settings: dict[str, str] | None = None) -> None:
         """The selected game's banner on Home and the Death Counter page (if turned on)."""

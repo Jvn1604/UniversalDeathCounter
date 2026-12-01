@@ -16,6 +16,7 @@ import re
 import threading
 import urllib.parse
 import urllib.request
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
@@ -74,11 +75,29 @@ def _get(url: str) -> bytes:
         return response.read(_MAX_IMAGE_BYTES + 1)
 
 
+def _plain(name: str) -> str:
+    """A name to compare: lower case, letters and digits only ("ELDEN RING™" -> "eldenring")."""
+    return "".join(ch for ch in name.casefold() if ch.isalnum())
+
+
+def same_game(wanted: str, found: str) -> bool:
+    """
+    Whether a store result is the game itself, not just the search's best guess
+    ("mi" must not become Microsoft Flight Simulator).
+    """
+    a, b = _plain(wanted), _plain(found)
+    if not a or not b:
+        return False
+    return a == b or SequenceMatcher(None, a, b).ratio() >= 0.85
+
+
 def steam_app_id_by_name(name: str) -> int | None:
-    """The first Steam store result for ``name`` (only the game's name is sent)."""
+    """The Steam store result named like ``name`` (only the game's name is sent)."""
     payload = json.loads(_get(_SEARCH_URL.format(urllib.parse.quote(name))).decode("utf-8"))
-    items = payload.get("items") or []
-    return int(items[0]["id"]) if items else None
+    for item in payload.get("items") or []:
+        if same_game(name, str(item.get("name", ""))):
+            return int(item["id"])
+    return None
 
 
 def download_artwork(game_id: int, name: str, exe_path: str | None, folder: Path) -> Path | None:

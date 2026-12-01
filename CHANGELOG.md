@@ -51,6 +51,16 @@ newest first. Downloads are on the
 - Consistent wording: one name for each thing, and no jargon.
 
 ### Fixed
+- **Wrong game picture behind the counter:** a game with a short or unusual
+  name (e.g. "mi") got the first Steam search result's banner (Microsoft
+  Flight Simulator). Steam artwork is now used only when the name matches the
+  game, and each profile keeps its own pictures (game numbers repeat between
+  profiles, so one game could show another's).
+- **−1 Death and the skull's "N more to…" line cut off** in narrower windows.
+- **A profile named "Death Counter" shared the Default profile's auto-save**
+  file, so each overwrote the other.
+- Auto-detect looks up running programs a little more cheaply while it waits
+  for the game.
 - What's New showed the notes as one long paragraph.
 
 ## [2.20.0] - 2026-11-12

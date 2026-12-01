@@ -189,11 +189,16 @@ def find_process_ids(exe_path: str) -> list[int]:
     exe_path = _bundle_executable(exe_path)
     exe_name = file_name(exe_path).lower()
     pids: list[int] = []
-    for process in psutil.process_iter(["pid", "name", "exe"]):
+    # Names only: reading every program's full path made this poll cost ~10x more.
+    for process in psutil.process_iter(["pid", "name"]):
         info = process.info
         if not _name_matches(process, (info.get("name") or "").lower(), exe_name):
             continue
-        if _path_matches(info.get("exe"), exe_path):
+        try:
+            running_exe = process.exe()
+        except (psutil.AccessDenied, psutil.NoSuchProcess):
+            running_exe = None  # elevated: the name has to do
+        if _path_matches(running_exe, exe_path):
             pids.append(int(info["pid"]))
     return pids
 

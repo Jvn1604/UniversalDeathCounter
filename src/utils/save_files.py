@@ -34,7 +34,10 @@ def saves_folder(database_path: Path) -> Path:
 
 def autosave_path(database_path: Path) -> Path:
     """The profile's auto-save, rewritten every few minutes and on close."""
-    return saves_folder(database_path) / f"{database_path.stem}-autosave.json"
+    name = database_path.stem
+    if database_path.parent.name == "profiles" and name == "death_counter":
+        name += " (profile)"  # a profile named "Death Counter": not the Default's file
+    return saves_folder(database_path) / f"{name}-autosave.json"
 
 
 def manual_save_name(now: datetime | None = None) -> str:
