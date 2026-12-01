@@ -4248,6 +4248,7 @@ class MainWindow(QMainWindow):
     def _switch_profile(self, name: str) -> None:
         if name == self._profile_manager.active_profile:
             return
+        self._toast.hide()  # its Undo belongs to the game being left
         # The player's settings (keys, look...) come along to the other profile.
         carried = game_profiles.shared_settings(self._database)
         # Persist current state, tear down, and rebuild on the new database.
@@ -4580,7 +4581,8 @@ class MainWindow(QMainWindow):
         if game_id is None or old_session is None:
             return
         self._session_manager.continue_session(game_id, old_session)
-        if new_session is not None and self._database.get_session_death_count(new_session) == 0:
+        # Only if nothing at all was filed under it (a total correction would go with it).
+        if new_session is not None and self._database.get_last_event(new_session) is None:
             self._database.delete_session(new_session)
         self._refresh_counters()
 

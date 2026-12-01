@@ -576,6 +576,8 @@ class BentoGrid(QWidget):
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(spacing)
         self.compact: bool | None = None
+        # Cards set aside (not isHidden(): every widget is "hidden" until first shown).
+        self._hidden: set[QWidget] = set()
         self.set_compact(False)
 
     @staticmethod
@@ -609,15 +611,25 @@ class BentoGrid(QWidget):
         columns = self._compact_columns if compact else self._columns
         for column in range(max(grid.columnCount(), columns)):
             grid.setColumnStretch(column, 1 if column < columns else 0)
-        shown = [(widget, span) for widget, span in self._cells if not widget.isHidden()]
+        shown = [(widget, span) for widget, span in self._cells if widget not in self._hidden]
         places = self.pack([span for _widget, span in shown], columns)
+        # The rightmost card of each row runs to its end: no empty slot after it.
+        for row in {r for r, _c, _s in places}:
+            last = max((i for i, place in enumerate(places) if place[0] == row),
+                       key=lambda i: places[i][1])
+            _r, column, _span = places[last]
+            places[last] = (row, column, columns - column)
         for (widget, _span), (row, column, span) in zip(shown, places, strict=True):
             grid.addWidget(widget, row, column, 1, span)
 
     def set_shown(self, widget: QWidget, shown: bool) -> None:
         """Show or hide a card; the others close up (no empty slot)."""
-        if widget.isHidden() == (not shown):
+        if (widget in self._hidden) == (not shown):
             return
+        if shown:
+            self._hidden.discard(widget)
+        else:
+            self._hidden.add(widget)
         widget.setVisible(shown)
         self.set_compact(bool(self.compact), force=True)
 
