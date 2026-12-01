@@ -53,6 +53,17 @@ DEATH_SCREEN, DEATH_HEALTH, DEATH_LOG, DEATH_SAVE, DEATH_KEYS = (
 )
 
 
+def obs_settings(database: Database) -> tuple[str, int, str]:
+    """OBS's ``(host, port, password)``: app-wide, the same for every game."""
+    settings = database.get_all_settings()
+    try:
+        port = int(settings.get(SETTING_OBS_PORT, "") or OBS_DEFAULT_PORT)
+    except ValueError:
+        port = OBS_DEFAULT_PORT
+    host = settings.get(SETTING_OBS_HOST, "").strip() or OBS_DEFAULT_HOST
+    return host, port, settings.get(SETTING_OBS_PASSWORD, "")
+
+
 @dataclass(frozen=True)
 class Watch:
     """What the watchers get for a game, and why nothing is watched (if so)."""
@@ -146,14 +157,7 @@ class DetectionSetup:
 
     # ---------------------------------------------------------------- building
     def obs_settings(self) -> tuple[str, int, str]:
-        """OBS's ``(host, port, password)``: app-wide, the same for every game."""
-        settings = self._db.get_all_settings()
-        try:
-            port = int(settings.get(SETTING_OBS_PORT, "") or OBS_DEFAULT_PORT)
-        except ValueError:
-            port = OBS_DEFAULT_PORT
-        host = settings.get(SETTING_OBS_HOST, "").strip() or OBS_DEFAULT_HOST
-        return host, port, settings.get(SETTING_OBS_PASSWORD, "")
+        return obs_settings(self._db)
 
     def cooldown(self) -> float:
         """Seconds between two counted deaths (app-wide)."""

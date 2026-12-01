@@ -8,7 +8,6 @@ system into the primary user-facing UI.
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import os
 import sqlite3
@@ -101,7 +100,6 @@ from src.detection.death_watcher import (
     ACTIVITY_NOT_RESPONDING,
     ACTIVITY_PAUSE_SCREEN,
     DeathWatcher,
-    WatchConfig,
 )
 from src.detection.game_window import (
     capture_game_frame,
@@ -113,21 +111,17 @@ from src.detection.game_window import (
     request_capture_permission,
     running_exe_paths,
 )
-from src.detection.log_watcher import LogWatchConfig, LogWatcher, compile_death_pattern
+from src.detection.log_watcher import LogWatcher
 from src.detection.matchers import (
     OPTION_MATCH_THRESHOLD,
     SOULS_PRESET_EXES,
     DeathTemplate,
-    HealthBarMatcher,
-    build_matcher,
-    build_screen_matcher,
     match_threshold,
 )
-from src.detection.obs_client import DEFAULT_HOST as OBS_DEFAULT_HOST
-from src.detection.obs_client import DEFAULT_PORT as OBS_DEFAULT_PORT
 from src.detection.obs_client import ObsClient, ObsError
 from src.detection.save_deaths import find_known_saves
 from src.detection.save_watcher import SaveWatcher, load_config, shown_count
+from src.detection.setup import DetectionSetup, obs_settings
 from src.hotkeys.gamepad import GamepadManager, combo_label
 from src.hotkeys.hotkey_manager import HotkeyManager
 from src.overlay.designs import DESIGNS, is_design
@@ -236,7 +230,6 @@ from src.utils.constants import (
     SAVES_DIR,
     SETTING_BOSS_AUTO_ADVANCE,
     SETTING_BOSS_AUTO_SPLIT,
-    SETTING_BOSS_DETECTION,
     SETTING_CHECK_UPDATES,
     SETTING_CONFIRM_CLOSE,
     SETTING_DEATHS_TXT_ENABLED,
@@ -244,7 +237,6 @@ from src.utils.constants import (
     SETTING_DEATHS_TXT_TEMPLATE,
     SETTING_DETECT_FLASH,
     SETTING_DETECT_SOUND,
-    SETTING_DETECTION_COOLDOWN,
     SETTING_EDITION_APPLIED,
     SETTING_FEATURE_CONSOLE,
     SETTING_FEATURE_COUNTER,
@@ -2001,7 +1993,7 @@ class MainWindow(QMainWindow):
         obs_intro.setWordWrap(True)
         obs_intro.setTextFormat(Qt.TextFormat.RichText)
         obs_layout.addWidget(obs_intro)
-        host, port, password = self._obs_settings()
+        host, port, password = obs_settings(self._database)
         self._obs_host = QLineEdit(host)
         self._obs_port = QSpinBox()
         self._obs_port.setRange(1, 65535)
@@ -2058,8 +2050,9 @@ class MainWindow(QMainWindow):
         self._window_combo.setCurrentIndex(max(index, 0))
 
         game_id = self._counter_manager.current_game_id
-        title = self._capture_window_title(game_id) if game_id is not None else ""
-        source = self._obs_source(game_id) if game_id is not None else ""
+        setup = self._detection(game_id) if game_id is not None else None
+        title = setup.window_title if setup is not None else ""
+        source = setup.obs_source if setup is not None else ""
         row_ = self._database.get_game_detection(game_id) if game_id is not None else None
         if game_id is None:
             text = "Select or add your game on the Home page first."
@@ -2121,7 +2114,7 @@ class MainWindow(QMainWindow):
         self._save_obs_settings()
         self._obs_status.setText("Connecting…")
         QGuiApplication.processEvents()
-        client = ObsClient(*self._obs_settings(), timeout=2.0)
+        client = ObsClient(*obs_settings(self._database), timeout=2.0)
         try:
             sources = client.video_sources()
         except ObsError as exc:
@@ -2129,7 +2122,8 @@ class MainWindow(QMainWindow):
             return
         finally:
             client.close()
-        current = self._obs_source(self._counter_manager.current_game_id or -1)
+        current_game = self._counter_manager.current_game_id
+        current = self._detection(current_game).obs_source if current_game is not None else ""
         self._obs_source_combo.clear()
         self._obs_source_combo.addItems(sources)
         # A combo with placeholder text stays unselected unless told otherwise.
@@ -2493,7 +2487,7 @@ class MainWindow(QMainWindow):
         if not self._watch_display_combo.count():  # listing displays takes a moment
             for number, label in list_displays():
                 self._watch_display_combo.addItem(label, userData=number)
-        display = self._screen_display(game_id)
+        display = self._detection(game_id).screen_display
         detection = self._database.get_game_detection(game_id)
         has_exe = detection is not None and bool(detection["exe_path"])
         self._watch_buttons.button(1 if display else 0).setChecked(True)
@@ -2526,7 +2520,7 @@ class MainWindow(QMainWindow):
         self._threshold_slider.blockSignals(False)
         self._threshold_value.setText(f"{self._threshold_slider.value()}%")
         exe = Path(row_["exe_path"]).name if row_ is not None and row_["exe_path"] else "not set"
-        display = self._screen_display(game_id)
+        display = self._detection(game_id).screen_display
         watched = f"Display {display} (no .exe)" if display else exe
         counts = {
             kind: len(self._database.get_death_templates(game_id, kind))
@@ -2542,9 +2536,7 @@ class MainWindow(QMainWindow):
 
     def _detection_next_step(self, game_id: int, mode: str, death_screens: int) -> str:
         """Setting up auto-detect, in three steps: which one is next (a line of HTML)."""
-        row_ = self._database.get_game_detection(game_id)
-        source = (bool(row_ is not None and row_["exe_path"]) or bool(self._screen_display(game_id))
-                  or bool(self._obs_source(game_id)))
+        source = self._detection(game_id).has_source
         calibrate = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
         undo = self._database.get_setting(SETTING_HOTKEY_UNDO, "f11").upper()
         reads_itself = mode in (DETECTION_MODE_SOULS, DETECTION_MODE_LOG, DETECTION_MODE_HEALTH)
@@ -2856,122 +2848,33 @@ class MainWindow(QMainWindow):
         if detection_available():
             self._game_launch_timer.start()
 
+    def _detection(self, game_id: int) -> DetectionSetup:
+        """A game's detection setup (read fresh from the database)."""
+        return DetectionSetup(self._database, game_id)
+
     def _configure_detection(self) -> None:
         """Point the screen and log watchers at the current game's detection config."""
         game_id = self._counter_manager.current_game_id
-        row = self._database.get_game_detection(game_id) if game_id is not None else None
-        mode = row["mode"] if row is not None else DETECTION_MODE_OFF
-        screen_config: WatchConfig | None = None
-        log_config: LogWatchConfig | None = None
-        status: str | None = None  # shown when neither watcher reports its own
-        if game_id is None or mode == DETECTION_MODE_OFF:
-            status = "Auto-detect off"
-        elif self._detection_paused:
-            status = "Auto-detect paused"
-        elif mode == DETECTION_MODE_LOG:
-            log_config, status = self._log_watch_config(game_id)
-        elif not detection_available():
-            status = "Auto-detect can't run here"
-        elif (
-            not row["exe_path"]
-            and not self._obs_source(game_id)
-            and not self._screen_display(game_id)
-        ):
-            status = "Auto-detect off"
+        if game_id is None:
+            screen_config, log_config, status = None, None, "Auto-detect off"
+            cooldown = DetectionSetup(self._database, -1).cooldown()
         else:
-            screen_config = self._screen_watch_config(game_id, mode, row["exe_path"])
-            if row["exe_path"] or self._screen_display(game_id):
+            watch = self._detection(game_id).watch(
+                paused=self._detection_paused,
+                can_capture=detection_available(),
+                boss_id=self._counter_manager.current_boss_id,
+                timer_watch=self._timer_needs_watching(game_id),
+            )
+            if watch.ask_capture_permission:
                 request_capture_permission()  # macOS asks once for Screen Recording
-        if self._timer_needs_watching(game_id, row):
-            # A run is going: also watch for loads, pauses and crashes, even
-            # if death detection itself is off or uses the log file.
-            if screen_config is None:
-                screen_config = WatchConfig(
-                    game_id=game_id,
-                    exe_path=row["exe_path"],
-                    matcher=None,
-                    setup_hint="watching loads and pauses for the timer",
-                )
-            pause_screens = [
-                (t["region"], t["template"])
-                for t in self._database.get_death_templates(game_id, SCREEN_PAUSE)
-            ]
-            screen_config = dataclasses.replace(
-                screen_config,
-                watch_activity=True,
-                pause_matcher=build_screen_matcher(pause_screens),
-            )
-        victory = self._victory_matcher(game_id, row)
-        if victory is not None:
-            if screen_config is None:
-                screen_config = WatchConfig(
-                    game_id=game_id,
-                    exe_path=row["exe_path"],
-                    matcher=None,
-                    setup_hint="watching for the boss victory screen",
-                )
-            screen_config = dataclasses.replace(screen_config, victory_matcher=victory)
-        if screen_config is not None and game_id is not None:
-            host, port, password = self._obs_settings()
-            screen_config = dataclasses.replace(
-                screen_config,
-                window_title=self._capture_window_title(game_id),
-                screen_display=self._screen_display(game_id),
-                obs_source=self._obs_source(game_id),
-                obs_host=host,
-                obs_port=port,
-                obs_password=password,
-            )
-        cooldown = float(self._database.get_setting(SETTING_DETECTION_COOLDOWN, "8") or 8)
+            screen_config, log_config, status = watch.screen, watch.log, watch.status
+            cooldown = watch.cooldown
         self._death_watcher.configure(screen_config, cooldown_seconds=cooldown)
         self._log_watcher.configure(log_config)
-        if status is not None:
+        if status is not None:  # shown when neither watcher reports its own
             self._detect_status_label.setText(status)
         if self._pages.currentIndex() == _PAGE_DETECTION:
             self._refresh_detection_page()
-
-    def _capture_window_title(self, game_id: int) -> str:
-        """Console games: the title of the window to watch ("" = the game's own window)."""
-        title = self._database.get_detection_options(game_id).get(OPTION_WINDOW_TITLE, "")
-        return title if isinstance(title, str) else ""
-
-    def _screen_display(self, game_id: int) -> int:
-        """Games watched without their .exe: the display to watch (0 = the game's window)."""
-        display = self._database.get_detection_options(game_id).get(OPTION_SCREEN_DISPLAY, 0)
-        return display if isinstance(display, int) and display > 0 else 0
-
-    def _obs_source(self, game_id: int) -> str:
-        """Console games with a capture card: the OBS source to read ("" = none)."""
-        source = self._database.get_detection_options(game_id).get(OPTION_OBS_SOURCE, "")
-        return source if isinstance(source, str) else ""
-
-    def _obs_settings(self) -> tuple[str, int, str]:
-        settings = self._database.get_all_settings()
-        try:
-            port = int(settings.get(SETTING_OBS_PORT, "") or OBS_DEFAULT_PORT)
-        except ValueError:
-            port = OBS_DEFAULT_PORT
-        host = settings.get(SETTING_OBS_HOST, "").strip() or OBS_DEFAULT_HOST
-        return host, port, settings.get(SETTING_OBS_PASSWORD, "")
-
-    def _victory_matcher(self, game_id: int | None, row):
-        """The saved victory screens to watch for, while an undefeated boss is selected."""
-        boss_id = self._counter_manager.current_boss_id
-        if (
-            game_id is None
-            or boss_id is None
-            or row is None
-            or not row["exe_path"]
-            or self._detection_paused
-            or not detection_available()
-            or self._database.get_setting(SETTING_BOSS_DETECTION, "true") != "true"
-        ):
-            return None
-        boss = self._database.get_boss(boss_id)
-        if boss is None or boss["defeated"]:
-            return None
-        screens = self._database.get_death_templates(game_id, SCREEN_VICTORY)
-        return build_screen_matcher([(t["region"], t["template"]) for t in screens])
 
     def _on_boss_victory_detected(self, game_id: int) -> None:
         if game_id == self._counter_manager.current_game_id:
@@ -3019,36 +2922,6 @@ class MainWindow(QMainWindow):
         )
         self._notify(message, 6000)
         self._configure_detection()  # watch for the next boss's victory instead
-
-    def _screen_watch_config(self, game_id: int, mode: str, exe_path: str) -> WatchConfig:
-        templates = [
-            (t["region"], t["template"]) for t in self._database.get_death_templates(game_id)
-        ]
-        # A None matcher still watches the window, buffering recent frames so
-        # the player can pick their first death screen with Capture Screen.
-        matcher = build_matcher(mode, templates, self._database.get_detection_options(game_id))
-        if mode != DETECTION_MODE_HEALTH:
-            return WatchConfig(game_id=game_id, exe_path=exe_path, matcher=matcher)
-        hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
-        return WatchConfig(
-            game_id=game_id,
-            exe_path=exe_path,
-            matcher=matcher,
-            required_frames=HealthBarMatcher.REQUIRED_FRAMES,
-            setup_hint=f"at full health, press {hotkey} to mark your health bar",
-        )
-
-    def _log_watch_config(self, game_id: int) -> tuple[LogWatchConfig | None, str | None]:
-        """The log watcher's config, or ``(None, status)`` explaining what's missing."""
-        options = self._database.get_detection_options(game_id)
-        log_path = str(options.get("log_path") or "")
-        if not log_path:
-            return None, "Log detection: choose the game's log file in Set Up Detection."
-        try:
-            pattern = compile_death_pattern(str(options.get("log_pattern") or ""))
-        except ValueError:
-            return None, "Log detection: type the death text in Set Up Detection."
-        return LogWatchConfig(game_id=game_id, log_path=log_path, pattern=pattern), None
 
     def _toggle_detection_pause(self) -> None:
         self._detection_paused = not self._detection_paused
@@ -3155,7 +3028,7 @@ class MainWindow(QMainWindow):
             self._database.set_game_detection(game_id, exe_path, DETECTION_MODE_TEMPLATE)
         self._configure_detection()
         # Watching a display or an OBS source needs no .exe: don't ask for one.
-        if not exe_path and not self._screen_display(game_id) and not self._obs_source(game_id):
+        if not self._detection(game_id).has_source:
             QMessageBox.information(
                 self, "Select the Game", "Death screen saved. Now pick the game's .exe."
             )
@@ -3189,9 +3062,10 @@ class MainWindow(QMainWindow):
             return
         row = self._database.get_game_detection(game_id)
         exe_path = row["exe_path"] if row is not None else None
-        source = self._obs_source(game_id)
+        setup = self._detection(game_id)
+        source = setup.obs_source
         if source:
-            client = ObsClient(*self._obs_settings())
+            client = ObsClient(*obs_settings(self._database))
             try:
                 frame = client.screenshot(source)
             except ObsError as exc:
@@ -3200,7 +3074,7 @@ class MainWindow(QMainWindow):
             finally:
                 client.close()
         else:
-            display = self._screen_display(game_id)
+            display = setup.screen_display
             front = display_of_front_window() if display else None
             if front is not None and front != display:
                 # Two monitors: watch the one the game is on, not the one picked before.
@@ -3208,7 +3082,7 @@ class MainWindow(QMainWindow):
                 self._configure_detection()
                 self._toast.say(f"Watching Display {front}, where your game is", icon="monitor")
                 display = front
-            frame = capture_game_frame(exe_path, self._capture_window_title(game_id), display)
+            frame = capture_game_frame(exe_path, setup.window_title, display)
         if frame is None:
             return
         self.show()
@@ -3853,11 +3727,7 @@ class MainWindow(QMainWindow):
         if game_id is not None:
             row_ = db.get_game_detection(game_id)
             mode = row_["mode"] if row_ is not None else DETECTION_MODE_OFF
-            source = (
-                bool(row_ is not None and row_["exe_path"])
-                or bool(self._obs_source(game_id))
-                or bool(self._screen_display(game_id))
-            )
+            source = self._detection(game_id).has_source
             if mode == DETECTION_MODE_LOG:
                 detect = True
             elif mode == DETECTION_MODE_TEMPLATE:
@@ -5215,7 +5085,8 @@ class MainWindow(QMainWindow):
             "Theme": settings.get(SETTING_THEME, "dark"),
             "Detection": (row["mode"] if row is not None else "off")
             + (" (display, no .exe)" if row is not None
-               and self._screen_display(self._counter_manager.current_game_id) else ""),
+               and self._detection(self._counter_manager.current_game_id).screen_display
+               else ""),
         }
         dialog = ReportBugDialog(parent=self, extra_details=details)
         dialog.log_button.clicked.connect(lambda: (dialog.reject(), self._open_error_log()))
@@ -5487,17 +5358,14 @@ class MainWindow(QMainWindow):
             return
         self._database.add_speedrun_run(game_id, run)
 
-    def _timer_needs_watching(self, game_id: int | None, row) -> bool:
+    def _timer_needs_watching(self, game_id: int) -> bool:
         """Whether a run in progress needs the game window watched for auto-pause."""
         controller = self._speedrun
         if (
             controller is None
             or not controller.running
             or controller.game_id != game_id
-            or row is None
-            or not (
-                row["exe_path"] or self._obs_source(game_id) or self._screen_display(game_id)
-            )
+            or not self._detection(game_id).has_source
             or not detection_available()
         ):
             return False

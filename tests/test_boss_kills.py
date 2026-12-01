@@ -132,20 +132,26 @@ def test_victory_watching_follows_the_selected_boss(window) -> None:
 
     db = window._database
     game_id, (margit, _, _) = _game_with_bosses(window)
-    row = db.get_game_detection(game_id)
-    assert window._victory_matcher(game_id, row) is None  # no victory screen saved yet
+    from src.detection.setup import DetectionSetup
+
+    def victory():
+        watch = DetectionSetup(db, game_id).watch(
+            boss_id=window._counter_manager.current_boss_id, can_capture=True)
+        return watch.screen.victory_matcher if watch.screen is not None else None
+
+    assert victory() is None  # no victory screen saved yet
     region, patch = _template(pattern=1)
     db.add_death_template(game_id, region, patch, SCREEN_VICTORY)
     assert len(db.get_death_templates(game_id, SCREEN_DEATH)) == 0  # kept apart
     if detection_available():
-        assert window._victory_matcher(game_id, row) is not None
+        assert victory() is not None
         window._configure_detection()
         assert window._death_watcher._config.victory_matcher is not None
     window._boss_combo.setCurrentIndex(0)  # no boss: nothing to watch for
-    assert window._victory_matcher(game_id, row) is None
+    assert victory() is None
     window._boss_combo.setCurrentIndex(window._boss_combo.findData(margit))
     db.set_setting("boss_detection", "false")
-    assert window._victory_matcher(game_id, row) is None
+    assert victory() is None
 
 
 def test_capture_dialog_switches_to_victory(window) -> None:
