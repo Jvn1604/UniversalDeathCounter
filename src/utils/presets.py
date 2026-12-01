@@ -25,6 +25,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
+from src.detection.setup import DetectionSetup
 from src.utils.constants import APP_VERSION, GITHUB_REPO
 from src.utils.logger import get_logger
 
@@ -52,22 +53,22 @@ class PresetError(ValueError):
 def export_preset(database: Database, game_id: int, author: str = "") -> dict[str, Any]:
     """The game's detection setup as a preset."""
     game = database.get_game(game_id)
-    detection = database.get_game_detection(game_id)
-    if game is None or detection is None or detection["mode"] in (None, "off"):
+    setup = DetectionSetup(database, game_id)
+    if game is None or not setup.exists or setup.mode in (None, "off"):
         raise PresetError("This game has no auto-detect setup to share yet.")
-    options = database.get_detection_options(game_id)
+    options = setup.options
     screens = [
-        {"kind": kind, "region": json.loads(row["region"]),
-         "patch": base64.b64encode(bytes(row["template"])).decode("ascii")}
+        {"kind": kind, "region": json.loads(region),
+         "patch": base64.b64encode(picture).decode("ascii")}
         for kind in _KINDS
-        for row in database.get_death_templates(game_id, kind)
+        for region, picture in setup.screens(kind)
     ]
-    exe = PureWindowsPath(detection["exe_path"] or "").name
+    exe = PureWindowsPath(setup.exe_path or "").name
     return {
         "format": PRESET_FORMAT,
         "game": game["name"],
         "exe_names": [exe] if exe else [],
-        "mode": detection["mode"],
+        "mode": setup.mode,
         "options": {key: options[key] for key in _SHARED_OPTIONS if key in options},
         "screens": screens,
         "bosses": [boss["name"] for boss in database.get_bosses(game_id)],
@@ -134,19 +135,16 @@ def apply_preset(database: Database, game_id: int, preset: dict[str, Any]) -> in
     game's own screens of the kinds it brings), and any bosses it lists that
     the game doesn't have yet. Returns how many screens it added.
     """
-    detection = database.get_game_detection(game_id)
-    exe_path = detection["exe_path"] if detection is not None else None
-    database.set_game_detection(game_id, exe_path, preset["mode"])
+    setup = DetectionSetup(database, game_id)
+    setup.set_mode(preset["mode"])
     if preset["options"]:
-        database.update_detection_options(game_id, **preset["options"])
+        setup.set_options(**preset["options"])
     screens = preset.get("screens", [])
     for kind in {screen["kind"] for screen in screens}:
-        database.clear_death_templates(game_id, kind)
+        setup.clear_screens(kind)
     for screen in screens:
-        database.add_death_template(
-            game_id, json.dumps(screen["region"]), base64.b64decode(screen["patch"]),
-            screen["kind"],
-        )
+        setup.add_stored_screen(json.dumps(screen["region"]),
+                                base64.b64decode(screen["patch"]), screen["kind"])
     have = {boss["name"].casefold() for boss in database.get_bosses(game_id)}
     for name in preset.get("bosses", []):
         if name.casefold() not in have:
