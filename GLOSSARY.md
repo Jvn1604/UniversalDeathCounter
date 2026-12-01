@@ -67,4 +67,9 @@ the *cycle base*).
 
 **Profile**
 One database file with its games, deaths and settings. Every game has its own
-profile; the player's settings (keys, look) are carried between them.
+profile, named after it; the player's settings (keys, look) are carried
+between them. `GameProfiles` (`src/core/game_profiles.py`) owns which profile
+opens at start, giving a new game its own profile, creating and deleting
+profiles, opening one's database and services, its artwork folder, and which
+other profile owns a running game's .exe. `ProfileManager` is only the list of
+names and files.
