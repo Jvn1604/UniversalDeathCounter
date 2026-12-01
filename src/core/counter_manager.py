@@ -61,6 +61,17 @@ class CounterSnapshot:
         return COUNTER_CAPTIONS.get(source, COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE])
 
 
+@dataclass(frozen=True, slots=True)
+class Counted:
+    """What a +1, -1 or undo did."""
+
+    snapshot: CounterSnapshot
+    changed: bool
+    reason: str = ""  # why nothing changed (for the player)
+    session_change: int = 0  # how much the session count moved (a speedrun adds it)
+    total_change: int = 0
+
+
 class CounterManager:
     """
     Owns the currently selected game/boss and mediates all death-count
@@ -144,6 +155,36 @@ class CounterManager:
             if not removed:
                 logger.debug("Undo requested but no events exist for session_id=%s", session_id)
         return self.get_snapshot()
+
+    def count(self, action: str) -> Counted:
+        """
+        Run ``"increment"``, ``"decrement"`` or ``"undo"`` and say what it did:
+        whether anything changed, and if not, why.
+        """
+        was = self.get_snapshot()
+        snapshot = {"increment": self.increment, "decrement": self.decrement,
+                    "undo": self.undo}[action]()
+        before = (was.session_deaths, was.total_deaths, was.boss_deaths)
+        after = (snapshot.session_deaths, snapshot.total_deaths, snapshot.boss_deaths)
+        if after != before:
+            return Counted(snapshot, True,
+                           session_change=snapshot.session_deaths - was.session_deaths,
+                           total_change=snapshot.total_deaths - was.total_deaths)
+        if self._current_game_id is None:
+            reason = "Pick a game first."
+        elif action == "undo":
+            reason = "Nothing to undo."
+        elif action == "increment":
+            reason = "That death couldn't be counted."
+        elif was.session_deaths <= 0:
+            reason = ("This session is at 0: nothing to take off (Set Exact Count "
+                      "changes the all-time total).")
+        elif was.total_deaths <= 0:
+            reason = "The all-time total is at 0: nothing to take off."
+        else:
+            reason = (f"{was.boss_name} is at 0 deaths: nothing to take off (pick "
+                      "(No Boss) to take one off the session).")
+        return Counted(snapshot, False, reason)
 
     def reset_session(self) -> CounterSnapshot:
         """Start the session count over at zero; the total keeps its deaths."""

@@ -56,3 +56,27 @@ def test_the_snapshot_brings_the_run_and_the_save_file_count(db) -> None:
     assert snapshot.run_deaths == 5 and snapshot.save_deaths == 4
     assert snapshot.save_cycle_only and snapshot.caption_for("save").endswith("THIS CYCLE")
     assert _counter(db, name="Hades").get_snapshot().run_deaths == 0  # no timer: no run
+
+
+def test_a_death_says_how_much_the_session_moved(db) -> None:
+    manager = _counter(db)
+    counted = manager.count("increment")
+    assert counted.changed and counted.session_change == 1 and counted.total_change == 1
+    assert counted.snapshot.session_deaths == 1
+    counted = manager.count("undo")
+    assert counted.changed and counted.session_change == -1
+
+
+def test_each_nothing_changed_reason(db) -> None:
+    manager = _counter(db)
+    assert manager.count("undo").reason == "Nothing to undo."
+    assert manager.count("decrement").reason.startswith("This session is at 0")
+    manager.increment()
+    manager.reset_total()  # the session has 1, the total 0
+    assert manager.count("decrement").reason.startswith("The all-time total is at 0")
+    manager.set_total_count(5)
+    boss = db.create_boss(manager.current_game_id, "Margit")
+    manager.set_current_boss(boss, "Margit")
+    counted = manager.count("decrement")
+    assert not counted.changed and counted.reason.startswith("Margit is at 0 deaths")
+    assert counted.session_change == 0
