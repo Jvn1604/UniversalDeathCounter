@@ -35,6 +35,19 @@ screen watcher, `LogWatchConfig` for the log watcher), built by
 `DetectionSetup.watch()` from the detection setup and the app's state
 (paused, capture available, selected boss, speedrun running).
 
+**Save-file count** (Experimental)
+The death total a game keeps in its own save file, read by the app: every
+death of that character, from before the app was used too. Stored per game by
+`SaveCount` (`src/detection/save_watcher.py`): the save's path, the count last
+read, where in the file the count sits, and the cycle choice. `SaveWatcher`
+notices when the game writes the save, reads it, and stores only the count and
+its position.
+
+**Cycle (NG+)**
+A new playthrough of the same character. With *count this cycle only*, the
+save-file count shows the deaths since the cycle started (the count then is
+the *cycle base*).
+
 **Profile**
 One database file with its games, deaths and settings. Every game has its own
 profile; the player's settings (keys, look) are carried between them.
