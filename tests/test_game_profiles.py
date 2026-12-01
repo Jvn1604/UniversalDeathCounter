@@ -165,3 +165,44 @@ def test_a_new_game_gets_its_own_profile(tmp_path) -> None:
     moved = game_profiles.give_own_profile(db)
     db.close()
     assert moved == {game: "Sekiro"} and "Sekiro" in game_profiles.names()
+
+
+def test_opening_a_profile_builds_its_counter_on_its_own_database(tmp_path) -> None:
+    game_profiles = _game_profiles(tmp_path)
+    opened = game_profiles.open(run_deaths=lambda _game: 4)
+    try:
+        game = opened.database.create_game("Lies of P")
+        opened.counter.set_current_game(game, "Lies of P")
+        snapshot = opened.counter.increment()
+        assert snapshot.total_deaths == 1 and snapshot.run_deaths == 4
+        assert opened.sessions.current_session_id is not None
+        assert opened.database.path == game_profiles.manager.active_db_path()
+    finally:
+        opened.database.close()
+
+
+def test_the_session_is_found_again_after_its_game_moves(tmp_path) -> None:
+    from src.core.game_profiles import GameProfiles
+
+    game_profiles = _game_profiles(tmp_path)
+    db = Database(game_profiles.manager.db_path(DEFAULT_PROFILE_NAME))
+    game = db.create_game("Sekiro")
+    session = db.start_session(game)
+    db.add_death_event(game, None, session, 1)
+    started = GameProfiles.session_start(db, game, session)
+    game_profiles.give_own_profile(db)
+    db.close()
+    moved = Database(game_profiles.manager.db_path("Sekiro"))
+    new_game = moved.get_games()[0]["id"]
+    found = GameProfiles.session_started_at(moved, new_game, started)
+    assert found is not None and moved.get_session_death_count(found) == 1
+    moved.close()
+
+
+def test_each_profile_has_its_own_artwork_folder(tmp_path) -> None:
+    game_profiles = _game_profiles(tmp_path)
+    game_profiles.create("Hades")
+    default = game_profiles.artwork_folder()
+    game_profiles.set_active("Hades")
+    assert game_profiles.artwork_folder() != default
+    assert game_profiles.artwork_folder().name == "hades"

@@ -21,10 +21,15 @@ it for all of them.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from src.core.counter_manager import CounterManager
+from src.core.session_manager import SessionManager
+from src.core.statistics import StatisticsService
 from src.database.database import Database
 from src.utils import save_files
 from src.utils.constants import (
@@ -247,6 +252,16 @@ def split_all(profiles: ProfileManager, skip: str | None = None) -> dict[tuple[s
     return moved
 
 
+@dataclass(frozen=True)
+class ProfileServices:
+    """An open profile: its database and the services built on it."""
+
+    database: Database
+    sessions: SessionManager
+    counter: CounterManager
+    statistics: StatisticsService
+
+
 class GameProfiles:
     """
     The player's profiles, one game each: which opens, giving a new game its
@@ -339,3 +354,31 @@ class GameProfiles:
                 logger.exception("Couldn't read profile %r", profile)
         self._exes = (self.active, found)
         return found
+
+    def open(self, run_deaths: Callable[[int], int] | None = None) -> ProfileServices:
+        """Open the active profile: its database, sessions, counter and statistics."""
+        database = Database(self.manager.active_db_path())
+        sessions = SessionManager(database)
+        return ProfileServices(database, sessions, CounterManager(database, sessions, run_deaths),
+                               StatisticsService(database))
+
+    def artwork_folder(self) -> Path:
+        """Where the open profile keeps game pictures (game numbers repeat between profiles)."""
+        path = self.manager.active_db_path()
+        return path.parent / "artwork" / path.stem
+
+    @staticmethod
+    def session_start(database: Database, game_id: int, session_id: int | None) -> str | None:
+        """When a session started: how it's found again after the game moves profile."""
+        if session_id is None:
+            return None
+        return next((s["started_at"] for s in database.get_sessions_with_counts(game_id)
+                     if s["id"] == session_id), None)
+
+    @staticmethod
+    def session_started_at(database: Database, game_id: int, started: str | None) -> int | None:
+        """The session that started at ``started``, in the game's (new) profile."""
+        if started is None:
+            return None
+        return next((s["id"] for s in database.get_sessions_with_counts(game_id)
+                     if s["started_at"] == started), None)
