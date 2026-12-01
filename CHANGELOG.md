@@ -19,6 +19,9 @@ newest first. Downloads are on the
   start the game and use *A running game…* (add-game menu) or *Pick a Running
   Game…* (Detection page): the app takes the game's .exe from its window, and
   auto-detect follows it like any other game.
+- **Two new overlay designs:** *HUD Panel* (an angular black-and-white game HUD
+  with the skull in its own bracket) and *Ghost* (a cute ghost in purple flames,
+  with a small skull beside the number). Both take your colors and font.
 
 ### Changed
 - **Every click shows something:** a press that changes nothing says why, the

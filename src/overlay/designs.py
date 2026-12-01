@@ -50,6 +50,8 @@ DESIGNS: tuple[tuple[str, str], ...] = (
     ("neon", "Neon Sign"),
     ("tombstone", "Tombstone"),
     ("banner", "Death Banner"),
+    ("hud", "HUD Panel"),
+    ("ghost", "Ghost"),
 )
 # Each design's canvas (width, height); it's scaled to fit, keeping its shape.
 _CANVAS = {
@@ -57,6 +59,8 @@ _CANVAS = {
     "neon": (380, 200),
     "tombstone": (380, 330),
     "banner": (440, 230),
+    "hud": (560, 110),
+    "ghost": (500, 190),
 }
 _SANS = ["Segoe UI", "Helvetica Neue", "Arial", "DejaVu Sans"]
 _SCRIPT = ["Segoe Script", "Brush Script MT", "Snell Roundhand", "URW Chancery L"]
@@ -173,7 +177,8 @@ def paint_design(
     painter.translate(rect.center().x() - width * scale / 2,
                       rect.center().y() - height * scale / 2)
     painter.scale(scale, scale)
-    {"seal": _seal, "neon": _neon, "tombstone": _tombstone, "banner": _banner}[design](
+    {"seal": _seal, "neon": _neon, "tombstone": _tombstone, "banner": _banner,
+     "hud": _hud, "ghost": _ghost_panel}[design](
         painter, word_for(word), number, skull, style or DesignStyle()
     )
     painter.restore()
@@ -482,3 +487,149 @@ def _banner(painter: QPainter, word: str, deaths: int, skull: bool,
     digits = _fit_font(style.families(_GOTHIC), number, 76, 320, 800)
     chroma(_text_path(digits, number, 220, 222), white)
 
+
+def _counter_title(word: str) -> str:
+    """The HUD and Ghost headings: "DEATH COUNTER" for the default word, else the player's."""
+    return "DEATH COUNTER" if word in ("", "Deaths") else word.upper()
+
+
+def _polygon(points: list[tuple[float, float]]) -> QPainterPath:
+    path = QPainterPath(QPointF(*points[0]))
+    for point in points[1:]:
+        path.lineTo(*point)
+    path.closeSubpath()
+    return path
+
+
+# ---------------------------------------------------------------- HUD Panel
+def _hud(painter: QPainter, word: str, deaths: int, skull: bool,
+         style: DesignStyle) -> None:
+    """A game HUD: an angular black panel, white lines, the skull in its own bracket."""
+    number = str(deaths)
+    line = style.color(style.accent, "#f2f2f2")
+    panel = _polygon([(44, 28), (450, 28), (466, 12), (538, 12), (552, 26), (552, 84),
+                      (538, 98), (466, 98), (450, 82), (58, 82), (30, 55)])
+    painter.setPen(QPen(line, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap,
+                        Qt.PenJoinStyle.MiterJoin))
+    painter.setBrush(QColor(10, 10, 12, 236))
+    painter.drawPath(panel)
+    painter.setPen(QPen(line, 1.4))
+    painter.drawLine(QPointF(190, 20), QPointF(444, 20))  # trim lines above and below
+    painter.drawLine(QPointF(74, 90), QPointF(300, 90))
+    painter.drawLine(QPointF(466, 22), QPointF(466, 88))  # the bracket around the skull
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(line)
+    for left in (2, 16):  # the slanted stripes on the left
+        painter.drawPath(_polygon([(left + 18, 34), (left + 26, 34), (left + 8, 76),
+                                   (left, 76)]))
+    for step in range(5):  # tick marks under the skull
+        x = 470 + step * 10
+        painter.drawPath(_polygon([(x + 4, 92), (x + 9, 92), (x + 5, 99), (x, 99)]))
+    label = _font(style.families(_SANS), 15, 700, italic=True)
+    label.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 6)
+    painter.setFont(label)
+    painter.setPen(style.color(style.word, "#f2f2f2"))
+    first, _space, rest = _counter_title(word).partition(" ")
+    painter.drawText(QPointF(72, 52 if rest else 61), first)
+    if rest:
+        painter.drawText(QPointF(72, 74), rest)
+    painter.setPen(QPen(QColor(line.red(), line.green(), line.blue(), 150), 1.6))
+    painter.drawLine(QPointF(214, 38), QPointF(214, 72))
+    painter.setPen(style.color(style.number, "#ffffff"))
+    painter.setFont(_fit_font(style.families(_SANS), number, 54, 220, 900))
+    painter.drawText(QRectF(222, 28, 226, 54), Qt.AlignmentFlag.AlignCenter, number)
+    if skull:
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(line)
+        painter.drawPath(_skull_at(deaths, QRectF(474, 21, 70, 68)))
+
+
+# ---------------------------------------------------------------- Ghost
+def _sparkle(center: QPointF, size: float) -> QPainterPath:
+    """A four-pointed star."""
+    x, y, s, w = center.x(), center.y(), size, size * 0.22
+    return _polygon([(x, y - s), (x + w, y - w), (x + s, y), (x + w, y + w), (x, y + s),
+                     (x - w, y + w), (x - s, y), (x - w, y - w)])
+
+
+def _flame(cx: float, base: float, width: float, height: float) -> QPainterPath:
+    path = QPainterPath(QPointF(cx - width / 2, base))
+    path.cubicTo(cx - width / 2, base - height * 0.5, cx - width * 0.05, base - height * 0.55,
+                 cx, base - height)
+    path.cubicTo(cx + width * 0.2, base - height * 0.55, cx + width / 2, base - height * 0.45,
+                 cx + width / 2, base)
+    path.cubicTo(cx + width / 2, base + width * 0.45, cx - width / 2, base + width * 0.45,
+                 cx - width / 2, base)
+    return path
+
+
+def _ghost_panel(painter: QPainter, word: str, deaths: int, skull: bool,
+           style: DesignStyle) -> None:
+    """A cute ghost in purple flames beside a notched panel; a small skull by the number."""
+    number = str(deaths)
+    purple = style.color(style.accent, "#a77bff")
+    panel = _polygon([(170, 40), (456, 40), (470, 54), (470, 152), (456, 166), (184, 166),
+                      (162, 150), (162, 62)])
+    painter.setPen(QPen(purple, 3))
+    painter.setBrush(QColor(18, 13, 24, 238))
+    painter.drawPath(panel)
+    tail = QPainterPath(QPointF(468, 132))  # the wisp curling off the right side
+    tail.cubicTo(492, 128, 494, 108, 480, 104)
+    tail.cubicTo(468, 100, 470, 86, 486, 84)
+    painter.setPen(QPen(purple, 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPath(tail)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#ffffff"))
+    painter.drawPath(_sparkle(QPointF(186, 26), 12))
+    painter.drawPath(_sparkle(QPointF(176, 150), 7))
+    painter.setBrush(purple.lighter(130))
+    painter.drawPath(_sparkle(QPointF(446, 70), 7))
+
+    painter.save()  # the ghost, tilted, in its flames
+    painter.translate(98, 108)
+    painter.rotate(-10)
+    painter.translate(-98, -108)
+    painter.setPen(Qt.PenStyle.NoPen)
+    for cx, base, width, height in ((54, 96, 46, 78), (88, 64, 40, 64), (30, 132, 34, 54)):
+        painter.setBrush(purple)
+        painter.drawPath(_flame(cx, base, width, height))
+        painter.setBrush(purple.lighter(145))
+        painter.drawPath(_flame(cx, base, width * 0.5, height * 0.55))
+    body = QPainterPath(QPointF(48, 114))
+    body.cubicTo(48, 50, 152, 50, 152, 114)
+    body.lineTo(154, 152)
+    body.cubicTo(140, 168, 132, 140, 120, 158)
+    body.cubicTo(108, 174, 98, 146, 86, 162)
+    body.cubicTo(74, 176, 62, 148, 46, 164)
+    body.closeSubpath()
+    sheet = QLinearGradient(0, 60, 0, 170)
+    sheet.setColorAt(0, QColor("#ffffff"))
+    sheet.setColorAt(1, purple.lighter(160))
+    painter.setPen(QPen(QColor("#241933"), 3))
+    painter.setBrush(sheet)
+    painter.drawPath(body)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#1b1324"))
+    painter.drawEllipse(QRectF(74, 92, 13, 21))
+    painter.drawEllipse(QRectF(108, 90, 13, 21))
+    painter.drawEllipse(QRectF(94, 122, 7, 9))
+    painter.restore()
+
+    title = _font(style.families(_SANS), 21, 800, italic=True)
+    title.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2)
+    painter.setFont(title)
+    painter.setPen(style.color(style.word, purple.lighter(115).name()))
+    painter.drawText(QRectF(176, 54, 288, 32), Qt.AlignmentFlag.AlignCenter,
+                     _counter_title(word))
+    digits = _fit_font(style.families(_SANS), number, 76, 220 if skull else 270, 900,
+                       italic=True)
+    width = QFontMetricsF(digits).horizontalAdvance(number)
+    icon = 40 if skull else 0
+    left = 316 - (width + (12 + icon if skull else 0)) / 2
+    painter.setFont(digits)
+    painter.setPen(style.color(style.number, purple.lighter(118).name()))
+    painter.drawText(QPointF(left, 152), number)
+    if skull:  # the small evolving skull right of the number
+        draw_skull(painter, deaths, QRectF(left + width + 12, 106, icon, icon),
+                   "#f1ebff", purple.name())
