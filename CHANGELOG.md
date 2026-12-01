@@ -6,6 +6,8 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-01
+
 ### New
 - **Tamil:** Settings → General → Language. The menus, page titles,
   buttons, Settings, the Add a Game guide, statuses and tips are in Tamil from
@@ -259,7 +261,8 @@ newest first. Downloads are on the
 - **Automatic death detection** from the screen, controller support, and the
   DUDC name.
 
-[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.20.0...HEAD
+[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.20.0...v3.0.0
 [2.20.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.17.0...v2.19.0
 [2.17.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.16.0...v2.17.0
