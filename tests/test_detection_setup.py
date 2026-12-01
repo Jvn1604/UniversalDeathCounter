@@ -1,0 +1,160 @@
+"""DetectionSetup: a game's detection setup and what the watchers get, with no window."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src.database.database import SCREEN_PAUSE, SCREEN_VICTORY, Database  # noqa: E402
+from src.detection.matchers import DeathTemplate  # noqa: E402
+from src.detection.obs_client import DEFAULT_PORT  # noqa: E402
+from src.detection.setup import (  # noqa: E402
+    DEATH_HEALTH,
+    DEATH_KEYS,
+    DEATH_LOG,
+    DEATH_SAVE,
+    DEATH_SCREEN,
+    DetectionSetup,
+)
+from src.utils.constants import (  # noqa: E402
+    DETECTION_MODE_HEALTH,
+    DETECTION_MODE_LOG,
+    DETECTION_MODE_SOULS,
+    DETECTION_MODE_TEMPLATE,
+    OPTION_SCREEN_DISPLAY,
+    OPTION_WINDOW_TITLE,
+    SETTING_DETECTION_COOLDOWN,
+    SETTING_HOTKEY_CALIBRATE,
+    SETTING_OBS_PORT,
+    SETTING_SAVE_DEATHS_PREFIX,
+)
+
+EXE = r"C:\Games\ELDEN RING\eldenring.exe"
+
+
+@pytest.fixture()
+def db(tmp_path):
+    database = Database(tmp_path / "test.db")
+    yield database
+    database.close()
+
+
+@pytest.fixture()
+def game(db):
+    return db.create_game("Elden Ring")
+
+
+def _screen(db, game, kind=None):
+    frame = (np.random.default_rng(1).random((270, 480, 3)) * 255).astype("uint8")
+    template = DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2))
+    if kind is None:
+        db.add_death_template(game, template.region_json(), template.patch_bytes())
+    else:
+        db.add_death_template(game, template.region_json(), template.patch_bytes(), kind)
+
+
+def test_a_new_game_watches_nothing(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    assert not setup.exists and not setup.has_source
+    watch = setup.watch()
+    assert watch.screen is None and watch.log is None and watch.status == "Auto-detect off"
+    assert setup.death_method == DEATH_KEYS
+
+
+def test_a_death_screen_game_watches_its_window(db, game) -> None:
+    db.set_game_detection(game, EXE, DETECTION_MODE_TEMPLATE)
+    setup = DetectionSetup(db, game)
+    watch = setup.watch()
+    # No saved screen yet: still watched (for Capture Screen), nothing matched.
+    assert watch.screen is not None and watch.screen.matcher is None
+    assert watch.screen.exe_path == EXE and watch.status is None
+    assert watch.ask_capture_permission
+    _screen(db, game)
+    assert setup.watch().screen.matcher is not None
+    assert setup.death_method == DEATH_SCREEN
+
+
+def test_watching_a_whole_display_needs_no_exe(db, game) -> None:
+    db.set_game_detection(game, None, DETECTION_MODE_TEMPLATE)
+    db.update_detection_options(game, **{OPTION_SCREEN_DISPLAY: 2})
+    watch = DetectionSetup(db, game).watch()
+    assert watch.screen is not None and watch.screen.screen_display == 2
+    assert watch.screen.exe_path is None and watch.ask_capture_permission
+
+
+def test_nothing_to_watch_says_off(db, game) -> None:
+    db.set_game_detection(game, None, DETECTION_MODE_TEMPLATE)
+    watch = DetectionSetup(db, game).watch()
+    assert watch.screen is None and watch.status == "Auto-detect off"
+
+
+def test_paused_and_no_capture_say_why(db, game) -> None:
+    db.set_game_detection(game, EXE, DETECTION_MODE_TEMPLATE)
+    setup = DetectionSetup(db, game)
+    assert setup.watch(paused=True).status == "Auto-detect paused"
+    assert setup.watch(paused=True).screen is None
+    assert setup.watch(can_capture=False).status == "Auto-detect can't run here"
+
+
+def test_the_log_file_needs_a_path_and_a_death_text(db, game) -> None:
+    db.set_game_detection(game, None, DETECTION_MODE_LOG)
+    setup = DetectionSetup(db, game)
+    assert setup.watch().log is None and "choose the game's log file" in setup.watch().status
+    db.update_detection_options(game, log_path="C:/game/latest.log", log_pattern="")
+    assert "type the death text" in setup.watch().status
+    db.update_detection_options(game, log_pattern="was slain")
+    watch = setup.watch()
+    assert watch.log is not None and watch.log.log_path == "C:/game/latest.log"
+    assert watch.status is None and watch.screen is None
+    assert setup.death_method == DEATH_LOG
+
+
+def test_the_health_bar_waits_for_full_health(db, game) -> None:
+    db.set_game_detection(game, EXE, DETECTION_MODE_HEALTH)
+    db.set_setting(SETTING_HOTKEY_CALIBRATE, "f7")
+    screen = DetectionSetup(db, game).watch().screen
+    assert screen.required_frames > 1 and "press F7" in screen.setup_hint
+    assert DetectionSetup(db, game).death_method == DEATH_HEALTH
+
+
+def test_the_save_file_counts_as_a_death_method(db, game) -> None:
+    db.set_game_detection(game, EXE, DETECTION_MODE_SOULS)
+    db.set_setting(f"{SETTING_SAVE_DEATHS_PREFIX}{game}", json.dumps({"path": "C:/save.sl2"}))
+    assert DetectionSetup(db, game).death_method == DEATH_SAVE
+
+
+def test_a_speedrun_watches_pauses_even_with_detection_off(db, game) -> None:
+    db.set_game_detection(game, EXE, "off")
+    _screen(db, game, SCREEN_PAUSE)
+    screen = DetectionSetup(db, game).watch(timer_watch=True).screen
+    assert screen is not None and screen.watch_activity and screen.pause_matcher is not None
+
+
+def test_the_victory_screen_is_watched_only_for_an_undefeated_boss(db, game) -> None:
+    db.set_game_detection(game, EXE, DETECTION_MODE_TEMPLATE)
+    boss = db.create_boss(game, "Margit")
+    setup = DetectionSetup(db, game)
+    assert setup.watch(boss_id=boss).screen.victory_matcher is None  # no victory screen yet
+    _screen(db, game, SCREEN_VICTORY)
+    assert setup.watch(boss_id=boss).screen.victory_matcher is not None
+    assert setup.watch(boss_id=None).screen.victory_matcher is None
+    db.set_boss_defeated(boss, True)
+    assert setup.watch(boss_id=boss).screen.victory_matcher is None
+
+
+def test_broken_options_and_settings_fall_back_safely(db, game) -> None:
+    db.set_game_detection(game, EXE, DETECTION_MODE_TEMPLATE)
+    db.update_detection_options(game, **{OPTION_SCREEN_DISPLAY: "two", OPTION_WINDOW_TITLE: 5})
+    db.set_setting(SETTING_OBS_PORT, "not a port")
+    db.set_setting(SETTING_DETECTION_COOLDOWN, "soon")
+    setup = DetectionSetup(db, game)
+    assert setup.screen_display == 0 and setup.window_title == ""
+    assert setup.obs_settings()[1] == DEFAULT_PORT
+    watch = setup.watch()
+    assert watch.cooldown == 8.0 and watch.screen.obs_port == DEFAULT_PORT

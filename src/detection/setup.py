@@ -1,0 +1,256 @@
+"""
+The detection setup of one game: how its deaths are noticed.
+
+A game's setup is its detection method (a death screen, the Souls preset, the
+health bar, a log file, or off), what to watch (the game's window, a whole
+display, a console window or an OBS source), its options, and its saved
+screens (death, boss victory, pause/loading). :class:`DetectionSetup` reads
+and changes all of that, and turns it into what the watchers need
+(:meth:`DetectionSetup.watch`), so no window has to know how it's stored.
+
+It reads the database fresh on every call: the setup is a handful of small
+rows, and a copy could go stale when another window changes it.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from dataclasses import dataclass
+from typing import Any
+
+from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
+from src.detection.death_watcher import WatchConfig
+from src.detection.log_watcher import LogWatchConfig, compile_death_pattern
+from src.detection.matchers import (
+    HealthBarMatcher,
+    build_matcher,
+    build_screen_matcher,
+    match_threshold,
+)
+from src.detection.obs_client import DEFAULT_HOST as OBS_DEFAULT_HOST
+from src.detection.obs_client import DEFAULT_PORT as OBS_DEFAULT_PORT
+from src.detection.save_watcher import load_config
+from src.utils.constants import (
+    DETECTION_MODE_HEALTH,
+    DETECTION_MODE_LOG,
+    DETECTION_MODE_OFF,
+    OPTION_OBS_SOURCE,
+    OPTION_SCREEN_DISPLAY,
+    OPTION_WINDOW_TITLE,
+    SETTING_BOSS_DETECTION,
+    SETTING_DETECTION_COOLDOWN,
+    SETTING_HOTKEY_CALIBRATE,
+    SETTING_OBS_HOST,
+    SETTING_OBS_PASSWORD,
+    SETTING_OBS_PORT,
+    SETTING_SAVE_DEATHS_PREFIX,
+)
+
+# How the player knows they died: the choices of the add-game guide and of
+# Detection → No Death Screen?.
+DEATH_SCREEN, DEATH_HEALTH, DEATH_LOG, DEATH_SAVE, DEATH_KEYS = (
+    "screen", "health", "log", "save", "keys",
+)
+
+
+@dataclass(frozen=True)
+class Watch:
+    """What the watchers get for a game, and why nothing is watched (if so)."""
+
+    screen: WatchConfig | None = None
+    log: LogWatchConfig | None = None
+    status: str | None = None  # None: the watchers report their own live status
+    cooldown: float = 8.0
+    ask_capture_permission: bool = False  # macOS asks once for Screen Recording
+
+
+class DetectionSetup:
+    """The detection setup of one game, read from and written to ``database``."""
+
+    def __init__(self, database: Database, game_id: int) -> None:
+        self._db = database
+        self.game_id = game_id
+
+    # ---------------------------------------------------------------- reading
+    def _row(self):
+        return self._db.get_game_detection(self.game_id)
+
+    @property
+    def exists(self) -> bool:
+        """Whether the game has a setup at all (a new game has none)."""
+        return self._row() is not None
+
+    @property
+    def mode(self) -> str:
+        row = self._row()
+        return row["mode"] if row is not None else DETECTION_MODE_OFF
+
+    @property
+    def exe_path(self) -> str | None:
+        row = self._row()
+        return (row["exe_path"] or None) if row is not None else None
+
+    @property
+    def options(self) -> dict[str, Any]:
+        return self._db.get_detection_options(self.game_id)
+
+    @property
+    def window_title(self) -> str:
+        """Console games: the title of the window to watch ("" = the game's own window)."""
+        title = self.options.get(OPTION_WINDOW_TITLE, "")
+        return title if isinstance(title, str) else ""
+
+    @property
+    def screen_display(self) -> int:
+        """Games watched without their .exe: the display to watch (0 = the game's window)."""
+        display = self.options.get(OPTION_SCREEN_DISPLAY, 0)
+        return display if isinstance(display, int) and not isinstance(display, bool) \
+            and display > 0 else 0
+
+    @property
+    def obs_source(self) -> str:
+        """Console games with a capture card: the OBS source to read ("" = none)."""
+        source = self.options.get(OPTION_OBS_SOURCE, "")
+        return source if isinstance(source, str) else ""
+
+    @property
+    def has_source(self) -> bool:
+        """Whether it knows what to watch: the .exe, a display or an OBS source."""
+        return bool(self.exe_path or self.screen_display or self.obs_source)
+
+    @property
+    def threshold(self) -> float:
+        """How alike a saved screen must be to count (0-1)."""
+        return match_threshold(self.options)
+
+    def screens(self, kind: str = SCREEN_DEATH) -> list[tuple[str, bytes]]:
+        """The saved screens of a kind, as ``(region, picture)`` pairs."""
+        rows = self._db.get_death_templates(self.game_id, kind)
+        return [(row["region"], bytes(row["template"])) for row in rows]
+
+    def screen_count(self, kind: str = SCREEN_DEATH) -> int:
+        return len(self._db.get_death_templates(self.game_id, kind))
+
+    @property
+    def death_method(self) -> str:
+        """How deaths count now, as the death-method choices name it."""
+        mode = self.mode
+        if mode == DETECTION_MODE_HEALTH:
+            return DEATH_HEALTH
+        if mode == DETECTION_MODE_LOG:
+            return DEATH_LOG
+        save = load_config(self._db.get_setting(f"{SETTING_SAVE_DEATHS_PREFIX}{self.game_id}", ""))
+        if save.get("path"):
+            return DEATH_SAVE
+        return DEATH_KEYS if mode == DETECTION_MODE_OFF else DEATH_SCREEN
+
+    # ---------------------------------------------------------------- building
+    def obs_settings(self) -> tuple[str, int, str]:
+        """OBS's ``(host, port, password)``: app-wide, the same for every game."""
+        settings = self._db.get_all_settings()
+        try:
+            port = int(settings.get(SETTING_OBS_PORT, "") or OBS_DEFAULT_PORT)
+        except ValueError:
+            port = OBS_DEFAULT_PORT
+        host = settings.get(SETTING_OBS_HOST, "").strip() or OBS_DEFAULT_HOST
+        return host, port, settings.get(SETTING_OBS_PASSWORD, "")
+
+    def cooldown(self) -> float:
+        """Seconds between two counted deaths (app-wide)."""
+        try:
+            return float(self._db.get_setting(SETTING_DETECTION_COOLDOWN, "8") or 8)
+        except ValueError:
+            return 8.0
+
+    def watch(self, *, paused: bool = False, can_capture: bool = True,
+              boss_id: int | None = None, timer_watch: bool = False) -> Watch:
+        """
+        What the screen and log watchers should do for this game.
+
+        Args:
+            paused: The player paused auto-detect.
+            can_capture: Screen capture works on this PC.
+            boss_id: The selected boss: its victory screen is watched for.
+            timer_watch: A speedrun is going: also watch loads, pauses, crashes.
+        """
+        mode = self.mode
+        exe_path = self.exe_path
+        screen: WatchConfig | None = None
+        log: LogWatchConfig | None = None
+        status: str | None = None
+        ask_permission = False
+        if mode == DETECTION_MODE_OFF:
+            status = "Auto-detect off"
+        elif paused:
+            status = "Auto-detect paused"
+        elif mode == DETECTION_MODE_LOG:
+            log, status = self._log_config()
+        elif not can_capture:
+            status = "Auto-detect can't run here"
+        elif not self.has_source:
+            status = "Auto-detect off"
+        else:
+            screen = self._screen_config(mode, exe_path)
+            ask_permission = bool(exe_path or self.screen_display)
+        if timer_watch:
+            if screen is None:
+                screen = WatchConfig(game_id=self.game_id, exe_path=exe_path, matcher=None,
+                                     setup_hint="watching loads and pauses for the timer")
+            screen = dataclasses.replace(
+                screen, watch_activity=True,
+                pause_matcher=build_screen_matcher(self.screens(SCREEN_PAUSE)),
+            )
+        victory = self._victory_matcher(boss_id, paused, can_capture)
+        if victory is not None:
+            if screen is None:
+                screen = WatchConfig(game_id=self.game_id, exe_path=exe_path, matcher=None,
+                                     setup_hint="watching for the boss victory screen")
+            screen = dataclasses.replace(screen, victory_matcher=victory)
+        if screen is not None:
+            host, port, password = self.obs_settings()
+            screen = dataclasses.replace(
+                screen, window_title=self.window_title, screen_display=self.screen_display,
+                obs_source=self.obs_source, obs_host=host, obs_port=port, obs_password=password,
+            )
+        return Watch(screen, log, status, self.cooldown(), ask_permission)
+
+    def _screen_config(self, mode: str, exe_path: str | None) -> WatchConfig:
+        # A None matcher still watches the window, buffering recent frames so
+        # the player can pick their first death screen with Capture Screen.
+        matcher = build_matcher(mode, self.screens(), self.options)
+        if mode != DETECTION_MODE_HEALTH:
+            return WatchConfig(game_id=self.game_id, exe_path=exe_path, matcher=matcher)
+        hotkey = self._db.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
+        return WatchConfig(
+            game_id=self.game_id, exe_path=exe_path, matcher=matcher,
+            required_frames=HealthBarMatcher.REQUIRED_FRAMES,
+            setup_hint=f"at full health, press {hotkey} to mark your health bar",
+        )
+
+    def _log_config(self) -> tuple[LogWatchConfig | None, str | None]:
+        """The log watcher's config, or ``(None, status)`` explaining what's missing."""
+        options = self.options
+        log_path = str(options.get("log_path") or "")
+        if not log_path:
+            return None, "Log detection: choose the game's log file in Set Up Detection."
+        try:
+            pattern = compile_death_pattern(str(options.get("log_pattern") or ""))
+        except ValueError:
+            return None, "Log detection: type the death text in Set Up Detection."
+        return LogWatchConfig(game_id=self.game_id, log_path=log_path, pattern=pattern), None
+
+    def _victory_matcher(self, boss_id: int | None, paused: bool, can_capture: bool):
+        """The saved victory screens to watch for, while an undefeated boss is selected."""
+        if (
+            boss_id is None
+            or not self.exe_path
+            or paused
+            or not can_capture
+            or self._db.get_setting(SETTING_BOSS_DETECTION, "true") != "true"
+        ):
+            return None
+        boss = self._db.get_boss(boss_id)
+        if boss is None or boss["defeated"]:
+            return None
+        return build_screen_matcher(self.screens(SCREEN_VICTORY))
+
