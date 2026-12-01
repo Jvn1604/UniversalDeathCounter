@@ -245,3 +245,97 @@ def split_all(profiles: ProfileManager, skip: str | None = None) -> dict[tuple[s
         finally:
             database.close()
     return moved
+
+
+class GameProfiles:
+    """
+    The player's profiles, one game each: which opens, giving a new game its
+    own, adding and removing them, and which other profile owns a running .exe.
+
+    The .exe lookup reads every other profile's database, so it's kept until
+    the profiles change (a game moved, one created or deleted, another opened).
+    """
+
+    def __init__(self, manager: ProfileManager) -> None:
+        self.manager = manager
+        self._exes: tuple[str, dict[str, str]] | None = None  # (opened from, {exe: profile})
+
+    @property
+    def active(self) -> str:
+        return self.manager.active_profile
+
+    def names(self) -> list[str]:
+        return self.manager.list_profiles()
+
+    def set_active(self, name: str) -> None:
+        self.manager.set_active(name)
+
+    def create(self, name: str) -> None:
+        """A new, empty profile (ValueError: no name, or taken)."""
+        self.manager.create_profile(name)
+        self._exes = None
+
+    def delete(self, name: str) -> None:
+        """Remove a profile and its file (ValueError: Default, or unknown)."""
+        self.manager.delete_profile(name)
+        self._exes = None  # its games mustn't switch to it any more
+
+    def start(self) -> int:
+        """
+        At start: every game in a profile of its own (moving any that share one,
+        after a backup), then open the profile of the game played last.
+        Returns how many games moved.
+        """
+        active = self.active
+        try:
+            database = Database(self.manager.db_path(active))
+            try:
+                last = int(database.get_setting(SETTING_LAST_GAME_ID, "") or 0)
+            finally:
+                database.close()
+            gather_saves(self.manager.saves_dir)
+            moved = split_all(self.manager)
+        except Exception:  # noqa: BLE001 - never stop the app from starting
+            logger.exception("Couldn't give each game its own profile")
+            return 0
+        if (active, last) in moved:
+            self.set_active(moved[(active, last)])
+        elif any(profile == active for profile, _game in moved):
+            self.set_active(next(v for (k, _g), v in moved.items() if k == active))
+        self._exes = None
+        return len(moved)
+
+    def give_own_profile(self, database: Database) -> dict[int, str]:
+        """
+        The open profile's extra games (one just added) go to profiles of their
+        own. Returns ``{old game id: profile it went to}`` ({} if none moved).
+        """
+        try:
+            moved = split_profile(self.manager, self.active, database)
+        except Exception:  # noqa: BLE001 - the game stays where it is
+            logger.exception("Couldn't give the game its own profile")
+            return {}
+        if moved:
+            self._exes = None
+        return moved
+
+    def exes_elsewhere(self) -> dict[str, str]:
+        """``{game .exe: profile}`` for the other profiles (read once, then kept)."""
+        if self._exes is not None and self._exes[0] == self.active:
+            return self._exes[1]
+        found: dict[str, str] = {}
+        for profile in self.names():
+            if profile == self.active:
+                continue
+            try:
+                database = Database(self.manager.db_path(profile))
+                try:
+                    for row in database.get_all_game_detections():
+                        if row["exe_path"]:
+                            found.setdefault(row["exe_path"], profile)
+                finally:
+                    database.close()
+            except Exception:  # noqa: BLE001 - a broken profile file: skip it
+                logger.exception("Couldn't read profile %r", profile)
+        self._exes = (self.active, found)
+        return found
