@@ -50,17 +50,6 @@ def load_config(text: str) -> dict:
     return config if isinstance(config, dict) else {}
 
 
-def shown_count(config: dict) -> int | None:
-    """The count to show: the save's total, or this cycle's if chosen."""
-    last = config.get("last")
-    if last is None:
-        return None
-    base = config.get("cycle_base")
-    if config.get("cycle_only") and base is not None:
-        return max(0, last - base)
-    return last
-
-
 class SaveCount:
     """
     One game's save-file count as stored: which save, the count last read

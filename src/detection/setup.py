@@ -31,7 +31,7 @@ from src.detection.matchers import (
 )
 from src.detection.obs_client import DEFAULT_HOST as OBS_DEFAULT_HOST
 from src.detection.obs_client import DEFAULT_PORT as OBS_DEFAULT_PORT
-from src.detection.save_watcher import load_config
+from src.detection.save_watcher import SaveCount
 from src.utils.constants import (
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
@@ -47,7 +47,6 @@ from src.utils.constants import (
     SETTING_OBS_HOST,
     SETTING_OBS_PASSWORD,
     SETTING_OBS_PORT,
-    SETTING_SAVE_DEATHS_PREFIX,
 )
 
 # How the player knows they died: the choices of the add-game guide and of
@@ -154,8 +153,7 @@ class DetectionSetup:
             return DEATH_HEALTH
         if mode == DETECTION_MODE_LOG:
             return DEATH_LOG
-        save = load_config(self._db.get_setting(f"{SETTING_SAVE_DEATHS_PREFIX}{self.game_id}", ""))
-        if save.get("path"):
+        if SaveCount(self._db, self.game_id).path:
             return DEATH_SAVE
         return DEATH_KEYS if mode == DETECTION_MODE_OFF else DEATH_SCREEN
 

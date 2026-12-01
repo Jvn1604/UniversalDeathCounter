@@ -124,11 +124,6 @@ def test_text_saves_are_learned_too(tmp_path) -> None:
     assert restored.read(save(60, 99)) == 60
 
 
-def test_shown_count_this_cycle_only() -> None:
-    assert sw.shown_count({}) is None
-    assert sw.shown_count({"last": 900}) == 900
-    assert sw.shown_count({"last": 900, "cycle_only": True, "cycle_base": 850}) == 50
-    assert sw.shown_count({"last": 900, "cycle_only": False, "cycle_base": 850}) == 900
 
 
 def test_the_watcher_reads_the_save_while_playing(tmp_path, monkeypatch) -> None:
@@ -274,7 +269,7 @@ def test_the_save_count_shows_as_the_big_number(window, tmp_path) -> None:
     save.write_bytes(_Game().file())
     window._show_page(_PAGE_DETECTION)
     window._set_save_file(str(save))
-    assert window._save_config()["path"] == str(save)
+    assert window._save_count().path == str(save)
     assert not window._save_show_btn.isEnabled()  # nothing learned yet
     # What the watcher stores once it has learned the count:
     _learned(window, game_id, 1234)
@@ -292,7 +287,7 @@ def test_the_save_count_shows_as_the_big_number(window, tmp_path) -> None:
     assert window._counter_label.text() == "1240"
 
     window._forget_save_file()
-    assert window._save_config() == {}
+    assert window._save_count().config == {}
     assert window._counter_label.text() == "0"
 
 

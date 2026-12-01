@@ -118,7 +118,7 @@ from src.detection.matchers import (
 )
 from src.detection.obs_client import ObsClient, ObsError
 from src.detection.save_deaths import find_known_saves
-from src.detection.save_watcher import SaveCount, SaveWatcher, load_config, shown_count
+from src.detection.save_watcher import SaveCount, SaveWatcher
 from src.detection.setup import (
     DEATH_HEALTH,
     DEATH_KEYS,
@@ -271,7 +271,6 @@ from src.utils.constants import (
     SETTING_PHONE_REMOTE,
     SETTING_PHONE_REMOTE_KEY,
     SETTING_QUICK_START_HIDDEN,
-    SETTING_SAVE_DEATHS_PREFIX,
     SETTING_SIDEBAR_COLLAPSED,
     SETTING_STREAM_OVERLAY,
     SETTING_THEME,
@@ -1735,19 +1734,10 @@ class MainWindow(QMainWindow):
         return save
 
     # Save-file death count -------------------------------------------
-    def _save_config(self, game_id: int | None = None) -> dict:
-        game_id = self._counter_manager.current_game_id if game_id is None else game_id
-        if game_id is None:
-            return {}
-        return load_config(
-            self._database.get_setting(f"{SETTING_SAVE_DEATHS_PREFIX}{game_id}", "")
-        )
-
-    def _write_save_config(self, game_id: int, config: dict) -> None:
-        self._database.set_setting(
-            f"{SETTING_SAVE_DEATHS_PREFIX}{game_id}",
-            json.dumps(config) if config.get("path") else "",
-        )
+    def _save_count(self) -> SaveCount | None:
+        """The current game's save-file count (None without a game)."""
+        game_id = self._counter_manager.current_game_id
+        return SaveCount(self._database, game_id) if game_id is not None else None
 
     def _configure_save_watcher(self) -> None:
         game_id = self._counter_manager.current_game_id
@@ -1770,8 +1760,8 @@ class MainWindow(QMainWindow):
             return
         game_id = self._counter_manager.current_game_id
         self._save_card.setVisible(game_id is not None)
-        config = self._save_config()
-        path = config.get("path", "")
+        count = self._save_count()
+        path = count.path if count is not None else ""
         self._save_combo.blockSignals(True)
         self._save_combo.clear()
         self._save_combo.addItem("Choose this game's save…", userData="")
@@ -1791,23 +1781,22 @@ class MainWindow(QMainWindow):
             "Not set up. Elden Ring, Sekiro and Dark Souls II/III saves are listed when "
             "found; for other games choose the save file."
         ))
-        has_count = config.get("last") is not None
+        has_count = count is not None and count.last is not None
         for widget in (self._save_cycle_check, self._save_cycle_btn, self._save_show_btn):
             widget.setEnabled(has_count)
         self._save_cycle_check.blockSignals(True)
-        self._save_cycle_check.setChecked(bool(config.get("cycle_only")))
+        self._save_cycle_check.setChecked(count is not None and count.cycle_only)
         self._save_cycle_check.blockSignals(False)
-        base = config.get("cycle_base")
+        base = count.cycle_base if count is not None else None
         self._save_cycle_btn.setToolTip(
             "You just started a new cycle (NG+): count from here."
             + (f" This cycle started at {base:,} deaths." if base is not None else "")
         )
 
     def _set_save_file(self, path: str) -> None:
-        game_id = self._counter_manager.current_game_id
-        if game_id is None or path == self._save_config().get("path", ""):
+        count = self._save_count()
+        if count is None or not count.set_path(path):
             return
-        self._write_save_config(game_id, {"path": path} if path else {})
         self._configure_save_watcher()
         self._refresh_counters()
         if path:
@@ -1826,7 +1815,7 @@ class MainWindow(QMainWindow):
     def _choose_save_file(self) -> None:
         if self._counter_manager.current_game_id is None:
             return
-        start = self._save_config().get("path") or os.environ.get("APPDATA", "")
+        start = self._save_count().path or os.environ.get("APPDATA", "")
         path, _ = QFileDialog.getOpenFileName(
             self, "The Game's Save File", start, "All files (*)"
         )
@@ -1840,28 +1829,21 @@ class MainWindow(QMainWindow):
         self._toast.say("Stopped reading the save")
 
     def _on_save_cycle_toggled(self, on: bool) -> None:
-        game_id = self._counter_manager.current_game_id
-        if game_id is None:
+        count = self._save_count()
+        if count is None:
             return
-        config = self._save_config()
-        config["cycle_only"] = on
-        if on and config.get("cycle_base") is None:
-            config["cycle_base"] = config.get("last") or 0
-        self._write_save_config(game_id, config)
+        count.set_cycle_only(on)
         self._refresh_counters()
         self._refresh_save_card()
 
     def _start_save_cycle(self) -> None:
-        game_id = self._counter_manager.current_game_id
-        if game_id is None:
+        count = self._save_count()
+        if count is None:
             return
-        config = self._save_config()
-        config["cycle_base"] = config.get("last") or 0
-        config["cycle_only"] = True
-        self._write_save_config(game_id, config)
+        base = count.start_cycle()
         self._refresh_counters()
         self._refresh_save_card()
-        self._toast.say(f"New cycle: counting from {config['cycle_base']:,} deaths")
+        self._toast.say(f"New cycle: counting from {base:,} deaths")
 
     # Console ----------------------------------------------------------
     def _build_console_page(self) -> QWidget:
@@ -4543,8 +4525,8 @@ class MainWindow(QMainWindow):
 
     def _apply_snapshot(self, snapshot: CounterSnapshot) -> None:
         snapshot.run_deaths = self._run_deaths()
-        save_config = self._save_config()
-        snapshot.save_deaths = shown_count(save_config) or 0
+        save_count = self._save_count()
+        snapshot.save_deaths = (save_count.shown if save_count is not None else None) or 0
         self._save_watcher.note_deaths(snapshot.total_deaths)
         source = self._database.get_setting(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE)
         big_numbers = {
@@ -4558,7 +4540,7 @@ class MainWindow(QMainWindow):
         self._skull_badge.set_count(big_numbers.get(source, snapshot.session_deaths))
         self._home_refresh.start()
         self._counter_caption.setText(
-            "IN-GAME DEATHS THIS CYCLE" if source == "save" and save_config.get("cycle_only")
+            save_count.caption if source == "save" and save_count is not None
             else _COUNTER_CAPTIONS.get(source, _COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE])
         )
         self._tile_session.set_value(str(snapshot.session_deaths))

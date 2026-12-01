@@ -30,6 +30,7 @@ from src.utils import save_files
 from src.utils.constants import (
     SETTING_LAST_BOSS_ID,
     SETTING_LAST_GAME_ID,
+    SETTING_SAVE_DEATHS_PREFIX,
     SETTING_TIMER_AUTOSAVE,
 )
 from src.utils.logger import get_logger
@@ -38,7 +39,7 @@ from src.utils.profiles import DEFAULT_PROFILE_NAME, ProfileManager
 logger = get_logger(__name__)
 
 # Settings that belong to one game (their key ends with its id).
-_PER_GAME_PREFIXES = ("save_deaths_", "artwork_path_", "artwork_missing_")
+_PER_GAME_PREFIXES = (SETTING_SAVE_DEATHS_PREFIX, "artwork_path_", "artwork_missing_")
 # Settings about what this profile was doing: never carried to another one.
 _PROFILE_STATE = {SETTING_LAST_GAME_ID, SETTING_LAST_BOSS_ID, SETTING_TIMER_AUTOSAVE}
 
