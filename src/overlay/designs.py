@@ -645,6 +645,21 @@ def _ghost_panel(painter: QPainter, word: str, deaths: int, skull: bool,
                         Qt.PenJoinStyle.RoundJoin))
     painter.setBrush(sheet)
     painter.drawPath(body)
+    painter.save()  # a little bow on top of the head
+    painter.translate(130, 55)
+    painter.rotate(-22)
+    painter.scale(1.5, 1.5)
+    painter.setPen(QPen(ink, 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                        Qt.PenJoinStyle.RoundJoin))
+    painter.setBrush(purple)
+    for side in (-1, 1):
+        loop = QPainterPath(QPointF(0, 0))
+        loop.cubicTo(side * 6, -9, side * 15, -9, side * 15, -1)
+        loop.cubicTo(side * 15, 7, side * 6, 8, 0, 0)
+        painter.drawPath(loop)
+    painter.setBrush(purple.darker(140))
+    painter.drawEllipse(QRectF(-3.5, -3.5, 7, 7))
+    painter.restore()
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(ink)
     for x, y, angle in ((129, 96, -8), (166, 92, -6)):  # big oval eyes
