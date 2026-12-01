@@ -1,0 +1,40 @@
+# Glossary
+
+The words this project uses for its own ideas. Code, issues and reviews use
+them with these meanings.
+
+**Detection setup**
+How one game's deaths are noticed: its detection method, what to watch, its
+options and its saved screens. Owned by `DetectionSetup` (`src/detection/setup.py`);
+nothing else reads or writes the stored rows.
+
+**Detection method** (*mode* in the database)
+The way auto-detect decides a death happened: a learned death screen
+(`template`), the Souls preset (`souls`), the health bar emptying (`health`),
+a line in the game's log file (`log`), or `off`.
+
+**Death method**
+The player's answer to "How do you know you died?" in the add-game guide and
+Detection → No Death Screen?: death screen, health bar, log file, save file,
+or a key. Maps onto a detection method (the save file and key choices turn
+screen detection off or leave it as it is).
+
+**What to watch** (*source*)
+Where the screen is read from: the game's own window (found from its .exe),
+a whole display (games with no .exe), another program's window (console
+games through Remote Play or a capture viewer), or an OBS source.
+
+**Saved screen** (*template* in the code)
+A small picture the app compares live frames against. Kinds: **death
+screen** (counts a death), **boss victory screen** (marks the boss
+defeated), **pause/loading screen** (stops the speedrun's game time).
+
+**Watch config**
+What the watchers are handed for the current game (`WatchConfig` for the
+screen watcher, `LogWatchConfig` for the log watcher), built by
+`DetectionSetup.watch()` from the detection setup and the app's state
+(paused, capture available, selected boss, speedrun running).
+
+**Profile**
+One database file with its games, deaths and settings. Every game has its own
+profile; the player's settings (keys, look) are carried between them.
