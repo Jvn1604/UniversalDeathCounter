@@ -59,10 +59,11 @@ _CANVAS = {
     "neon": (380, 200),
     "tombstone": (380, 330),
     "banner": (440, 230),
-    "hud": (560, 110),
+    "hud": (560, 112),
     "ghost": (500, 190),
 }
 _SANS = ["Segoe UI", "Helvetica Neue", "Arial", "DejaVu Sans"]
+_SQUARE = ["Bahnschrift", "DIN Alternate", "Arial", "DejaVu Sans"]  # the HUD's blocky digits
 _SCRIPT = ["Segoe Script", "Brush Script MT", "Snell Roundhand", "URW Chancery L"]
 _GOTHIC = ["Old English Text MT", "UnifrakturMaguntia", "Blackadder ITC", "Georgia", "serif"]
 _KANJI = ["Yu Mincho", "MS Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP",
@@ -504,44 +505,63 @@ def _polygon(points: list[tuple[float, float]]) -> QPainterPath:
 # ---------------------------------------------------------------- HUD Panel
 def _hud(painter: QPainter, word: str, deaths: int, skull: bool,
          style: DesignStyle) -> None:
-    """A game HUD: an angular black panel, white lines, the skull in its own bracket."""
+    """A game HUD: an angular black panel, white lines, the skull in its own tall box."""
     number = str(deaths)
     line = style.color(style.accent, "#f2f2f2")
-    panel = _polygon([(44, 28), (450, 28), (466, 12), (538, 12), (552, 26), (552, 84),
-                      (538, 98), (466, 98), (450, 82), (58, 82), (30, 55)])
-    painter.setPen(QPen(line, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap,
-                        Qt.PenJoinStyle.MiterJoin))
-    painter.setBrush(QColor(10, 10, 12, 236))
-    painter.drawPath(panel)
-    painter.setPen(QPen(line, 1.4))
-    painter.drawLine(QPointF(190, 20), QPointF(444, 20))  # trim lines above and below
-    painter.drawLine(QPointF(74, 90), QPointF(300, 90))
-    painter.drawLine(QPointF(466, 22), QPointF(466, 88))  # the bracket around the skull
+    faint = QColor(line)
+    faint.setAlpha(150)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(line)
-    for left in (2, 16):  # the slanted stripes on the left
-        painter.drawPath(_polygon([(left + 18, 34), (left + 26, 34), (left + 8, 76),
-                                   (left, 76)]))
-    for step in range(5):  # tick marks under the skull
-        x = 470 + step * 10
-        painter.drawPath(_polygon([(x + 4, 92), (x + 9, 92), (x + 5, 99), (x, 99)]))
-    label = _font(style.families(_SANS), 15, 700, italic=True)
+    for left in (4, 28):  # the two slanted stripes on the left
+        painter.drawPath(_polygon([(left, 77), (left + 16, 77), (left + 64, 27),
+                                   (left + 48, 27)]))
+    outline = _polygon([(108, 24), (228, 24), (238, 15), (404, 15), (413, 6), (535, 6),
+                        (551, 22), (551, 90), (537, 105), (413, 105), (404, 96), (238, 96),
+                        (228, 89), (80, 89), (63, 72)])
+    painter.setPen(QPen(line, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap,
+                        Qt.PenJoinStyle.MiterJoin))
+    painter.setBrush(QColor(8, 8, 10, 240))
+    painter.drawPath(outline)
+    painter.setPen(Qt.PenStyle.NoPen)  # faint diagonal sheen behind the number
+    painter.setBrush(QColor(255, 255, 255, 12))
+    painter.drawPath(_polygon([(300, 16), (350, 16), (300, 95), (250, 95)]))
+    painter.drawPath(_polygon([(372, 16), (392, 16), (342, 95), (322, 95)]))
+    painter.setPen(QPen(line, 1.3))
+    painter.drawLine(QPointF(96, 17), QPointF(226, 17))  # trim lines above and below
+    painter.drawLine(QPointF(92, 94), QPointF(226, 94))
+    painter.setPen(QPen(line, 2))
+    painter.drawLine(QPointF(462, 7), QPointF(462, 104))  # the skull box's own wall
+    painter.setPen(QPen(line, 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap,
+                        Qt.PenJoinStyle.MiterJoin))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPolyline([QPointF(420, 2), QPointF(538, 2), QPointF(557, 21),
+                          QPointF(557, 50)])  # the doubled corner
+    painter.setPen(QPen(faint, 1.4))
+    painter.drawLine(QPointF(242, 38), QPointF(242, 74))  # divider by the number
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(line)
+    for step in range(5):  # tick marks by the skull box
+        x = 414 + step * 8
+        painter.drawPath(_polygon([(x + 3, 86), (x + 7, 86), (x + 4, 93), (x, 93)]))
+    label = _font(style.families(_SANS), 14, 600, italic=True)
     label.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 6)
     painter.setFont(label)
     painter.setPen(style.color(style.word, "#f2f2f2"))
     first, _space, rest = _counter_title(word).partition(" ")
-    painter.drawText(QPointF(72, 52 if rest else 61), first)
-    if rest:
-        painter.drawText(QPointF(72, 74), rest)
-    painter.setPen(QPen(QColor(line.red(), line.green(), line.blue(), 150), 1.6))
-    painter.drawLine(QPointF(214, 38), QPointF(214, 72))
+    painter.drawText(QPointF(104, 52 if rest else 62), first)
+    if rest:  # the second line steps left, along the slanted end
+        painter.drawText(QPointF(96, 74), rest)
     painter.setPen(style.color(style.number, "#ffffff"))
-    painter.setFont(_fit_font(style.families(_SANS), number, 54, 220, 900))
-    painter.drawText(QRectF(222, 28, 226, 54), Qt.AlignmentFlag.AlignCenter, number)
+    painter.save()  # wide, blocky digits: the font drawn stretched sideways
+    painter.translate(351, 0)
+    painter.scale(1.25, 1)
+    painter.setFont(_fit_font(style.families(_SQUARE), number, 72, 196 / 1.25, 700))
+    painter.drawText(QRectF(-84, 14, 168, 84), Qt.AlignmentFlag.AlignCenter, number)
+    painter.restore()
     if skull:
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(line)
-        painter.drawPath(_skull_at(deaths, QRectF(474, 21, 70, 68)))
+        painter.drawPath(_skull_at(deaths, QRectF(472, 18, 72, 74)))
 
 
 # ---------------------------------------------------------------- Ghost
@@ -552,84 +572,114 @@ def _sparkle(center: QPointF, size: float) -> QPainterPath:
                      (x - w, y + w), (x - s, y), (x - w, y - w)])
 
 
-def _flame(cx: float, base: float, width: float, height: float) -> QPainterPath:
-    path = QPainterPath(QPointF(cx - width / 2, base))
-    path.cubicTo(cx - width / 2, base - height * 0.5, cx - width * 0.05, base - height * 0.55,
-                 cx, base - height)
-    path.cubicTo(cx + width * 0.2, base - height * 0.55, cx + width / 2, base - height * 0.45,
-                 cx + width / 2, base)
-    path.cubicTo(cx + width / 2, base + width * 0.45, cx - width / 2, base + width * 0.45,
-                 cx - width / 2, base)
+def _flame(width: float, height: float) -> QPainterPath:
+    """A flame tongue standing on (0, 0), its tip curling right."""
+    w, h = width, height
+    path = QPainterPath(QPointF(-w / 2, 0))
+    path.cubicTo(-w * 0.62, -h * 0.35, -w * 0.02, -h * 0.42, -w * 0.18, -h * 0.68)
+    path.cubicTo(-w * 0.26, -h * 0.82, 0, -h * 0.9, w * 0.22, -h)
+    path.cubicTo(w * 0.08, -h * 0.8, w * 0.3, -h * 0.66, w * 0.42, -h * 0.5)
+    path.cubicTo(w * 0.56, -h * 0.32, w * 0.5, -h * 0.1, w / 2, 0)
+    path.cubicTo(w / 2, w * 0.5, -w / 2, w * 0.5, -w / 2, 0)
     return path
 
 
 def _ghost_panel(painter: QPainter, word: str, deaths: int, skull: bool,
-           style: DesignStyle) -> None:
+                 style: DesignStyle) -> None:
     """A cute ghost in purple flames beside a notched panel; a small skull by the number."""
     number = str(deaths)
     purple = style.color(style.accent, "#a77bff")
-    panel = _polygon([(170, 40), (456, 40), (470, 54), (470, 152), (456, 166), (184, 166),
-                      (162, 150), (162, 62)])
-    painter.setPen(QPen(purple, 3))
-    painter.setBrush(QColor(18, 13, 24, 238))
+    ink = QColor("#160f20")
+    panel = _polygon([(204, 41), (458, 41), (472, 55), (472, 92), (466, 98), (466, 150),
+                      (453, 163), (190, 163), (190, 55)])
+    painter.setPen(QPen(purple.darker(170), 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap,
+                        Qt.PenJoinStyle.MiterJoin))
+    painter.setBrush(QColor(14, 10, 20, 242))
     painter.drawPath(panel)
-    tail = QPainterPath(QPointF(468, 132))  # the wisp curling off the right side
-    tail.cubicTo(492, 128, 494, 108, 480, 104)
-    tail.cubicTo(468, 100, 470, 86, 486, 84)
-    painter.setPen(QPen(purple, 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.setPen(QPen(purple.lighter(115), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap,
+                        Qt.PenJoinStyle.MiterJoin))
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawPath(tail)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#ffffff"))
-    painter.drawPath(_sparkle(QPointF(186, 26), 12))
-    painter.drawPath(_sparkle(QPointF(176, 150), 7))
-    painter.setBrush(purple.lighter(130))
-    painter.drawPath(_sparkle(QPointF(446, 70), 7))
+    painter.drawPath(panel)
+    wisp = QPainterPath(QPointF(468, 112))  # the smoke curling off the right side
+    wisp.cubicTo(486, 102, 498, 116, 487, 124)
+    wisp.cubicTo(476, 132, 478, 146, 494, 146)
+    wisp.cubicTo(494, 158, 480, 162, 468, 156)
+    for colour, width in ((ink, 10), (purple, 6), (purple.lighter(140), 2)):
+        painter.setPen(QPen(colour, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                            Qt.PenJoinStyle.RoundJoin))
+        painter.drawPath(wisp)
 
-    painter.save()  # the ghost, tilted, in its flames
-    painter.translate(98, 108)
-    painter.rotate(-10)
-    painter.translate(-98, -108)
-    painter.setPen(Qt.PenStyle.NoPen)
-    for cx, base, width, height in ((54, 96, 46, 78), (88, 64, 40, 64), (30, 132, 34, 54)):
+    painter.setPen(QPen(ink, 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                        Qt.PenJoinStyle.RoundJoin))
+    # The flames behind the ghost's head: (x, base, width, height, lean).
+    for x, base, width, height, lean in ((112, 70, 40, 70, 2), (142, 60, 28, 46, 14),
+                                         (84, 90, 36, 64, -14), (64, 124, 30, 50, -28)):
+        painter.save()
+        painter.translate(x, base)
+        painter.rotate(lean)
         painter.setBrush(purple)
-        painter.drawPath(_flame(cx, base, width, height))
-        painter.setBrush(purple.lighter(145))
-        painter.drawPath(_flame(cx, base, width * 0.5, height * 0.55))
-    body = QPainterPath(QPointF(48, 114))
-    body.cubicTo(48, 50, 152, 50, 152, 114)
-    body.lineTo(154, 152)
-    body.cubicTo(140, 168, 132, 140, 120, 158)
-    body.cubicTo(108, 174, 98, 146, 86, 162)
-    body.cubicTo(74, 176, 62, 148, 46, 164)
+        painter.drawPath(_flame(width, height))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(purple.lighter(140))
+        painter.drawPath(_flame(width * 0.5, height * 0.6))
+        painter.restore()
+        painter.setPen(QPen(ink, 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                            Qt.PenJoinStyle.RoundJoin))
+
+    body = QPainterPath(QPointF(54, 160))  # a round head, a little arm, a wavy trailing hem
+    body.cubicTo(72, 142, 84, 128, 90, 104)
+    body.cubicTo(96, 52, 152, 34, 182, 54)
+    body.cubicTo(202, 66, 202, 92, 197, 106)
+    body.cubicTo(204, 108, 212, 114, 211, 121)
+    body.cubicTo(206, 127, 197, 127, 190, 125)
+    body.cubicTo(186, 141, 176, 151, 164, 153)
+    body.cubicTo(152, 163, 140, 151, 128, 161)
+    body.cubicTo(114, 171, 104, 157, 92, 167)
+    body.cubicTo(80, 173, 64, 168, 54, 160)
     body.closeSubpath()
-    sheet = QLinearGradient(0, 60, 0, 170)
-    sheet.setColorAt(0, QColor("#ffffff"))
-    sheet.setColorAt(1, purple.lighter(160))
-    painter.setPen(QPen(QColor("#241933"), 3))
+    sheet = QLinearGradient(150, 50, 100, 170)
+    sheet.setColorAt(0, QColor("#fbf8ff"))
+    sheet.setColorAt(0.55, QColor("#efe8fb"))
+    sheet.setColorAt(1, purple.lighter(150))
+    painter.setPen(QPen(ink, 3.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                        Qt.PenJoinStyle.RoundJoin))
     painter.setBrush(sheet)
     painter.drawPath(body)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#1b1324"))
-    painter.drawEllipse(QRectF(74, 92, 13, 21))
-    painter.drawEllipse(QRectF(108, 90, 13, 21))
-    painter.drawEllipse(QRectF(94, 122, 7, 9))
-    painter.restore()
+    painter.setBrush(ink)
+    for x, y, angle in ((129, 96, -8), (166, 92, -6)):  # big oval eyes
+        painter.save()
+        painter.translate(x, y)
+        painter.rotate(angle)
+        painter.drawEllipse(QRectF(-9, -14, 18, 28))
+        painter.restore()
+    painter.drawEllipse(QRectF(145, 112, 7, 8))
+    painter.setBrush(QColor(255, 255, 255, 210))
+    painter.drawEllipse(QRectF(126, 86, 5, 7))  # a glint in each eye
+    painter.drawEllipse(QRectF(163, 82, 5, 7))
 
-    title = _font(style.families(_SANS), 21, 800, italic=True)
+    painter.setPen(QPen(ink, 2))
+    painter.setBrush(QColor("#ffffff"))
+    painter.drawPath(_sparkle(QPointF(188, 30), 13))
+    painter.drawPath(_sparkle(QPointF(214, 140), 7))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(purple.lighter(130))
+    painter.drawPath(_sparkle(QPointF(432, 64), 6))
+
+    title = _font(style.families(_SANS), 20, 800, italic=True)
     title.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2)
     painter.setFont(title)
-    painter.setPen(style.color(style.word, purple.lighter(115).name()))
-    painter.drawText(QRectF(176, 54, 288, 32), Qt.AlignmentFlag.AlignCenter,
+    painter.setPen(style.color(style.word, purple.lighter(112).name()))
+    painter.drawText(QRectF(214, 48, 214, 30), Qt.AlignmentFlag.AlignCenter,
                      _counter_title(word))
-    digits = _fit_font(style.families(_SANS), number, 76, 220 if skull else 270, 900,
+    digits = _fit_font(style.families(_SANS), number, 86, 196 if skull else 240, 900,
                        italic=True)
     width = QFontMetricsF(digits).horizontalAdvance(number)
-    icon = 40 if skull else 0
-    left = 316 - (width + (12 + icon if skull else 0)) / 2
+    icon = 36 if skull else 0
+    left = 330 - (width + (10 + icon if skull else 0)) / 2
     painter.setFont(digits)
     painter.setPen(style.color(style.number, purple.lighter(118).name()))
-    painter.drawText(QPointF(left, 152), number)
+    painter.drawText(QPointF(left, 150), number)
     if skull:  # the small evolving skull right of the number
-        draw_skull(painter, deaths, QRectF(left + width + 12, 106, icon, icon),
+        draw_skull(painter, deaths, QRectF(left + width + 10, 108, icon, icon),
                    "#f1ebff", purple.name())
