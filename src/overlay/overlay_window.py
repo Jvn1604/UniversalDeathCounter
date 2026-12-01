@@ -313,14 +313,7 @@ class OverlayWindow(CaptureWindow):
             snapshot: The latest counter state.
         """
         self._last_snapshot = snapshot
-        source_values = {
-            "session": snapshot.session_deaths,
-            "boss": snapshot.boss_deaths,
-            "total": snapshot.total_deaths,
-            "run": snapshot.run_deaths,
-            "save": snapshot.save_deaths,
-        }
-        big_number = source_values.get(self._counter_source, snapshot.session_deaths)
+        big_number = snapshot.count_for(self._counter_source)
 
         self._game_label.setText(snapshot.game_name or "No Game Selected")
         self._boss_label.setText(snapshot.boss_name or "")
