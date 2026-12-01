@@ -77,7 +77,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.core import game_profiles
-from src.core.counter_manager import CounterManager, CounterSnapshot
+from src.core.counter_manager import COUNTER_CAPTIONS, CounterManager, CounterSnapshot
 from src.core.session_manager import SessionManager
 from src.core.speedrun import (
     AHEAD,
@@ -403,14 +403,6 @@ _MODE_NAMES = {
     DETECTION_MODE_HEALTH: "Health bar",
     DETECTION_MODE_LOG: "Log file",
 }
-# Caption under the big number, by the "Big number shows" setting.
-_COUNTER_CAPTIONS = {
-    "session": "DEATHS THIS SESSION",
-    "boss": "DEATHS ON THIS BOSS",
-    "total": "ALL-TIME DEATHS",
-    "run": "DEATHS THIS RUN",
-    "save": "IN-GAME DEATHS (SAVE FILE)",
-}
 
 
 class _BackgroundHost(QWidget):
@@ -500,7 +492,9 @@ class MainWindow(QMainWindow):
         self._moved_on_start = self._games_into_own_profiles()
         self._database = Database(self._profile_manager.active_db_path())
         self._session_manager = SessionManager(self._database)
-        self._counter_manager = CounterManager(self._database, self._session_manager)
+        self._counter_manager = CounterManager(
+            self._database, self._session_manager, self._run_deaths
+        )
         self._statistics_service = StatisticsService(self._database)
         self._overlay = OverlayWindow()
         self._overlay.menu_requested.connect(self._overlay_context_menu)
@@ -1247,7 +1241,7 @@ class MainWindow(QMainWindow):
         self._counter_label.setObjectName("CounterLabel")
         self._counter_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         # The caption doubles as the switch for what the big number counts.
-        self._counter_caption = QPushButton(_COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE])
+        self._counter_caption = QPushButton(COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE])
         self._counter_caption.setObjectName("CounterCaption")
         self._counter_caption.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # icon after
         self._counter_caption.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -4111,7 +4105,9 @@ class MainWindow(QMainWindow):
         self._running_game_ids = set()  # this profile's games: seen afresh
         self._last_progress_save = ""
         self._session_manager = SessionManager(self._database)
-        self._counter_manager = CounterManager(self._database, self._session_manager)
+        self._counter_manager = CounterManager(
+            self._database, self._session_manager, self._run_deaths
+        )
         self._statistics_service = StatisticsService(self._database)
         self._artwork.clear()
         if self._settings is not None:  # it holds the old profile's database
@@ -4306,51 +4302,41 @@ class MainWindow(QMainWindow):
     # Counter actions
     # ----------------------------------------------------------------
     def _on_increment(self) -> None:
-        self._apply_counted(self._counter_manager.increment)
+        self._apply_counted("increment")
 
     def _on_decrement(self) -> None:
-        self._apply_counted(self._counter_manager.decrement)
+        self._apply_counted("decrement")
 
     def _on_undo(self) -> None:
-        self._apply_counted(self._counter_manager.undo)
+        self._apply_counted("undo")
 
-    def _apply_counted(self, action: Callable[[], CounterSnapshot]) -> None:
-        """Run a +1/-1/undo and pass the change on to a speedrun in progress."""
+    def _apply_counted(self, action: str) -> None:
+        """Run a +1/-1/undo, show it, and pass the change on to a speedrun in progress."""
         if self._counter_manager.current_game_id is None:
             self._say_no_game()
             return
-        was = self._counter_manager.get_snapshot()
-        before = was.session_deaths
-        snapshot = action()
-        counts = (snapshot.session_deaths, snapshot.total_deaths, snapshot.boss_deaths)
-        if counts == (was.session_deaths, was.total_deaths, was.boss_deaths):
-            if action == self._counter_manager.undo:
-                reason = "Nothing to undo."
-            elif was.session_deaths <= 0:
-                reason = ("This session is at 0: nothing to take off (Set Exact Count "
-                          "changes the all-time total).")
-            elif was.total_deaths <= 0:
-                reason = "The all-time total is at 0: nothing to take off."
-            else:
-                reason = (f"{was.boss_name} is at 0 deaths: nothing to take off (pick "
-                          "(No Boss) to take one off the session).")
+        counted = self._counter_manager.count(action)
+        snapshot = counted.snapshot
+        if not counted.changed:
+            reason = counted.reason
             now = time.monotonic()
             last = getattr(self, "_no_change_at", ("", -1e9))
             if last[0] != reason or now - last[1] >= 3:  # not again while keys are mashed
                 self._notify(reason, 3000)
             self._no_change_at = (reason, now)
             return
-        self._bump_counter(up=snapshot.total_deaths > was.total_deaths)
+        self._bump_counter(up=counted.total_change > 0)
         if not self.isActiveWindow() and self._database.get_setting(
                 SETTING_DETECT_FLASH, "true") == "true":
             self._overlay.flash()  # a key pressed in the game: proof it counted
         if self._speedrun is not None:
             self._speedrun.add_deaths(
-                self._counter_manager.current_game_id, snapshot.session_deaths - before
+                self._counter_manager.current_game_id, counted.session_change
             )
             if self._speedrun.running:
                 self._autosave()
             self._timer_window.refresh()
+            snapshot = self._counter_manager.get_snapshot()  # the run's count moved too
         self._apply_snapshot(snapshot)
 
     def _bump_counter(self, up: bool) -> None:
@@ -4405,28 +4391,16 @@ class MainWindow(QMainWindow):
 
     def _on_reset_session(self) -> None:
         before = self._counter_manager.get_snapshot().session_deaths
-        game_id = self._counter_manager.current_game_id
-        old_session = self._session_manager.current_session_id
         if self._confirm("Reset Session", f"Start the session count ({before}) over at 0?\n\n"
                          "The all-time total and boss counts keep these deaths.",
                          "Reset Session"):
-            self._apply_snapshot(self._counter_manager.reset_session())
-            new_session = self._session_manager.current_session_id
+            snapshot, undo = self._counter_manager.reset_session_with_undo()
+            self._apply_snapshot(snapshot)
             self._toast.show_message(
                 "New session started at 0", "Undo",
-                lambda: self._undo_session_reset(game_id, old_session, new_session),
+                lambda: (undo(), self._refresh_counters()),
                 seconds=10, icon="rotate-ccw",
             )
-
-    def _undo_session_reset(self, game_id, old_session, new_session) -> None:
-        """Back to the session from before the reset; the new one goes if nothing was counted."""
-        if game_id is None or old_session is None:
-            return
-        self._session_manager.continue_session(game_id, old_session)
-        # Only if nothing at all was filed under it (a total correction would go with it).
-        if new_session is not None and self._database.get_last_event(new_session) is None:
-            self._database.delete_session(new_session)
-        self._refresh_counters()
 
     def _on_reset_total(self) -> None:
         before = self._counter_manager.get_snapshot().total_deaths
@@ -4516,33 +4490,21 @@ class MainWindow(QMainWindow):
     def _refresh_counters(self) -> None:
         self._apply_snapshot(self._counter_manager.get_snapshot())
 
-    def _run_deaths(self) -> int:
-        """Deaths in the speedrun in progress (0 when no run is going)."""
+    def _run_deaths(self, game_id: int) -> int:
+        """Deaths in ``game_id``'s speedrun in progress (0 when no run is going)."""
         controller = self._speedrun
-        if controller is None or controller.game_id != self._counter_manager.current_game_id:
+        if controller is None or controller.game_id != game_id:
             return 0
         return controller.timer.deaths if controller.timer.state != IDLE else 0
 
     def _apply_snapshot(self, snapshot: CounterSnapshot) -> None:
-        snapshot.run_deaths = self._run_deaths()
-        save_count = self._save_count()
-        snapshot.save_deaths = (save_count.shown if save_count is not None else None) or 0
         self._save_watcher.note_deaths(snapshot.total_deaths)
         source = self._database.get_setting(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE)
-        big_numbers = {
-            "session": snapshot.session_deaths,
-            "boss": snapshot.boss_deaths,
-            "total": snapshot.total_deaths,
-            "run": snapshot.run_deaths,
-            "save": snapshot.save_deaths,
-        }
-        self._counter_label.setText(str(big_numbers.get(source, snapshot.session_deaths)))
-        self._skull_badge.set_count(big_numbers.get(source, snapshot.session_deaths))
+        big_number = snapshot.count_for(source)
+        self._counter_label.setText(str(big_number))
+        self._skull_badge.set_count(big_number)
         self._home_refresh.start()
-        self._counter_caption.setText(
-            save_count.caption if source == "save" and save_count is not None
-            else _COUNTER_CAPTIONS.get(source, _COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE])
-        )
+        self._counter_caption.setText(snapshot.caption_for(source))
         self._tile_session.set_value(str(snapshot.session_deaths))
         boss = str(snapshot.boss_deaths) if snapshot.boss_name else "–"
         self._tile_boss.set_value(
@@ -4562,8 +4524,8 @@ class MainWindow(QMainWindow):
         self._phone_remote.set_state(
             game=snapshot.game_name or "",
             boss=snapshot.boss_name or "",
-            count=big_numbers.get(source, snapshot.session_deaths),
-            caption=f"{_COUNTER_CAPTIONS.get(source, '').title()}  ·  "
+            count=big_number,
+            caption=f"{COUNTER_CAPTIONS.get(source, '').title()}  ·  "
             f"all-time {snapshot.total_deaths}",
             detection=self._detect_status_label.text(),
         )
