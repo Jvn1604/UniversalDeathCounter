@@ -187,7 +187,7 @@ class NavToggle(QPushButton):
         self._state.style().polish(self._state)
 
     def is_on(self) -> bool:
-        return self._state.text() == "ON"
+        return self._state.property("on") == "true"  # not its text: that may be translated
 
 
 class ActionButton(QPushButton):

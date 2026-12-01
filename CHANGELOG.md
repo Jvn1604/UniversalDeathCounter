@@ -7,6 +7,10 @@ newest first. Downloads are on the
 ## [Unreleased]
 
 ### New
+- **Tamil:** Settings → General → Language. The menus, page titles,
+  buttons, Settings, the Add a Game guide, statuses and tips are in Tamil from
+  the next start (longer help texts stay in English for now). Uses Windows'
+  own Tamil font; Tamil mode needs about 45 MB more memory for it.
 - **Add a game, step by step:** one guide for every kind of game. Step 1 asks
   where you play it from: a Steam / Epic / GOG game (pick its .exe), a
   **Microsoft Store, Xbox app or Game Pass** game (start it, then click it in

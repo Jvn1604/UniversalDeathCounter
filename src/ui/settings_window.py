@@ -50,7 +50,7 @@ from src.overlay.overlay_window import OverlayWindow
 from src.ui import dashboard, icons
 from src.ui.theme_picker import ThemeGallery
 from src.ui.widgets import guard_wheel
-from src.utils import startup
+from src.utils import i18n, startup
 from src.utils.backgrounds import IMAGE_FILTER, import_background
 from src.utils.constants import (
     CONTROL_ACTIONS,
@@ -68,6 +68,7 @@ from src.utils.constants import (
     SETTING_FEATURE_COUNTER,
     SETTING_FEATURE_TIMER,
     SETTING_GAME_ARTWORK,
+    SETTING_LANGUAGE,
     SETTING_MINIMIZE_TO_TRAY,
     SETTING_OVERLAY_ALIGN,
     SETTING_OVERLAY_ALWAYS_ON_TOP,
@@ -549,6 +550,11 @@ class SettingsWindow(QDialog):
         general_form.addRow(self._start_with_windows_check)
         self._check_updates_check = QCheckBox("Check for updates on startup")
         general_form.addRow(self._check_updates_check)
+        self._language_combo = QComboBox()
+        for code, name in i18n.LANGUAGES.items():
+            self._language_combo.addItem(name, userData=code)
+        self._language_combo.setToolTip("Applies the next time the app starts.")
+        general_form.addRow("Language", self._language_combo)
         layout.addWidget(general_group)
 
         features_group = QGroupBox("Features")
@@ -1322,6 +1328,9 @@ class SettingsWindow(QDialog):
         self._check_updates_check.setChecked(
             settings.get(SETTING_CHECK_UPDATES, "true") == "true"
         )
+        self._language_combo.setCurrentIndex(
+            max(0, self._language_combo.findData(settings.get(SETTING_LANGUAGE, "en")))
+        )
         for key, check in self._boss_checks.items():
             check.setChecked(settings.get(key, "true") == "true")
         for key, check in self._feature_checks.items():
@@ -1434,6 +1443,12 @@ class SettingsWindow(QDialog):
             SETTING_CHECK_UPDATES,
             "true" if self._check_updates_check.isChecked() else "false",
         )
+        language = self._language_combo.currentData() or "en"
+        if language != db.get_setting(SETTING_LANGUAGE, "en"):
+            db.set_setting(SETTING_LANGUAGE, language)
+            QMessageBox.information(
+                self, "Language", "The new language shows the next time you start the app."
+            )
         for key, check in self._boss_checks.items():
             db.set_setting(key, "true" if check.isChecked() else "false")
         for key, check in self._feature_checks.items():

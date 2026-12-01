@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from src.ui import icons
 from src.ui.skulls import TIERS, next_tier, skull_pixmap, tier_index
+from src.utils import i18n
 
 _colors = {"text": "#ececf1", "muted": "#7d8290", "accent": "#ff3d55", "track": "#262833",
            "light": ""}
@@ -165,7 +166,7 @@ class WeekChart(QWidget):
             painter.setPen(QColor(_colors["text"]) if today else muted)
             painter.drawText(
                 QRectF(index * slot, top + chart_height + 4, slot, label_height),
-                Qt.AlignmentFlag.AlignCenter, label,
+                Qt.AlignmentFlag.AlignCenter, i18n.tr(label),
             )
         painter.end()
 
@@ -210,11 +211,11 @@ class ProgressRing(QWidget):
                          f"{self._done}/{self._total}" if self._total else "–")
         font.setPixelSize(10)
         font.setWeight(QFont.Weight.Bold)
-        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.5)
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0 if i18n.font_family() else 1.5)
         painter.setFont(font)
         painter.setPen(QColor(_colors["muted"]))
         caption = QRectF(area.x(), number.bottom(), area.width(), area.height() * 0.22)
-        painter.drawText(caption, Qt.AlignmentFlag.AlignCenter, "DEFEATED")
+        painter.drawText(caption, Qt.AlignmentFlag.AlignCenter, i18n.tr("DEFEATED"))
         painter.end()
 
 
@@ -247,11 +248,11 @@ class BossRanking(QWidget):
         font = QFont(self.font())
         font.setPixelSize(10)
         font.setWeight(QFont.Weight.Bold)
-        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.5)
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0 if i18n.font_family() else 1.5)
         painter.setFont(font)
         painter.setPen(QColor(_colors["muted"]))
         width = self.width()
-        painter.drawText(QRectF(0, 0, width, 16), Qt.AlignmentFlag.AlignLeft, "TOUGHEST")
+        painter.drawText(QRectF(0, 0, width, 16), Qt.AlignmentFlag.AlignLeft, i18n.tr("TOUGHEST"))
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0)
         font.setPixelSize(13)
         if not self._rows:
@@ -259,7 +260,7 @@ class BossRanking(QWidget):
             painter.setFont(font)
             painter.drawText(
                 QRectF(0, 22, width, self.height() - 22),
-                Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap, self._empty,
+                Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap, i18n.tr(self._empty),
             )
             painter.end()
             return

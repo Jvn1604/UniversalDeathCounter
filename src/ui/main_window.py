@@ -201,7 +201,7 @@ from src.ui.widgets import (
     row,
     section_title,
 )
-from src.utils import artwork, changelog, presets, save_files
+from src.utils import artwork, changelog, i18n, presets, save_files
 from src.utils.backgrounds import cover, load_background
 from src.utils.constants import (
     APP_BRAND,
@@ -244,6 +244,7 @@ from src.utils.constants import (
     SETTING_HOTKEY_CALIBRATE,
     SETTING_HOTKEY_INCREMENT,
     SETTING_HOTKEY_UNDO,
+    SETTING_LANGUAGE,
     SETTING_LAST_BOSS_ID,
     SETTING_LAST_GAME_ID,
     SETTING_LAST_PAGE,
@@ -490,6 +491,7 @@ class MainWindow(QMainWindow):
         self._profiles = game_profiles.GameProfiles(self._profile_manager)
         self._moved_on_start = self._profiles.start()
         self._open_profile()
+        i18n.install(self._database.get_setting(SETTING_LANGUAGE, "en"))  # before any text
         self._overlay = OverlayWindow()
         self._overlay.menu_requested.connect(self._overlay_context_menu)
         # "Hide From My Screen": the window is hidden but the overlay stays ON,

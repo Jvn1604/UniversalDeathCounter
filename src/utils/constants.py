@@ -261,6 +261,7 @@ SETTING_EDITION_APPLIED: str = "edition_applied"
 SETTING_SIDEBAR_COLLAPSED: str = "sidebar_collapsed"
 SETTING_GAME_ARTWORK: str = "game_artwork"  # "true" = faded game banner behind the cards
 SETTING_CHECK_UPDATES: str = "check_updates"
+SETTING_LANGUAGE: str = "language"  # "en" or "ta"; applies from the next start
 
 # --- auto death detection ---
 SETTING_HOTKEY_CALIBRATE: str = "hotkey_calibrate"

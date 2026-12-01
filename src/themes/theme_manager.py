@@ -19,6 +19,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QWidget
 
+from src.utils import i18n
 from src.utils.constants import (
     APP_VERSION,
     GITHUB_REPO,
@@ -283,6 +284,7 @@ def customize_stylesheet(
             own backgrounds.
     """
     info = theme_info(theme_name)
+    stylesheet = i18n.adapt_stylesheet(stylesheet)  # a font with the language's letters
     if see_through:
         stylesheet = stylesheet.replace(
             f"QWidget {{\n    background-color: {info.base};",
