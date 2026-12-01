@@ -1003,13 +1003,9 @@ QPushButton#CounterCaption:focus, QTabBar::tab:focus {
     border: 1px solid #6b6f7b;
 }
 
-/* A selected button keeps its selected look when it has focus too. */
-QPushButton:checked:focus {
-    border: 1px solid rgba(227, 38, 63, 0.6);
-}
-
-QPushButton#NavButton:checked:focus {
-    border: 1px solid rgba(227, 38, 63, 0.35);
+/* Keyboard focus on a selected button: a different border than "selected". */
+QPushButton:checked:focus, QPushButton#NavButton:checked:focus {
+    border: 1px solid #1b1c21;
 }
 
 QCheckBox::indicator:focus {

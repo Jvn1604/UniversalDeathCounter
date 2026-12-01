@@ -2807,7 +2807,9 @@ class MainWindow(QMainWindow):
     def _on_hotkeys_failed(self, failures: list) -> None:
         labels = {action: label for action, label, _key, _default in CONTROL_ACTIONS}
         keys = ", ".join(
-            f"{key.upper()} ({labels.get(action, action)})" for action, key in failures
+            # A no-break space keeps "(+1 Death)" on one line in the bell.
+            f"{key.upper()} ({labels.get(action, action).replace(' ', chr(0xA0))})"
+            for action, key in failures
         )
         message = (
             f"Hotkey unavailable: {keys}. Another program (an overlay, recorder or "

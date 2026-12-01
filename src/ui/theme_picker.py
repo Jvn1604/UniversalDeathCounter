@@ -102,7 +102,7 @@ class ThemeCard(QFrame):
         self.setObjectName("ThemeCard")
         self.info = info
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # Tab reaches it; Enter picks it
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # Tab reaches it; Enter picks it
         self.setAccessibleName(f"{info.name} theme")
         self.setToolTip(info.description)
         layout = QVBoxLayout(self)
