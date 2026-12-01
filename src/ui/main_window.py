@@ -118,7 +118,7 @@ from src.detection.matchers import (
 )
 from src.detection.obs_client import ObsClient, ObsError
 from src.detection.save_deaths import find_known_saves
-from src.detection.save_watcher import SaveWatcher, load_config, shown_count
+from src.detection.save_watcher import SaveCount, SaveWatcher, load_config, shown_count
 from src.detection.setup import (
     DEATH_HEALTH,
     DEATH_KEYS,
@@ -530,7 +530,7 @@ class MainWindow(QMainWindow):
         self._speedrun: SpeedrunController | None = None
         self._death_watcher = DeathWatcher(parent=self)
         self._save_watcher = SaveWatcher(self)
-        self._save_watcher.config_changed.connect(self._on_save_config_changed)
+        self._save_watcher.count_changed.connect(self._on_save_count_changed)
         self._save_watcher.status_changed.connect(self._on_save_status)
         self._log_watcher = LogWatcher(parent=self)
         self._detection_paused = False  # not persisted: every launch starts active
@@ -1752,14 +1752,12 @@ class MainWindow(QMainWindow):
     def _configure_save_watcher(self) -> None:
         game_id = self._counter_manager.current_game_id
         total = self._counter_manager.get_snapshot().total_deaths if game_id is not None else 0
-        self._save_watcher.set_game(game_id, self._save_config(), total)
+        self._save_watcher.set_game(
+            SaveCount(self._database, game_id) if game_id is not None else None, total
+        )
         self._refresh_save_card()
 
-    def _on_save_config_changed(self, game_id: int, config: dict) -> None:
-        stored = self._save_config(game_id)
-        # The player's own choices win over the watcher's copy.
-        config.update({k: stored[k] for k in ("cycle_only", "cycle_base") if k in stored})
-        self._write_save_config(game_id, config)
+    def _on_save_count_changed(self, game_id: int) -> None:
         if game_id == self._counter_manager.current_game_id:
             self._refresh_counters()
             self._refresh_save_card()

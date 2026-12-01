@@ -152,17 +152,17 @@ class SaveWatcher(QObject):
     Watches one game's save file.
 
     Signals:
-        config_changed: (game id, config) to store: the learned spot, the latest count.
+        count_changed: (game id): a new count was read and stored in its SaveCount.
         status_changed: What it's doing, for the Detection page.
     """
 
-    config_changed = Signal(int, dict)
+    count_changed = Signal(int)
     status_changed = Signal(str)
     _loaded = Signal(int, object, str, int)  # token, contents, error text, deaths at read
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._game_id: int | None = None
+        self._count: SaveCount | None = None
         self._config: dict = {}
         self._location: SaveLocation | None = None
         self._learner = SaveLearner()
@@ -182,16 +182,18 @@ class SaveWatcher(QObject):
         self._loaded.connect(self._on_loaded)
 
     # ---------------------------------------------------------------- setup
-    def set_game(self, game_id: int | None, config: dict, deaths: int) -> None:
-        """Watch ``game_id``'s save as ``config`` says (no path: stop)."""
+    def set_game(self, count: SaveCount | None, deaths: int) -> None:
+        """Watch the save ``count`` names, storing what's read there (no path: stop)."""
         self._token += 1  # results of an earlier read are for another game/file
-        self._game_id, self._config = game_id, dict(config)
-        self._location = SaveLocation.from_json(config.get("location") or "")
+        # Handed in each time: after a profile switch it can't write to the old profile.
+        self._count = count
+        self._config = count.config if count is not None else {}
+        self._location = SaveLocation.from_json(self._config.get("location") or "")
         self._learner.reset()
         self._deaths, self._last_death, self._checkpoint = deaths, 0.0, None
         self._learning_since, self._scrambled = None, False
         self._stamp, self._pending, self._reading = None, True, False
-        if game_id is None or not config.get("path"):
+        if count is None or not self._config.get("path"):
             self._timer.stop()
             self._set_status("")
             return
@@ -316,8 +318,9 @@ class SaveWatcher(QObject):
         if value != self._config.get("last") or location != self._config.get("location"):
             self._config["last"] = value
             self._config["location"] = location  # its surroundings may have moved
-            if self._game_id is not None:
-                self.config_changed.emit(self._game_id, dict(self._config))
+            if self._count is not None:
+                self._count.store_reading(value, location)
+                self.count_changed.emit(self._count.game_id)
 
     def _set_status(self, text: str) -> None:
         if text != self.status:

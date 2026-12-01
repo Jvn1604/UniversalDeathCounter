@@ -146,10 +146,11 @@ def test_the_watcher_reads_the_save_while_playing(tmp_path, monkeypatch) -> None
     app = QApplication.instance() or QApplication([])
     game = _Game(deaths=99)
     path = tmp_path / "ER0000.sl2"
-    stored: list[dict] = []
+    stored: list[int] = []
     writes: list[int] = []
+    count = _count(tmp_path, path)
     watcher = sw.SaveWatcher()
-    watcher.config_changed.connect(lambda _game, config: stored.append(config))
+    watcher.count_changed.connect(lambda _game: stored.append(count.last))
 
     def written() -> None:
         path.write_bytes(game.file())
@@ -159,18 +160,18 @@ def test_the_watcher_reads_the_save_while_playing(tmp_path, monkeypatch) -> None
         app.processEvents()
 
     path.write_bytes(game.file())
-    watcher.set_game(5, {"path": str(path)}, deaths=0)
+    watcher.set_game(count, deaths=0)
     written()
     assert watcher.learning and "Learning" in watcher.status
     for app_count in (1, 2):
         game.die()
         watcher.note_deaths(app_count)
         written()
-    assert stored and stored[-1]["last"] == 101
+    assert stored and stored[-1] == 101
     assert "101 deaths" in watcher.status
     game.die()
     written()
-    assert stored[-1]["last"] == 102  # no app count needed once it's learned
+    assert stored[-1] == 102  # no app count needed once it's learned
     watcher.stop()
 
 
@@ -195,10 +196,11 @@ def test_learning_when_the_game_saves_before_the_app_counts(tmp_path, monkeypatc
     app = QApplication.instance() or QApplication([])
     game = _Game(deaths=40)
     path = tmp_path / "game.sav"
-    stored: list[dict] = []
+    stored: list[int] = []
     stamp = [time.time_ns()]
+    count = _count(tmp_path, path)
     watcher = sw.SaveWatcher()
-    watcher.config_changed.connect(lambda _game, config: stored.append(config))
+    watcher.count_changed.connect(lambda _game: stored.append(count.last))
 
     def tick(seconds: float, write: bool = False) -> None:
         """Time passes; the game writes its save if ``write``; the watcher polls."""
@@ -211,7 +213,7 @@ def test_learning_when_the_game_saves_before_the_app_counts(tmp_path, monkeypatc
         app.processEvents()
 
     path.write_bytes(game.file())
-    watcher.set_game(5, {"path": str(path)}, deaths=0)
+    watcher.set_game(count, deaths=0)
     app_count = 0
     for _death in range(3):
         tick(20, write=True)  # playing: an autosave
@@ -223,8 +225,24 @@ def test_learning_when_the_game_saves_before_the_app_counts(tmp_path, monkeypatc
         game.autosave()
         tick(3, write=True)  # another autosave right after
         tick(15)  # the dust settles
-    assert stored and stored[-1]["last"] == 43, watcher.status
+    assert stored and stored[-1] == 43, watcher.status
     watcher.stop()
+
+
+def _count(tmp_path, save):
+    """A SaveCount reading ``save``, in a throwaway database."""
+    from src.database.database import Database
+
+    database = Database(tmp_path / "counts.db")
+    count = sw.SaveCount(database, database.create_game("Game"))
+    count.set_path(str(save))
+    return count
+
+
+def _learned(window, game_id: int, last: int) -> None:
+    """What the watcher does once it has read the count."""
+    sw.SaveCount(window._database, game_id).store_reading(last, None)
+    window._on_save_count_changed(game_id)
 
 
 @pytest.fixture()
@@ -259,7 +277,7 @@ def test_the_save_count_shows_as_the_big_number(window, tmp_path) -> None:
     assert window._save_config()["path"] == str(save)
     assert not window._save_show_btn.isEnabled()  # nothing learned yet
     # What the watcher stores once it has learned the count:
-    window._on_save_config_changed(game_id, {"path": str(save), "location": None, "last": 1234})
+    _learned(window, game_id, 1234)
     assert window._save_show_btn.isEnabled()
     window._save_show_btn.click()
     assert window._counter_label.text() == "1234"
@@ -267,7 +285,7 @@ def test_the_save_count_shows_as_the_big_number(window, tmp_path) -> None:
     assert window._overlay.count_text() == "DEATH - 1234"
 
     window._start_save_cycle()  # NG+ starts
-    window._on_save_config_changed(game_id, {"path": str(save), "location": None, "last": 1240})
+    _learned(window, game_id, 1240)
     assert window._counter_label.text() == "6"
     assert window._counter_caption.text() == "IN-GAME DEATHS THIS CYCLE"
     window._save_cycle_check.setChecked(False)
@@ -323,7 +341,7 @@ def test_it_says_when_a_save_has_no_count_to_find(tmp_path, monkeypatch) -> None
     rng = random.Random(9)
     path.write_bytes(rng.randbytes(50_000))  # like a compressed or encrypted save
     watcher = sw.SaveWatcher()
-    watcher.set_game(5, {"path": str(path)}, deaths=0)
+    watcher.set_game(_count(tmp_path, path), deaths=0)
     app.processEvents()
     assert "compressed or encrypted" in watcher.status
     for count in range(1, 7):  # deaths counted, but no field in it ever goes up
