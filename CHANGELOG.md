@@ -20,6 +20,24 @@ newest first. Downloads are on the
   Game…* (Detection page): the app takes the game's .exe from its window, and
   auto-detect follows it like any other game.
 
+### Changed
+- **Every click shows something:** a press that changes nothing says why, the
+  big number lights up when it changes, keys pressed in a game flash the
+  overlay, and switching games, pausing auto-detect, copying the phone link and
+  choosing what the big number shows all confirm.
+- **Safer resets:** Reset Session, Reset Total and Clear All Data name the
+  action on their button with Cancel as the default, and the resets can be
+  undone for 10 seconds.
+- **One game picker** (top right, with *Add a game…*), and no number shown twice.
+- A key another app holds is marked amber on its button.
+- **Easier to use by keyboard and to read:** visible keyboard focus everywhere,
+  clearer pressed and disabled states, stronger contrast in both themes (most in
+  Light), and names for icon buttons and charts for screen readers.
+- Consistent wording: one name for each thing, and no jargon.
+
+### Fixed
+- What's New showed the notes as one long paragraph.
+
 ## [2.20.0] - 2026-11-12
 
 ### New
