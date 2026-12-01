@@ -77,8 +77,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.core import game_profiles
-from src.core.counter_manager import COUNTER_CAPTIONS, CounterManager, CounterSnapshot
-from src.core.session_manager import SessionManager
+from src.core.counter_manager import COUNTER_CAPTIONS, CounterSnapshot
 from src.core.speedrun import (
     AHEAD,
     BEHIND,
@@ -91,7 +90,6 @@ from src.core.speedrun import (
     SpeedrunTimer,
     format_time,
 )
-from src.core.statistics import StatisticsService
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
 from src.detection.death_watcher import (
     ACTIVITY_BACKGROUND,
@@ -489,13 +487,9 @@ class MainWindow(QMainWindow):
 
         # --- Profile + core wiring ---
         self._profile_manager = ProfileManager()
-        self._moved_on_start = self._games_into_own_profiles()
-        self._database = Database(self._profile_manager.active_db_path())
-        self._session_manager = SessionManager(self._database)
-        self._counter_manager = CounterManager(
-            self._database, self._session_manager, self._run_deaths
-        )
-        self._statistics_service = StatisticsService(self._database)
+        self._profiles = game_profiles.GameProfiles(self._profile_manager)
+        self._moved_on_start = self._profiles.start()
+        self._open_profile()
         self._overlay = OverlayWindow()
         self._overlay.menu_requested.connect(self._overlay_context_menu)
         # "Hide From My Screen": the window is hidden but the overlay stays ON,
@@ -2892,7 +2886,7 @@ class MainWindow(QMainWindow):
         configs = {
             row["exe_path"]: row["game_id"] for row in self._database.get_all_game_detections()
         }
-        others = self._exes_of_other_profiles()
+        others = self._profiles.exes_elsewhere()
         running_paths = set(running_exe_paths(list(configs) + list(others)))
         if self._counter_manager.current_game_id not in {
             configs[path] for path in running_paths if path in configs
@@ -2932,28 +2926,6 @@ class MainWindow(QMainWindow):
             current = self._counter_manager.current_game_id
         if current in newly_started:
             self._start_play_session(current)
-
-    def _exes_of_other_profiles(self) -> dict[str, str]:
-        """``{game .exe: profile}`` for the other profiles (read once, then cached)."""
-        cached = getattr(self, "_other_profile_exes", None)
-        if cached is not None and cached[0] == self._profile_manager.active_profile:
-            return cached[1]
-        found: dict[str, str] = {}
-        for profile in self._profile_manager.list_profiles():
-            if profile == self._profile_manager.active_profile:
-                continue
-            try:
-                database = Database(self._profile_manager.db_path(profile))
-                try:
-                    for row in database.get_all_game_detections():
-                        if row["exe_path"]:
-                            found.setdefault(row["exe_path"], profile)
-                finally:
-                    database.close()
-            except Exception:  # noqa: BLE001 - a broken profile file: skip it
-                logger.exception("Couldn't read profile %r", profile)
-        self._other_profile_exes = (self._profile_manager.active_profile, found)
-        return found
 
     def _start_play_session(self, game_id: int) -> None:
         """
@@ -3835,9 +3807,7 @@ class MainWindow(QMainWindow):
 
     # Game artwork -------------------------------------------------------
     def _artwork_folder(self) -> Path:
-        # One folder per profile: game numbers restart in each profile's database.
-        path = self._database.path
-        return path.parent / "artwork" / path.stem
+        return self._profiles.artwork_folder()
 
     def _refresh_artwork(self, settings: dict[str, str] | None = None) -> None:
         """The selected game's banner on Home and the Death Counter page (if turned on)."""
@@ -3997,48 +3967,16 @@ class MainWindow(QMainWindow):
         if name != self._profile_manager.active_profile:
             self._switch_profile(name)
 
-    def _games_into_own_profiles(self) -> int:
-        """
-        At start: every game in a profile of its own (moving any that share one,
-        after a backup). Opens the profile of the game played last. Returns how
-        many games moved.
-        """
-        profiles = self._profile_manager
-        active = profiles.active_profile
-        try:
-            database = Database(profiles.db_path(active))
-            try:
-                last = int(database.get_setting(SETTING_LAST_GAME_ID, "") or 0)
-            finally:
-                database.close()
-            game_profiles.gather_saves(profiles.saves_dir)
-            moved = game_profiles.split_all(profiles)
-        except Exception:  # noqa: BLE001 - never stop the app from starting
-            logger.exception("Couldn't give each game its own profile")
-            return 0
-        if (active, last) in moved:
-            profiles.set_active(moved[(active, last)])
-        elif any(profile == active for profile, _game in moved):
-            profiles.set_active(next(v for (k, _g), v in moved.items() if k == active))
-        return len(moved)
-
     def _own_profile(self, game_id: int) -> int:
         """
         A game just added here: it gets a profile of its own (unless this one is
         already its own) and the app switches to it. Returns the game's id in
         the profile now open.
         """
-        try:
-            moved = game_profiles.split_profile(
-                self._profile_manager, self._profile_manager.active_profile, self._database
-            )
-        except Exception:  # noqa: BLE001 - the game stays here
-            logger.exception("Couldn't give the game its own profile")
-            return game_id
+        moved = self._profiles.give_own_profile(self._database)
         if not moved:
             return game_id
         self._rebuild_profile_menu()
-        self._other_profile_exes = None  # look them up again
         target = moved.get(game_id)
         if target is None:
             self._reload_games()
@@ -4053,13 +3991,11 @@ class MainWindow(QMainWindow):
 
     def _in_progress(self, game_id: int) -> tuple[str | None, dict | None]:
         """The session start and speedrun run in progress for this game, to carry on."""
-        session_start = None
-        session_id = self._session_manager.current_session_id
-        if self._counter_manager.current_game_id == game_id and session_id is not None:
-            session_start = next(
-                (s["started_at"] for s in self._database.get_sessions_with_counts(game_id)
-                 if s["id"] == session_id), None,
-            )
+        session_start = (
+            self._profiles.session_start(
+                self._database, game_id, self._session_manager.current_session_id)
+            if self._counter_manager.current_game_id == game_id else None
+        )
         controller = self._speedrun
         run = (
             controller.timer.snapshot()
@@ -4072,10 +4008,7 @@ class MainWindow(QMainWindow):
     def _carry_on(self, game_id: int, session_start: str | None, run: dict | None) -> None:
         """In the game's new profile: the same session and run as before the move."""
         if session_start is not None:
-            session_id = next(
-                (s["id"] for s in self._database.get_sessions_with_counts(game_id)
-                 if s["started_at"] == session_start), None,
-            )
+            session_id = self._profiles.session_started_at(self._database, game_id, session_start)
             if session_id is not None:
                 self._session_manager.continue_session(game_id, session_id)
                 self._refresh_counters()
@@ -4085,6 +4018,14 @@ class MainWindow(QMainWindow):
                 self._autosave()
             except (ValueError, KeyError, TypeError):
                 logger.warning("The run in progress couldn't be carried over")
+
+    def _open_profile(self) -> None:
+        """The active profile's database, sessions, counter and statistics."""
+        opened = self._profiles.open(self._run_deaths)
+        self._database = opened.database
+        self._session_manager = opened.sessions
+        self._counter_manager = opened.counter
+        self._statistics_service = opened.statistics
 
     def _switch_profile(self, name: str) -> None:
         if name == self._profile_manager.active_profile:
@@ -4099,16 +4040,11 @@ class MainWindow(QMainWindow):
         self._session_manager.end_current_session()
         self._database.close()
 
-        self._profile_manager.set_active(name)
-        self._database = Database(self._profile_manager.active_db_path())
+        self._profiles.set_active(name)
+        self._open_profile()
         game_profiles.apply_settings(self._database, carried)
         self._running_game_ids = set()  # this profile's games: seen afresh
         self._last_progress_save = ""
-        self._session_manager = SessionManager(self._database)
-        self._counter_manager = CounterManager(
-            self._database, self._session_manager, self._run_deaths
-        )
-        self._statistics_service = StatisticsService(self._database)
         self._artwork.clear()
         if self._settings is not None:  # it holds the old profile's database
             self._settings.setParent(None)
@@ -4130,7 +4066,7 @@ class MainWindow(QMainWindow):
         if not ok or not name.strip():
             return
         try:
-            self._profile_manager.create_profile(name.strip())
+            self._profiles.create(name.strip())
         except ValueError as exc:
             QMessageBox.warning(self, "Couldn't Create Profile", str(exc))
             return
@@ -4171,7 +4107,7 @@ class MainWindow(QMainWindow):
         if switching_away:
             self._switch_profile(DEFAULT_PROFILE_NAME)
         try:
-            self._profile_manager.delete_profile(name)
+            self._profiles.delete(name)
         except ValueError as exc:
             QMessageBox.warning(self, "Couldn't Delete Profile", str(exc))
         self._rebuild_profile_menu()
