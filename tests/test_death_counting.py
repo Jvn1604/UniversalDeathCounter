@@ -80,3 +80,34 @@ def test_each_nothing_changed_reason(db) -> None:
     counted = manager.count("decrement")
     assert not counted.changed and counted.reason.startswith("Margit is at 0 deaths")
     assert counted.session_change == 0
+
+
+def test_undoing_a_session_reset_never_doubles_or_loses_deaths(db) -> None:
+    manager = _counter(db)
+    for _ in range(3):
+        manager.increment()
+    snapshot, undo = manager.reset_session_with_undo()
+    assert snapshot.session_deaths == 0 and snapshot.total_deaths == 3
+    back = undo()
+    assert back.session_deaths == 3 and back.total_deaths == 3  # not 6, not 0
+    assert db.get_total_sessions(manager.current_game_id) == 1  # the empty one is gone
+
+
+def test_deaths_after_the_reset_survive_its_undo(db) -> None:
+    manager = _counter(db)
+    manager.increment()
+    _snapshot, undo = manager.reset_session_with_undo()
+    manager.increment()  # counted in the new session before Undo was clicked
+    back = undo()
+    assert back.total_deaths == 2  # nothing lost
+    assert back.session_deaths == 1  # the old session carries on
+    assert db.get_total_sessions(manager.current_game_id) == 2  # the new one kept its death
+
+
+def test_undo_after_switching_game_changes_nothing(db) -> None:
+    manager = _counter(db)
+    manager.increment()
+    _snapshot, undo = manager.reset_session_with_undo()
+    other = db.create_game("Hades")
+    manager.set_current_game(other, "Hades")
+    assert undo().game_name == "Hades" and manager.current_game_id == other

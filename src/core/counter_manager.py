@@ -191,6 +191,27 @@ class CounterManager:
         self._session_manager.reset_session()
         return self.get_snapshot()
 
+    def reset_session_with_undo(self) -> tuple[CounterSnapshot, Callable[[], CounterSnapshot]]:
+        """
+        Reset Session, and the way back: the old session carries on, and the
+        new one goes only if nothing was counted in it (so no death is lost or
+        counted twice).
+        """
+        game_id, old = self._current_game_id, self._session_manager.current_session_id
+        snapshot = self.reset_session()
+        new = self._session_manager.current_session_id
+
+        def undo() -> CounterSnapshot:
+            if old is None or game_id is None or self._current_game_id != game_id:
+                return self.get_snapshot()  # another game since: leave it be
+            self._session_manager.continue_session(game_id, old)
+            # Only if nothing at all was filed under it (a total correction would go with it).
+            if new is not None and new != old and self._database.get_last_event(new) is None:
+                self._database.delete_session(new)
+            return self.get_snapshot()
+
+        return snapshot, undo
+
     def reset_total(self) -> CounterSnapshot:
         """Set the current game's total to zero; session and boss counts stay."""
         if self._current_game_id is not None:
