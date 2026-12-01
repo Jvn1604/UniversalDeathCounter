@@ -95,7 +95,7 @@ def test_a_game_without_a_death_screen_counts_with_a_key(window, monkeypatch) ->
     assert window._database.get_game(game)["name"] == "Hades"
     assert window._database.get_game_detection(game)["mode"] == DETECTION_MODE_OFF
     assert window._pages.currentIndex() == mw._PAGE_COUNTER
-    assert window._death_method(game) == DEATH_KEYS
+    assert window._detection(game).death_method == DEATH_KEYS
 
 
 def test_health_bar_and_save_file_open_their_set_up(window, monkeypatch) -> None:
@@ -118,7 +118,7 @@ def test_health_bar_and_save_file_open_their_set_up(window, monkeypatch) -> None
     game = window._counter_manager.current_game_id
     assert window._database.get_game_detection(game)["mode"] == DETECTION_MODE_HEALTH
     assert opened == ["detect"] and window._pages.currentIndex() == mw._PAGE_DETECTION
-    assert window._death_method(game) == DEATH_HEALTH
+    assert window._detection(game).death_method == DEATH_HEALTH
 
     window._apply_death_method(game, DEATH_SAVE)  # Detection page → No Death Screen?
     assert opened[-1] == "save"

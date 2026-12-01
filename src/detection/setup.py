@@ -22,6 +22,8 @@ from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Da
 from src.detection.death_watcher import WatchConfig
 from src.detection.log_watcher import LogWatchConfig, compile_death_pattern
 from src.detection.matchers import (
+    OPTION_MATCH_THRESHOLD,
+    DeathTemplate,
     HealthBarMatcher,
     build_matcher,
     build_screen_matcher,
@@ -34,6 +36,8 @@ from src.utils.constants import (
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
     DETECTION_MODE_OFF,
+    DETECTION_MODE_SOULS,
+    DETECTION_MODE_TEMPLATE,
     OPTION_OBS_SOURCE,
     OPTION_SCREEN_DISPLAY,
     OPTION_WINDOW_TITLE,
@@ -154,6 +158,90 @@ class DetectionSetup:
         if save.get("path"):
             return DEATH_SAVE
         return DEATH_KEYS if mode == DETECTION_MODE_OFF else DEATH_SCREEN
+
+    # ---------------------------------------------------------------- writing
+    def set(self, exe_path: str | None, mode: str) -> None:
+        """Set what program to follow (None: none) and the detection method."""
+        self._db.set_game_detection(self.game_id, exe_path or None, mode)
+
+    def set_mode(self, mode: str) -> None:
+        self.set(self.exe_path, mode)
+
+    def set_options(self, **options: Any) -> None:
+        """Change some options (None removes one); the others stay."""
+        self._db.update_detection_options(self.game_id, **options)
+
+    def _screen_mode(self) -> str:
+        """The method once something on screen is watched: a death screen if it was off."""
+        mode = self.mode
+        return DETECTION_MODE_TEMPLATE if mode in (DETECTION_MODE_OFF, DETECTION_MODE_LOG) else mode
+
+    def set_exe(self, exe_path: str) -> None:
+        """Follow the game's .exe; detection turns on if it was off."""
+        mode = self.mode
+        self.set(exe_path, DETECTION_MODE_TEMPLATE if mode == DETECTION_MODE_OFF else mode)
+
+    def add_game_exe(self, exe_path: str, souls_preset: bool) -> None:
+        """A game just added from its .exe: the Souls preset, or learn its death screen."""
+        self.set(exe_path, DETECTION_MODE_SOULS if souls_preset else DETECTION_MODE_TEMPLATE)
+
+    def watch_display(self, display: int) -> None:
+        """Watch a whole display instead of the game's window (detection on if it was off)."""
+        self.set_options(**{OPTION_SCREEN_DISPLAY: display})
+        self.set(self.exe_path, self._screen_mode())
+
+    def watch_game_window(self) -> None:
+        """Back to the game's own window (a display is no longer watched)."""
+        self.set_options(**{OPTION_SCREEN_DISPLAY: None})
+
+    def watch_console_window(self, exe_path: str, title: str) -> None:
+        """A console game: watch another program's window (Remote Play, a capture viewer)."""
+        self.set(exe_path, self._screen_mode())
+        self.set_options(**{OPTION_WINDOW_TITLE: title, OPTION_OBS_SOURCE: None})
+
+    def watch_obs(self, source: str) -> None:
+        """A console game with a capture card: read an OBS source."""
+        self.set(None, self._screen_mode())
+        self.set_options(**{OPTION_OBS_SOURCE: source, OPTION_WINDOW_TITLE: None})
+
+    def stop_console(self) -> None:
+        """Stop watching a console window or OBS source."""
+        self.set(None, self.mode)
+        self.set_options(**{OPTION_WINDOW_TITLE: None, OPTION_OBS_SOURCE: None})
+
+    def set_threshold(self, value: float) -> bool:
+        """How alike a screen must be to count; False if it didn't change."""
+        if not self.exists or abs(self.threshold - value) < 0.005:
+            return False
+        self.set_options(**{OPTION_MATCH_THRESHOLD: value})
+        return True
+
+    def add_screen(self, template: DeathTemplate, kind: str = SCREEN_DEATH) -> None:
+        """Save one more screen of a kind (death, boss victory, pause/loading)."""
+        self._db.add_death_template(self.game_id, template.region_json(),
+                                    template.patch_bytes(), kind)
+
+    def add_stored_screen(self, region: str, picture: bytes, kind: str = SCREEN_DEATH) -> None:
+        """Save a screen already in its stored form (a ready-made setup)."""
+        self._db.add_death_template(self.game_id, region, picture, kind)
+
+    def save_death_screen(self, template: DeathTemplate) -> None:
+        """A newly taught death screen: saved, and detection turned on if it was off."""
+        self.add_screen(template)
+        if self.mode == DETECTION_MODE_OFF:
+            self.set_mode(DETECTION_MODE_TEMPLATE)
+
+    def clear_screens(self, kind: str = SCREEN_DEATH) -> None:
+        self._db.clear_death_templates(self.game_id, kind)
+
+    def apply_method(self, method: str) -> None:
+        """Set the game up for how its deaths show (one of the DEATH_* choices)."""
+        mode = {DEATH_HEALTH: DETECTION_MODE_HEALTH, DEATH_LOG: DETECTION_MODE_LOG,
+                DEATH_KEYS: DETECTION_MODE_OFF}.get(method)
+        if mode is None and self.mode == DETECTION_MODE_OFF:
+            mode = DETECTION_MODE_TEMPLATE  # back to watching for a death screen
+        if mode is not None:
+            self.set_mode(mode)
 
     # ---------------------------------------------------------------- building
     def obs_settings(self) -> tuple[str, int, str]:

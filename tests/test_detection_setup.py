@@ -158,3 +158,55 @@ def test_broken_options_and_settings_fall_back_safely(db, game) -> None:
     assert setup.obs_settings()[1] == DEFAULT_PORT
     watch = setup.watch()
     assert watch.cooldown == 8.0 and watch.screen.obs_port == DEFAULT_PORT
+
+
+def test_choosing_what_to_watch(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    setup.watch_display(2)  # a new game: watching a display turns detection on
+    assert setup.screen_display == 2 and setup.mode == DETECTION_MODE_TEMPLATE
+    setup.watch_game_window()
+    assert setup.screen_display == 0
+    setup.set_exe(EXE)
+    assert setup.exe_path == EXE and setup.mode == DETECTION_MODE_TEMPLATE
+    setup.watch_console_window(r"C:\PS Remote Play\RemotePlay.exe", "PS Remote Play")
+    assert setup.window_title == "PS Remote Play" and setup.exe_path.endswith("RemotePlay.exe")
+    setup.watch_obs("Capture Card")
+    assert setup.obs_source == "Capture Card" and setup.window_title == ""
+    assert setup.exe_path is None
+    setup.stop_console()
+    assert setup.obs_source == "" and not setup.has_source
+
+
+def test_a_new_souls_game_uses_the_preset(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    setup.add_game_exe(EXE, souls_preset=True)
+    assert setup.mode == DETECTION_MODE_SOULS and setup.exe_path == EXE
+
+
+def test_teaching_a_death_screen_turns_detection_on(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    setup.set(EXE, "off")
+    frame = (np.random.default_rng(2).random((270, 480, 3)) * 255).astype("uint8")
+    setup.save_death_screen(DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2)))
+    assert setup.screen_count() == 1 and setup.mode == DETECTION_MODE_TEMPLATE
+    setup.clear_screens()
+    assert setup.screen_count() == 0
+
+
+def test_the_guides_choices_round_trip(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    setup.set(EXE, DETECTION_MODE_TEMPLATE)
+    for method in (DEATH_HEALTH, DEATH_LOG, DEATH_KEYS, DEATH_SCREEN):
+        setup.apply_method(method)
+        assert setup.death_method == method
+    assert setup.exe_path == EXE  # the game's .exe stays through every change
+    setup.apply_method(DEATH_SAVE)  # the save file is picked separately
+    assert setup.mode == DETECTION_MODE_TEMPLATE
+
+
+def test_the_threshold_saves_only_a_real_change(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    assert not setup.set_threshold(0.7)  # no setup yet
+    setup.set(EXE, DETECTION_MODE_TEMPLATE)
+    assert setup.set_threshold(0.7) and setup.threshold == pytest.approx(0.7)
+    assert not setup.set_threshold(0.701)

@@ -113,15 +113,21 @@ from src.detection.game_window import (
 )
 from src.detection.log_watcher import LogWatcher
 from src.detection.matchers import (
-    OPTION_MATCH_THRESHOLD,
     SOULS_PRESET_EXES,
     DeathTemplate,
-    match_threshold,
 )
 from src.detection.obs_client import ObsClient, ObsError
 from src.detection.save_deaths import find_known_saves
 from src.detection.save_watcher import SaveWatcher, load_config, shown_count
-from src.detection.setup import DetectionSetup, obs_settings
+from src.detection.setup import (
+    DEATH_HEALTH,
+    DEATH_KEYS,
+    DEATH_LOG,
+    DEATH_SAVE,
+    DEATH_SCREEN,
+    DetectionSetup,
+    obs_settings,
+)
 from src.hotkeys.gamepad import GamepadManager, combo_label
 from src.hotkeys.hotkey_manager import HotkeyManager
 from src.overlay.designs import DESIGNS, is_design
@@ -131,11 +137,6 @@ from src.themes.theme_manager import active_theme, apply_theme, outdated_themes,
 from src.ui import dashboard, icons
 from src.ui.about_window import AboutWindow
 from src.ui.add_game_wizard import (
-    DEATH_HEALTH,
-    DEATH_KEYS,
-    DEATH_LOG,
-    DEATH_SAVE,
-    DEATH_SCREEN,
     SOURCE_DISPLAY,
     AddGameWizard,
     DeathMethodDialog,
@@ -224,9 +225,7 @@ from src.utils.constants import (
     EDITIONS,
     FEATURES,
     ICONS_DIR,
-    OPTION_OBS_SOURCE,
     OPTION_SCREEN_DISPLAY,
-    OPTION_WINDOW_TITLE,
     SAVES_DIR,
     SETTING_BOSS_AUTO_ADVANCE,
     SETTING_BOSS_AUTO_SPLIT,
@@ -1526,13 +1525,10 @@ class MainWindow(QMainWindow):
 
     def _save_threshold(self) -> None:
         game_id = self._counter_manager.current_game_id
-        if game_id is None or self._database.get_game_detection(game_id) is None:
+        if game_id is None:
             return
-        value = self._threshold_slider.value() / 100
-        if abs(match_threshold(self._database.get_detection_options(game_id)) - value) < 0.005:
-            return
-        self._database.update_detection_options(game_id, **{OPTION_MATCH_THRESHOLD: value})
-        self._configure_detection()
+        if self._detection(game_id).set_threshold(self._threshold_slider.value() / 100):
+            self._configure_detection()
 
     def _show_match_score(self, score: float) -> None:
         needed = self._threshold_slider.value()
@@ -2053,7 +2049,7 @@ class MainWindow(QMainWindow):
         setup = self._detection(game_id) if game_id is not None else None
         title = setup.window_title if setup is not None else ""
         source = setup.obs_source if setup is not None else ""
-        row_ = self._database.get_game_detection(game_id) if game_id is not None else None
+        exe_path = setup.exe_path if setup is not None else None
         if game_id is None:
             text = "Select or add your game on the Home page first."
         elif source:
@@ -2061,10 +2057,10 @@ class MainWindow(QMainWindow):
                 f"<b>{escape(self._game_combo.currentText())}</b> reads "
                 f"<b>{escape(source)}</b> from OBS."
             )
-        elif title and row_ is not None and row_["exe_path"]:
+        elif title and exe_path:
             text = (
                 f"<b>{escape(self._game_combo.currentText())}</b> is watching "
-                f"<b>{escape(title)}</b> ({escape(Path(row_['exe_path']).name)})."
+                f"<b>{escape(title)}</b> ({escape(Path(exe_path).name)})."
             )
         else:
             text = (
@@ -2082,14 +2078,7 @@ class MainWindow(QMainWindow):
         if not choice:
             return
         exe_path, title = choice
-        row_ = self._database.get_game_detection(game_id)
-        mode = row_["mode"] if row_ is not None else DETECTION_MODE_OFF
-        if mode in (DETECTION_MODE_OFF, DETECTION_MODE_LOG):
-            mode = DETECTION_MODE_TEMPLATE  # a console game's screen, not a log file
-        self._database.set_game_detection(game_id, exe_path, mode)
-        self._database.update_detection_options(
-            game_id, **{OPTION_WINDOW_TITLE: title, OPTION_OBS_SOURCE: None}
-        )
+        self._detection(game_id).watch_console_window(exe_path, title)
         self._configure_detection()
         self._refresh_console_page()
         self._explain_next_step(f"Auto-detect now watches \"{title}\".")
@@ -2144,14 +2133,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Connect First", "Connect to OBS, then pick a source.")
             return
         self._save_obs_settings()
-        row_ = self._database.get_game_detection(game_id)
-        mode = row_["mode"] if row_ is not None else DETECTION_MODE_OFF
-        if mode in (DETECTION_MODE_OFF, DETECTION_MODE_LOG):
-            mode = DETECTION_MODE_TEMPLATE
-        self._database.set_game_detection(game_id, None, mode)
-        self._database.update_detection_options(
-            game_id, **{OPTION_OBS_SOURCE: source, OPTION_WINDOW_TITLE: None}
-        )
+        self._detection(game_id).watch_obs(source)
         self._configure_detection()
         self._refresh_console_page()
         self._explain_next_step(f"Auto-detect now reads \"{source}\" from OBS.")
@@ -2160,12 +2142,7 @@ class MainWindow(QMainWindow):
         game_id = self._counter_manager.current_game_id
         if game_id is None:
             return
-        row_ = self._database.get_game_detection(game_id)
-        mode = row_["mode"] if row_ is not None else DETECTION_MODE_OFF
-        self._database.set_game_detection(game_id, None, mode)
-        self._database.update_detection_options(
-            game_id, **{OPTION_WINDOW_TITLE: None, OPTION_OBS_SOURCE: None}
-        )
+        self._detection(game_id).stop_console()
         self._configure_detection()
         self._refresh_console_page()
 
@@ -2487,9 +2464,9 @@ class MainWindow(QMainWindow):
         if not self._watch_display_combo.count():  # listing displays takes a moment
             for number, label in list_displays():
                 self._watch_display_combo.addItem(label, userData=number)
-        display = self._detection(game_id).screen_display
-        detection = self._database.get_game_detection(game_id)
-        has_exe = detection is not None and bool(detection["exe_path"])
+        setup = self._detection(game_id)
+        display = setup.screen_display
+        has_exe = bool(setup.exe_path)
         self._watch_buttons.button(1 if display else 0).setChecked(True)
         self._watch_display_combo.setVisible(bool(display))
         self._watch_exe_btn.setVisible(not display)
@@ -2505,27 +2482,21 @@ class MainWindow(QMainWindow):
             )
         else:
             self._watch_hint.setText(
-                f"Watching {Path(detection['exe_path']).name}. If it keeps saying "
+                f"Watching {Path(setup.exe_path).name}. If it keeps saying "
                 "\"Waiting for … to start\" while you play, choose A whole display."
                 if has_exe
                 else "Pick the game's .exe. Microsoft Store / Game Pass game? Start it and "
                 "use Pick a Running Game. Or choose A whole display."
             )
-        row_ = self._database.get_game_detection(game_id)
-        mode = row_["mode"] if row_ is not None else DETECTION_MODE_OFF
+        mode = setup.mode
         self._threshold_slider.blockSignals(True)
-        self._threshold_slider.setValue(
-            round(match_threshold(self._database.get_detection_options(game_id)) * 100)
-        )
+        self._threshold_slider.setValue(round(setup.threshold * 100))
         self._threshold_slider.blockSignals(False)
         self._threshold_value.setText(f"{self._threshold_slider.value()}%")
-        exe = Path(row_["exe_path"]).name if row_ is not None and row_["exe_path"] else "not set"
-        display = self._detection(game_id).screen_display
+        exe = Path(setup.exe_path).name if setup.exe_path else "not set"
         watched = f"Display {display} (no .exe)" if display else exe
-        counts = {
-            kind: len(self._database.get_death_templates(game_id, kind))
-            for kind in (SCREEN_DEATH, SCREEN_VICTORY, SCREEN_PAUSE)
-        }
+        counts = {kind: setup.screen_count(kind)
+                  for kind in (SCREEN_DEATH, SCREEN_VICTORY, SCREEN_PAUSE)}
         self._detect_page_info.setText(
             f"{self._detection_next_step(game_id, mode, counts[SCREEN_DEATH])}"
             f"<b>Method:</b> {_MODE_NAMES.get(mode, mode)} &nbsp; · &nbsp; "
@@ -3020,15 +2991,12 @@ class MainWindow(QMainWindow):
 
     def _save_death_template(self, game_id: int, template: DeathTemplate) -> None:
         """Store a new death screen and turn detection on for the game if needed."""
-        self._database.add_death_template(game_id, template.region_json(), template.patch_bytes())
+        setup = self._detection(game_id)
+        setup.save_death_screen(template)
         self._toast.say("Death screen saved: it counts deaths from now on", icon="camera")
-        row = self._database.get_game_detection(game_id)
-        exe_path = row["exe_path"] if row is not None else None
-        if row is None or row["mode"] == DETECTION_MODE_OFF:
-            self._database.set_game_detection(game_id, exe_path, DETECTION_MODE_TEMPLATE)
         self._configure_detection()
         # Watching a display or an OBS source needs no .exe: don't ask for one.
-        if not self._detection(game_id).has_source:
+        if not setup.has_source:
             QMessageBox.information(
                 self, "Select the Game", "Death screen saved. Now pick the game's .exe."
             )
@@ -3060,9 +3028,8 @@ class MainWindow(QMainWindow):
         game_id = self._counter_manager.current_game_id
         if game_id is None or not detection_available():
             return
-        row = self._database.get_game_detection(game_id)
-        exe_path = row["exe_path"] if row is not None else None
         setup = self._detection(game_id)
+        exe_path = setup.exe_path
         source = setup.obs_source
         if source:
             client = ObsClient(*obs_settings(self._database))
@@ -3078,7 +3045,7 @@ class MainWindow(QMainWindow):
             front = display_of_front_window() if display else None
             if front is not None and front != display:
                 # Two monitors: watch the one the game is on, not the one picked before.
-                self._database.update_detection_options(game_id, **{OPTION_SCREEN_DISPLAY: front})
+                setup.set_options(**{OPTION_SCREEN_DISPLAY: front})
                 self._configure_detection()
                 self._toast.say(f"Watching Display {front}, where your game is", icon="monitor")
                 display = front
@@ -3088,13 +3055,11 @@ class MainWindow(QMainWindow):
         self.show()
         self.raise_()
         self.activateWindow()
-        if row is not None and row["mode"] == DETECTION_MODE_HEALTH:
+        if setup.mode == DETECTION_MODE_HEALTH:
             bar_dialog = HealthBarDialog(frame, parent=self)
             accepted = bar_dialog.exec() == HealthBarDialog.DialogCode.Accepted
             if accepted and bar_dialog.health_bar is not None:
-                self._database.update_detection_options(
-                    game_id, **bar_dialog.health_bar.to_options()
-                )
+                setup.set_options(**bar_dialog.health_bar.to_options())
                 self._configure_detection()
             return
         dialog = CalibrationDialog(frame, parent=self)
@@ -3111,10 +3076,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() != DeathScreenDialog.DialogCode.Accepted or dialog.template is None:
             return
         if dialog.kind == SCREEN_VICTORY:
-            template = dialog.template
-            self._database.add_death_template(
-                game_id, template.region_json(), template.patch_bytes(), SCREEN_VICTORY
-            )
+            self._detection(game_id).add_screen(dialog.template, SCREEN_VICTORY)
             if dialog.count_death:
                 self._defeat_current_boss(detected=False)
             self._configure_detection()
@@ -3150,37 +3112,19 @@ class MainWindow(QMainWindow):
         if game_id is not None and not hints:
             self._apply_death_method(game_id, wizard.death)
 
-    def _death_method(self, game_id: int) -> str:
-        """How deaths count for a game now, as the death-method choices name it."""
-        row = self._database.get_game_detection(game_id)
-        mode = row["mode"] if row is not None else DETECTION_MODE_OFF
-        if mode == DETECTION_MODE_HEALTH:
-            return DEATH_HEALTH
-        if mode == DETECTION_MODE_LOG:
-            return DEATH_LOG
-        if self._save_config(game_id).get("path"):
-            return DEATH_SAVE
-        return DEATH_KEYS if mode == DETECTION_MODE_OFF else DEATH_SCREEN
-
     def _open_death_method_dialog(self) -> None:
         game_id = self._counter_manager.current_game_id
         if game_id is None:
             return
         dialog = DeathMethodDialog(self._game_combo.currentText(), self._increment_key(),
-                                   self._death_method(game_id), self)
+                                   self._detection(game_id).death_method, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._apply_death_method(game_id, dialog.picker.method())
 
     def _apply_death_method(self, game_id: int, method: str) -> None:
         """Set a game up for the way its deaths show, and open the next step."""
-        row = self._database.get_game_detection(game_id)
-        exe_path = row["exe_path"] if row is not None else None
-        mode = {DEATH_HEALTH: DETECTION_MODE_HEALTH, DEATH_LOG: DETECTION_MODE_LOG,
-                DEATH_KEYS: DETECTION_MODE_OFF}.get(method)
-        if mode is None and (row is None or row["mode"] == DETECTION_MODE_OFF):
-            mode = DETECTION_MODE_TEMPLATE  # back to watching for a death screen
-        if mode is not None:
-            self._database.set_game_detection(game_id, exe_path, mode)
+        setup = self._detection(game_id)
+        setup.apply_method(method)
         self._configure_detection()
         if method == DEATH_KEYS:
             self._show_page(_PAGE_COUNTER)
@@ -3194,7 +3138,7 @@ class MainWindow(QMainWindow):
             self._open_auto_detect_window()
         else:
             self._show_page(_PAGE_DETECTION)
-            if not self._database.get_death_templates(game_id):
+            if not setup.screen_count():
                 self._show_first_death_hint()
 
     def _add_game_from_exe(self, path: str = "", title: str = "", name: str = "",
@@ -3217,11 +3161,10 @@ class MainWindow(QMainWindow):
         game_id = existing.get(name.strip().casefold())
         if game_id is None:
             game_id = self._database.create_game(name.strip())
-        has_templates = bool(self._database.get_death_templates(game_id))
+        setup = self._detection(game_id)
+        has_templates = bool(setup.screen_count())
         preset = Path(path).name.lower() in SOULS_PRESET_EXES and not has_templates
-        self._database.set_game_detection(
-            game_id, path, DETECTION_MODE_SOULS if preset else DETECTION_MODE_TEMPLATE
-        )
+        setup.add_game_exe(path, souls_preset=preset)
         game_id = self._own_profile(game_id)
         self._reload_games(select_game_id=game_id)
         if hints and not preset and not has_templates:
@@ -3297,7 +3240,7 @@ class MainWindow(QMainWindow):
         game_id = self._own_profile(game_id)
         self._reload_games(select_game_id=game_id)
         self._show_page(_PAGE_DETECTION)
-        if hints and not self._database.get_death_templates(game_id):
+        if hints and not self._detection(game_id).screen_count():
             hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
             QMessageBox.information(self, "Teach It Your Death Screen", first_death_hint(hotkey))
 
@@ -3313,12 +3256,7 @@ class MainWindow(QMainWindow):
 
     def _watch_display(self, game_id: int, display: int) -> None:
         """Watch ``display`` instead of the game's window; detection on if it was off."""
-        self._database.update_detection_options(game_id, **{OPTION_SCREEN_DISPLAY: display})
-        row = self._database.get_game_detection(game_id)
-        mode = row["mode"] if row is not None else DETECTION_MODE_OFF
-        exe_path = row["exe_path"] if row is not None else None
-        if mode in (DETECTION_MODE_OFF, DETECTION_MODE_LOG):
-            self._database.set_game_detection(game_id, exe_path, DETECTION_MODE_TEMPLATE)
+        self._detection(game_id).watch_display(display)
 
     def _on_watch_source_changed(self, button_id: int) -> None:
         """The Detection page's "What to watch" choice."""
@@ -3328,9 +3266,9 @@ class MainWindow(QMainWindow):
         if button_id == 1:  # a whole display
             self._watch_display(game_id, self._watch_display_combo.currentData() or 1)
         else:
-            self._database.update_detection_options(game_id, **{OPTION_SCREEN_DISPLAY: None})
-            row = self._database.get_game_detection(game_id)
-            if row is None or not row["exe_path"]:
+            setup = self._detection(game_id)
+            setup.watch_game_window()
+            if not setup.exe_path:
                 self._pick_game_exe(game_id)
         self._configure_detection()
 
@@ -3358,12 +3296,7 @@ class MainWindow(QMainWindow):
             )
         if not path:
             return
-        row = self._database.get_game_detection(game_id)
-        mode = row["mode"] if row is not None else DETECTION_MODE_OFF
-        self._database.set_game_detection(
-            game_id, str(Path(path)),
-            DETECTION_MODE_TEMPLATE if mode == DETECTION_MODE_OFF else mode,
-        )
+        self._detection(game_id).set_exe(str(Path(path)))
         self._configure_detection()
 
     def _window_places(self) -> dict:
@@ -3725,13 +3658,12 @@ class MainWindow(QMainWindow):
         game_id = self._counter_manager.current_game_id
         detect = False
         if game_id is not None:
-            row_ = db.get_game_detection(game_id)
-            mode = row_["mode"] if row_ is not None else DETECTION_MODE_OFF
-            source = self._detection(game_id).has_source
+            setup = self._detection(game_id)
+            mode, source = setup.mode, setup.has_source
             if mode == DETECTION_MODE_LOG:
                 detect = True
             elif mode == DETECTION_MODE_TEMPLATE:
-                detect = source and bool(db.get_death_templates(game_id, SCREEN_DEATH))
+                detect = source and bool(setup.screen_count(SCREEN_DEATH))
             elif mode != DETECTION_MODE_OFF:
                 detect = source
         return {
@@ -3949,11 +3881,10 @@ class MainWindow(QMainWindow):
                     if pixmap is not None:
                         self._artwork[game_id] = pixmap
                 elif not own and settings.get(f"artwork_missing_{game_id}") != "true":
-                    row = self._database.get_game_detection(game_id)
                     self._artwork_fetcher.fetch(
                         game_id,
                         self._game_combo.currentText(),
-                        row["exe_path"] if row is not None else None,
+                        self._detection(game_id).exe_path,
                         self._artwork_folder(),
                     )
         for card_ in (self._now_card, self._hero_card):
@@ -5076,17 +5007,12 @@ class MainWindow(QMainWindow):
 
     def _open_report_bug(self) -> None:
         settings = self._database.get_all_settings()
-        row = (
-            self._database.get_game_detection(self._counter_manager.current_game_id)
-            if self._counter_manager.current_game_id is not None
-            else None
-        )
+        game_id = self._counter_manager.current_game_id
+        setup = self._detection(game_id) if game_id is not None else None
         details = {
             "Theme": settings.get(SETTING_THEME, "dark"),
-            "Detection": (row["mode"] if row is not None else "off")
-            + (" (display, no .exe)" if row is not None
-               and self._detection(self._counter_manager.current_game_id).screen_display
-               else ""),
+            "Detection": (setup.mode if setup is not None else "off")
+            + (" (display, no .exe)" if setup is not None and setup.screen_display else ""),
         }
         dialog = ReportBugDialog(parent=self, extra_details=details)
         dialog.log_button.clicked.connect(lambda: (dialog.reject(), self._open_error_log()))

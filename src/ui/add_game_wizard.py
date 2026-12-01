@@ -36,14 +36,18 @@ from PySide6.QtWidgets import (
 )
 
 from src.detection.game_window import WindowInfo, exe_display_name, list_windows
+from src.detection.setup import (  # noqa: F401 - the guide's choices, re-exported
+    DEATH_HEALTH,
+    DEATH_KEYS,
+    DEATH_LOG,
+    DEATH_SAVE,
+    DEATH_SCREEN,
+)
 from src.ui import icons
 from src.ui.widgets import drawable
 from src.utils.platform_info import program_file_filter
 
 SOURCE_EXE, SOURCE_STORE, SOURCE_DISPLAY = "exe", "store", "display"
-DEATH_SCREEN, DEATH_HEALTH, DEATH_LOG, DEATH_SAVE, DEATH_KEYS = (
-    "screen", "health", "log", "save", "keys",
-)
 
 def _choice(icon: str, title: str, text: str, checkable: bool = False) -> QPushButton:
     """A big button: what it is in bold, and when to pick it underneath."""
