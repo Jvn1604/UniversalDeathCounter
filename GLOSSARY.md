@@ -35,6 +35,23 @@ screen watcher, `LogWatchConfig` for the log watcher), built by
 `DetectionSetup.watch()` from the detection setup and the app's state
 (paused, capture available, selected boss, speedrun running).
 
+**Session**
+One sitting with a game. Coming back within 16 hours (a restart, a crash, a
+night's sleep) carries the same session on; after a longer break a new one
+starts. **Reset Session** always starts a new one, and its Undo carries the
+old one on. Owned by `SessionManager`.
+
+**Snapshot**
+Every count for the current game at one moment: session, boss, all-time,
+the speedrun in progress and the save-file count (`CounterSnapshot`, built by
+`CounterManager.get_snapshot()`). The window, overlay, mini mode, phone
+remote, deaths.txt and the OBS page all show from the same snapshot.
+
+**Counter source** (*Big number shows*)
+Which count the big number shows: session, boss, total (all-time), run or
+save. `CounterSnapshot.count_for(source)` and `caption_for(source)` turn it
+into the number and its caption.
+
 **Save-file count** (Experimental)
 The death total a game keeps in its own save file, read by the app: every
 death of that character, from before the app was used too. Stored per game by
