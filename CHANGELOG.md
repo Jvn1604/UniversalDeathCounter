@@ -6,6 +6,11 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+### Added
+- **Near misses in the log.** When a screen comes close to your saved death screen
+  but never matches, the log says how close it got (e.g. "reached 0.74, needs
+  0.80"), so a missed death shows whether to teach again or lower the match level.
+
 ### Fixed
 - **Death screens over a changing scene** (e.g. WUCHANG: Fallen Feathers, where the
   same red mark and "You Have Fallen" appear over a different place each time):

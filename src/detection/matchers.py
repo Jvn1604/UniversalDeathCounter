@@ -663,3 +663,31 @@ class DeathDebouncer:
         self._latched = True
         self._last_fired = now
         return True
+
+
+class NearMissLog:
+    """
+    Spots a death screen that came close to matching but never did.
+
+    The score climbing to within ``margin`` of the threshold and falling away
+    without a match is one near miss: :meth:`update` then returns its best
+    score once, for the log, so a missed death shows how close it came.
+    """
+
+    def __init__(self, threshold: float, margin: float = 0.20) -> None:
+        self.threshold = threshold
+        self._floor = threshold - margin
+        self._best = 0.0
+        self._counted = False
+
+    def update(self, matched: bool, score: float) -> float | None:
+        """Feed one frame's result; return the best score when a near miss ends."""
+        if matched:
+            self._counted = True  # this screen counted: its fade-out is no miss
+            return None
+        if score >= self._floor:
+            self._best = max(self._best, score)
+            return None
+        best = None if self._counted or self._best == 0.0 else self._best
+        self._best, self._counted = 0.0, False
+        return best

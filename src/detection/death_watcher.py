@@ -37,6 +37,7 @@ from src.detection.game_window import (
 from src.detection.matchers import (
     DeathDebouncer,
     Matcher,
+    NearMissLog,
     Region,
     is_loading_frame,
     pixel_boxes,
@@ -150,6 +151,8 @@ class WatchConfig:
     # No .exe (it isn't found, a launcher, an emulator, cloud gaming): watch
     # this whole display instead of the game's window. 0 = use the window.
     screen_display: int = 0
+    # Death screens only: log near misses against this threshold. 0 = don't.
+    match_threshold: float = 0.0
 
 
 class DeathWatcher(QObject):
@@ -285,6 +288,7 @@ class DeathWatcher(QObject):
     def _watch_loop(self, sct: mss.base.MSSBase) -> None:
         seen_version = -1
         debouncer = DeathDebouncer()
+        near_miss: NearMissLog | None = None
         # A victory banner shows for a few seconds; count it once.
         victory_debouncer = DeathDebouncer(required_frames=3, cooldown_seconds=20.0)
         hwnd: int | None = None
@@ -309,6 +313,10 @@ class DeathWatcher(QObject):
                 victory_debouncer.reset()
                 if config is not None:
                     debouncer.required_frames = config.required_frames
+                near_miss = (
+                    NearMissLog(config.match_threshold)
+                    if config is not None and config.match_threshold > 0 else None
+                )
                 regions = needed_regions(config) if config is not None else None
                 if self._obs is not None:  # settings may have changed: reconnect when needed
                     self._obs.close()
@@ -454,6 +462,12 @@ class DeathWatcher(QObject):
                 if time.monotonic() >= next_score:
                     next_score = time.monotonic() + 0.5
                     self.score_changed.emit(score)
+                best = near_miss.update(matched, score) if near_miss is not None else None
+                if best is not None:
+                    logger.info(
+                        "Near miss in %s: death screen score reached %.2f, needs %.2f",
+                        exe_name, best, near_miss.threshold,
+                    )
                 if debouncer.update(matched, time.monotonic()):
                     logger.info("Death screen detected in %s", exe_name)
                     self.death_detected.emit(config.game_id)
