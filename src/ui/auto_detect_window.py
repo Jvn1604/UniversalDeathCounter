@@ -253,7 +253,8 @@ def first_death_hint(hotkey: str) -> str:
         "Detection starts once the app knows this game's death screen. The next time "
         f"you die, either press {hotkey} while the death screen shows, or click "
         "Capture Screen on the Detection page afterwards and pick it from the last few "
-        "seconds."
+        "seconds. Already have a screenshot of it? Load it there with Load Screenshot "
+        "File, even with the game closed."
     )
 
 
@@ -498,7 +499,8 @@ class AutoDetectWindow(QDialog):
         hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
         self._screens_hint = self._hint(
             f"Press {hotkey} in-game while the death screen is showing, or after a death "
-            "click Capture Screen on the Detection page and pick the frame. Add more than "
+            "click Capture Screen on the Detection page and pick the frame (or load a "
+            "screenshot of it). Add more than "
             "one if some deaths are missed: any saved death screen counts."
         )
         form.addRow("", self._screens_hint)

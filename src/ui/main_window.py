@@ -1614,7 +1614,7 @@ class MainWindow(QMainWindow):
         icons.set_icon(capture_button, "camera", size=16)
         capture_button.setToolTip(
             "A death wasn't counted, or teach a boss victory banner: pick the screen "
-            "from the last few seconds (or a screenshot)."
+            "from the last few seconds, or load or paste a screenshot of it."
         )
         capture_button.clicked.connect(self._open_death_screen_dialog)
         self._pause_btn_detect = QPushButton(" Pause Auto-detect")
@@ -1649,7 +1649,8 @@ class MainWindow(QMainWindow):
         tips_layout.addWidget(section_title("How it learns"))
         tip = QLabel(
             "• <b>Death screen</b>: press the calibrate key (F8) on it, or pick it "
-            "afterwards with Capture Screen.<br>"
+            "afterwards with Capture Screen, which also takes a screenshot file or "
+            "Win+Shift+S paste.<br>"
             "• <b>Boss victory</b>: after a boss, Capture Screen → \"A boss victory "
             "screen\". Kills then mark the boss defeated and can split the timer.<br>"
             "• <b>No death screen?</b> Click No Death Screen? and pick the health bar, "
@@ -2059,7 +2060,8 @@ class MainWindow(QMainWindow):
             self,
             "Ready",
             f"{done}\n\nNext, teach it the death screen: when you die, click Capture Screen "
-            f"on the Detection page and pick it (or press {hotkey} on the PC). Souls games "
+            f"on the Detection page and pick it, or load a screenshot of it there (or "
+            f"press {hotkey} on the PC). Souls games "
             "can use the Souls preset in Set Up Detection.",
         )
 

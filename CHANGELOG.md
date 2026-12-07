@@ -10,6 +10,8 @@ newest first. Downloads are on the
 - **Near misses in the log.** When a screen comes close to your saved death screen
   but never matches, the log says how close it got (e.g. "reached 0.74, needs
   0.80"), so a missed death shows whether to teach again or lower the match level.
+- **Screenshot teaching is easier to find.** The death-screen hints now say Capture
+  Screen can also take a screenshot file or a pasted one, even with the game closed.
 
 ### Fixed
 - **Death screens over a changing scene** (e.g. WUCHANG: Fallen Feathers, where the
