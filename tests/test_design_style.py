@@ -85,3 +85,24 @@ def test_controller_poll_rests_with_nothing_bound() -> None:
     listener._wake.clear()
     listener.start_recording()
     assert listener._wake.is_set()
+
+
+def test_a_design_follows_number_size_and_opacity() -> None:
+    from src.overlay.designs import design_size
+    from src.overlay.overlay_window import OverlayWindow
+
+    overlay = OverlayWindow()
+    settings = {"overlay_design": "seal", "overlay_font_size": "24", "overlay_opacity": "1.0"}
+    overlay.apply_display_settings(settings)
+    assert (overlay.width(), overlay.height()) == design_size("seal", 24)
+    overlay.apply_display_settings({**settings, "overlay_font_size": "48"})
+    assert overlay.width() == design_size("seal", 48)[0] > design_size("seal", 24)[0]
+    overlay.resize(500, 160)  # dragged by hand: kept while Number size stays
+    overlay.apply_display_settings({**settings, "overlay_font_size": "48"})
+    assert overlay.width() == 500
+    solid = overlay._design_pixmap().toImage()
+    overlay.apply_display_settings(
+        {**settings, "overlay_font_size": "48", "overlay_opacity": "0.3"})
+    faded = overlay._design_pixmap().toImage()
+    point = (solid.width() // 2, solid.height() // 2)
+    assert faded.pixelColor(*point).alpha() < solid.pixelColor(*point).alpha()

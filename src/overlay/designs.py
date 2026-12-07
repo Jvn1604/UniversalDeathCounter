@@ -105,6 +105,13 @@ def is_design(name: str) -> bool:
     return name in _CANVAS
 
 
+def design_size(name: str, number_size: int) -> tuple[int, int]:
+    """A design's size for the overlay's Number size setting (24, the default: 3/4 size)."""
+    width, height = _CANVAS[name]
+    scale = max(number_size, 1) / 32
+    return round(width * scale), round(height * scale)
+
+
 def word_for(word: str) -> str:
     """The word a design shows: "DEATH" (the default) reads "Deaths" there."""
     return "Deaths" if word.strip().upper() == "DEATH" else word.strip()

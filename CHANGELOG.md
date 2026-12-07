@@ -6,6 +6,15 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+### Fixed
+- **Death screens over a changing scene** (e.g. WUCHANG: Fallen Feathers, where the
+  same red mark and "You Have Fallen" appear over a different place each time):
+  screens are now compared in color, so colored death text stays readable over
+  a gray or busy background. A screen taught before this update still works;
+  teach it again for the full benefit.
+- **The drawn overlay designs ignored Number size and Opacity.** Number size now
+  sets a design's size, and Opacity fades the whole design.
+
 ## [3.0.0] - 2026-12-01
 
 ### New

@@ -127,6 +127,17 @@ def to_gray(frame: np.ndarray) -> np.ndarray:
     return rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587 + rgb[..., 2] * 0.114
 
 
+def to_value(frame: np.ndarray) -> np.ndarray:
+    """
+    An RGB uint8 frame as float32 brightest-channel values, for comparing screens.
+
+    Unlike luminance, colored text stays distinct from a gray background (a red
+    mark on gray ground is about as dark as the ground in luminance): death
+    screens drawn over a changing scene still match.
+    """
+    return frame[..., :3].max(axis=2).astype(np.float32)
+
+
 def resize_area(image: np.ndarray, height: int, width: int) -> np.ndarray:
     """
     Downscale a 2-D image by averaging source pixels over each output cell.
@@ -159,13 +170,13 @@ def resize_area(image: np.ndarray, height: int, width: int) -> np.ndarray:
 
 def shrink_gray(pixels: np.ndarray, height: int, width: int) -> np.ndarray:
     """
-    ``pixels`` (RGB) as a ``height`` x ``width`` grayscale image. Big areas are
+    ``pixels`` (RGB) as a ``height`` x ``width`` image of :func:`to_value`. Big areas are
     first thinned to about 4 source pixels per output pixel (a 1440p crop
     would otherwise cost ~40 ms per frame to convert and average).
     """
     step_y = max(1, pixels.shape[0] // (height * 4))
     step_x = max(1, pixels.shape[1] // (width * 4))
-    return resize_area(to_gray(pixels[::step_y, ::step_x]), height, width)
+    return resize_area(to_value(pixels[::step_y, ::step_x]), height, width)
 
 
 def crop_region(frame: np.ndarray, region: Region) -> np.ndarray:
@@ -213,7 +224,7 @@ class DeathTemplate:
         Raises:
             ValueError: If the selected area is blank (no detail to match on).
         """
-        crop = to_gray(crop_region(frame, region))
+        crop = to_value(crop_region(frame, region))
         height, width = template_shape(*crop.shape)
         patch = resize_area(crop, height, width)
         if float(patch.std()) < _MIN_PATCH_STD:
