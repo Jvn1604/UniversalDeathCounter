@@ -16,8 +16,8 @@ import time
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from src.detection.dxgi_capture import FallbackCapture
@@ -45,6 +45,9 @@ from src.detection.matchers import (
 from src.detection.obs_client import ObsClient, ObsError
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_WINDOWS
+
+if TYPE_CHECKING:
+    import numpy as np
 
 try:
     import mss
@@ -286,6 +289,7 @@ class DeathWatcher(QObject):
             return None
 
     def _watch_loop(self, sct: mss.base.MSSBase) -> None:
+        import numpy as np
         seen_version = -1
         debouncer = DeathDebouncer()
         near_miss: NearMissLog | None = None

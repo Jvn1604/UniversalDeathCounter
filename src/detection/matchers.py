@@ -28,15 +28,16 @@ import json
 import struct
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Protocol
-
-import numpy as np
+from typing import TYPE_CHECKING, Protocol
 
 from src.utils.constants import (
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_SOULS,
     DETECTION_MODE_TEMPLATE,
 )
+
+if TYPE_CHECKING:
+    import numpy as np
 
 # Reference patches are normalized to this width (height keeps aspect).
 TEMPLATE_WIDTH: int = 96
@@ -123,6 +124,7 @@ def pixel_boxes(regions: list[Region], width: int, height: int) -> list[tuple[in
 # ----------------------------------------------------------------
 def to_gray(frame: np.ndarray) -> np.ndarray:
     """Convert an RGB uint8 frame to float32 luminance."""
+    import numpy as np
     rgb = frame[..., :3].astype(np.float32)
     return rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587 + rgb[..., 2] * 0.114
 
@@ -135,6 +137,7 @@ def to_value(frame: np.ndarray) -> np.ndarray:
     mark on gray ground is about as dark as the ground in luminance): death
     screens drawn over a changing scene still match.
     """
+    import numpy as np
     return frame[..., :3].max(axis=2).astype(np.float32)
 
 
@@ -145,6 +148,7 @@ def resize_area(image: np.ndarray, height: int, width: int) -> np.ndarray:
     Uses an integral image so it stays fast for large crops. Upscaling
     falls back to nearest-neighbor sampling of the same cells.
     """
+    import numpy as np
     src_h, src_w = image.shape
     integral = np.zeros((src_h + 1, src_w + 1), dtype=np.float64)
     integral[1:, 1:] = image.astype(np.float64).cumsum(0).cumsum(1)
@@ -198,6 +202,7 @@ def template_shape(crop_height: int, crop_width: int) -> tuple[int, int]:
 
 def normalized_correlation(a: np.ndarray, b: np.ndarray) -> float:
     """Zero-mean normalized cross-correlation of two same-shape patches, in [-1, 1]."""
+    import numpy as np
     a = a.astype(np.float32) - a.mean()
     b = b.astype(np.float32) - b.mean()
     denominator = float(np.sqrt((a * a).sum() * (b * b).sum()))
@@ -239,6 +244,7 @@ class DeathTemplate:
 
     def patch_bytes(self) -> bytes:
         """Serialize the patch as ``<height><width>`` header + uint8 pixels."""
+        import numpy as np
         height, width = self.patch.shape
         pixels = np.clip(np.round(self.patch), 0, 255).astype(np.uint8)
         return struct.pack("<HH", height, width) + pixels.tobytes()
@@ -246,6 +252,7 @@ class DeathTemplate:
     @classmethod
     def from_storage(cls, region_json: str, patch_bytes: bytes) -> DeathTemplate:
         """Inverse of :meth:`region_json` / :meth:`patch_bytes`."""
+        import numpy as np
         x, y, w, h = (float(v) for v in json.loads(region_json))
         height, width = struct.unpack_from("<HH", patch_bytes)
         pixels = np.frombuffer(patch_bytes, dtype=np.uint8, offset=4)
@@ -267,6 +274,7 @@ SHIFTED_MATCH_THRESHOLD: float = 0.82
 
 def _ncc_map(image: np.ndarray, template: np.ndarray, step: int = 1) -> np.ndarray:
     """Normalized correlation of ``template`` at every ``step``-th spot of ``image``."""
+    import numpy as np
     th, tw = template.shape
     if image.shape[0] < th or image.shape[1] < tw:
         return np.zeros((0, 0), dtype=np.float32)
@@ -323,6 +331,7 @@ class TemplateMatcher:
 
     def _search(self, frame: np.ndarray) -> float:
         """Best score around the saved spot: coarse at half size, then exact where it peaks."""
+        import numpy as np
         frame_h, frame_w = frame.shape[:2]
         x, y, w, h = self._template.region
         th, tw = self._template.patch.shape
@@ -391,6 +400,7 @@ class SoulsPresetMatcher:
 
     @staticmethod
     def _red_fraction(pixels: np.ndarray) -> float:
+        import numpy as np
         rgb = pixels[::2, ::2, :3].astype(np.int16)  # half-res is plenty here
         red, green, blue = rgb[..., 0], rgb[..., 1], rgb[..., 2]
         mask = (red >= 90) & (red * 10 >= green * 18) & (red * 10 >= blue * 18)
@@ -421,6 +431,7 @@ _MIN_BAR_COVERAGE: float = 0.25
 
 def color_fraction(pixels: np.ndarray, color: tuple[int, int, int]) -> float:
     """Share of ``pixels`` (``(H, W, 3)`` RGB) within tolerance of ``color``."""
+    import numpy as np
     if pixels.size == 0:
         return 0.0
     diff = np.abs(pixels[..., :3].astype(np.int16) - np.array(color, dtype=np.int16))
@@ -446,6 +457,7 @@ class HealthBar:
         Raises:
             ValueError: If the box doesn't contain a clear bar.
         """
+        import numpy as np
         crop = crop_region(frame, region)[..., :3].astype(np.int16)
         pixels = crop.reshape(-1, 3)
         salience = (pixels.max(axis=1) - pixels.min(axis=1)) + pixels.max(axis=1) // 2
@@ -540,6 +552,7 @@ def is_loading_frame(frame: np.ndarray) -> bool:
     That's what most loading screens and fade-to-black transitions look
     like. Checked on a 1-in-8 sample of pixels, so it costs next to nothing.
     """
+    import numpy as np
     gray = to_gray(frame[::8, ::8])
     if gray.size == 0:
         return False

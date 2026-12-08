@@ -10,13 +10,16 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QImage, QPixmap
 
 from src.utils.constants import BACKGROUNDS_DIR
 from src.utils.logger import get_logger
+
+if TYPE_CHECKING:
+    pass
 
 logger = get_logger(__name__)
 
@@ -66,6 +69,7 @@ def has_transparency(image: QImage) -> bool:
     Screenshots are often saved with an alpha channel that is fully opaque;
     those are stored as JPEG (~1 MB) instead of PNG (often 10+ MB).
     """
+    import numpy as np
     if not image.hasAlphaChannel():
         return False
     argb = image.convertToFormat(QImage.Format.Format_ARGB32)

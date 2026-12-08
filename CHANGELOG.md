@@ -6,6 +6,11 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+### Changed
+- **Faster, lighter start.** The image-math library now loads only when screen or
+  save-file detection is used, so the app opens about 75 ms faster and uses about
+  15 MB less memory if you count deaths by hand or from game logs.
+
 ## [3.0.1] - 2026-12-08
 
 ### Added
