@@ -39,7 +39,13 @@ from src.overlay.capture_window import (
     available_screen_rects,
 )
 from src.overlay.count_text import CountStyle
-from src.overlay.designs import DesignStyle, is_design, paint_design, style_from_settings
+from src.overlay.designs import (
+    DesignStyle,
+    design_size,
+    is_design,
+    paint_design,
+    style_from_settings,
+)
 from src.ui.skulls import TIERS, skull_pixmap, tier_index
 from src.utils.constants import (
     DEFAULT_COUNTER_SOURCE,
@@ -108,6 +114,7 @@ class OverlayWindow(CaptureWindow):
         self._design_style = DesignStyle()
         self._design_key: tuple = ()
         self._design_art: QPixmap | None = None
+        self._sized_for: tuple = ()  # (design, number size) the window was last sized for
         self._flashing = False
         self._skull_art: QPixmap | None = None
 
@@ -237,14 +244,16 @@ class OverlayWindow(CaptureWindow):
         only copied: repaints from moving or other windows cost next to nothing.
         """
         ratio = self.devicePixelRatioF()
+        opacity = max(0.1, min(1.0, self._opacity))
         key = (self._design, self._count_style.word, getattr(self, "_big_number", 0),
-               self._show_skull, self._design_style, self.width(), self.height(), ratio)
+               self._show_skull, self._design_style, self.width(), self.height(), ratio, opacity)
         if key != self._design_key or self._design_art is None:
             art = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
             art.setDevicePixelRatio(ratio)
             # Alpha 1, not 0: fully clear pixels would let clicks fall through.
             art.fill(QColor(0, 0, 0, 1))
             painter = QPainter(art)
+            painter.setOpacity(opacity)  # a design draws its own card: Opacity fades all of it
             paint_design(painter, QRectF(0, 0, self.width(), self.height()), self._design,
                          self._count_style.word, getattr(self, "_big_number", 0),
                          skull=self._show_skull, style=self._design_style)
@@ -297,9 +306,24 @@ class OverlayWindow(CaptureWindow):
         self._align = settings.get(SETTING_OVERLAY_ALIGN, "left")
         self._design = settings.get(SETTING_OVERLAY_DESIGN, "classic")
         self._design_style = style_from_settings(settings)
+        self._fit_design()
         self._restyle()
         if self._last_snapshot is not None:
             self.update_counters(self._last_snapshot)
+
+    def _fit_design(self) -> None:
+        """
+        A design's size follows Number size. Only when that or the design changes,
+        so a size the player dragged to stays until then.
+        """
+        if not is_design(self._design):
+            self.setMinimumSize(220, 110)
+            self._sized_for = ()
+            return
+        self.setMinimumSize(60, 24)
+        if self._sized_for != (self._design, self._font_size):
+            self._sized_for = (self._design, self._font_size)
+            self.resize(*design_size(self._design, self._font_size))
 
     def count_text(self) -> str:
         """The count as shown, as plain text (e.g. ``DEATH - 12``)."""

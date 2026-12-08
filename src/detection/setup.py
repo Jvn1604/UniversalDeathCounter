@@ -309,7 +309,10 @@ class DetectionSetup:
         # the player can pick their first death screen with Capture Screen.
         matcher = build_matcher(mode, self.screens(), self.options)
         if mode != DETECTION_MODE_HEALTH:
-            return WatchConfig(game_id=self.game_id, exe_path=exe_path, matcher=matcher)
+            # Souls mode's own check scores red, not likeness: no near misses there.
+            threshold = self.threshold if mode == DETECTION_MODE_TEMPLATE else 0.0
+            return WatchConfig(game_id=self.game_id, exe_path=exe_path, matcher=matcher,
+                               match_threshold=threshold)
         hotkey = self._db.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
         return WatchConfig(
             game_id=self.game_id, exe_path=exe_path, matcher=matcher,

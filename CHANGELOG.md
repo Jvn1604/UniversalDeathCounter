@@ -6,6 +6,24 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-08
+
+### Added
+- **Near misses in the log.** When a screen comes close to your saved death screen
+  but never matches, the log says how close it got (e.g. "reached 0.74, needs
+  0.80"), so a missed death shows whether to teach again or lower the match level.
+- **Screenshot teaching is easier to find.** The death-screen hints now say Capture
+  Screen can also take a screenshot file or a pasted one, even with the game closed.
+
+### Fixed
+- **Death screens over a changing scene** (e.g. WUCHANG: Fallen Feathers, where the
+  same red mark and "You Have Fallen" appear over a different place each time):
+  screens are now compared in color, so colored death text stays readable over
+  a gray or busy background. A screen taught before this update still works;
+  teach it again for the full benefit.
+- **The drawn overlay designs ignored Number size and Opacity.** Number size now
+  sets a design's size, and Opacity fades the whole design.
+
 ## [3.0.0] - 2026-12-01
 
 ### New
@@ -261,7 +279,8 @@ newest first. Downloads are on the
 - **Automatic death detection** from the screen, controller support, and the
   DUDC name.
 
-[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.20.0...v3.0.0
 [2.20.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.17.0...v2.19.0

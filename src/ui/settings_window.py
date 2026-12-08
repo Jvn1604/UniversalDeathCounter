@@ -786,7 +786,9 @@ class SettingsWindow(QDialog):
         self._opacity_spin = QDoubleSpinBox()
         self._opacity_spin.setRange(0.1, 1.0)
         self._opacity_spin.setSingleStep(0.05)
-        self._opacity_spin.setToolTip("Of the card or image. Green screen is always solid.")
+        self._opacity_spin.setToolTip(
+            "Of the card or image, or the whole design. Green screen is always solid."
+        )
         overlay_form.addRow("Opacity", self._opacity_spin)
         self._radius_spin = QSpinBox()
         self._radius_spin.setRange(0, 40)
