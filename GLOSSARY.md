@@ -113,3 +113,10 @@ so OBS keeps capturing it, but under every window, never on top, letting
 clicks through, whatever the player chose. Off: hidden. It's saved per
 profile. `OverlayState` (`src/overlay/state.py`) owns it and what each state
 forces on the window.
+
+**Game launch**
+A game's .exe starting or stopping, seen every few seconds. While the current
+game runs nothing moves it. Otherwise another profile's game takes the app to
+that profile, a game of this profile that just started gets selected and its
+session starts or continues, and the current game stopping ends its session.
+`decide_launch` (`src/core/game_launch.py`) decides; the window applies it.

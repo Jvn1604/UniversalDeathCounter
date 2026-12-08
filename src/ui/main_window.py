@@ -80,6 +80,7 @@ from src.core import game_profiles
 from src.core.controls import RUN_ONLY_ACTIONS, Controls
 from src.core.counter_manager import COUNTER_CAPTIONS, CounterSnapshot
 from src.core.current_run import Acted, CurrentRun
+from src.core.game_launch import decide_launch
 from src.core.settings import ARTWORK_MISSING, ARTWORK_PATH, Settings
 from src.core.speedrun import (
     AHEAD,
@@ -2821,37 +2822,28 @@ class MainWindow(QMainWindow):
         and starts a fresh session; the current game exiting ends its session,
         so "Session" deaths always mean this play session.
         """
-        configs = {
+        games = {
             row["exe_path"]: row["game_id"] for row in self._database.get_all_game_detections()
         }
         others = self._profiles.exes_elsewhere()
-        running_paths = set(running_exe_paths(list(configs) + list(others)))
-        if self._counter_manager.current_game_id not in {
-            configs[path] for path in running_paths if path in configs
-        }:
-            started = [others[path] for path in running_paths if path in others]
-            if started and started[0] != self._profile_manager.active_profile:
-                profile = started[0]
-                self._switch_profile(profile)
-                if self._tray is not None:
-                    self._tray.showMessage(
-                        APP_BRAND, f"{profile} started: switched to its profile.",
-                        QSystemTrayIcon.MessageIcon.Information, 4000,
-                    )
-                return  # the next look follows it in its own profile
-        running = {configs[path] for path in running_paths if path in configs}
-        newly_started = running - self._running_game_ids
-        stopped = self._running_game_ids - running
-        self._running_game_ids = running
-        current = self._counter_manager.current_game_id
-
-        if current in stopped:
+        launch = decide_launch(
+            running_exe_paths(list(games) + list(others)), games, others,
+            self._counter_manager.current_game_id, frozenset(self._running_game_ids),
+        )
+        if launch.switch_to is not None:
+            self._switch_profile(launch.switch_to)
+            if self._tray is not None:
+                self._tray.showMessage(
+                    APP_BRAND, f"{launch.switch_to} started: switched to its profile.",
+                    QSystemTrayIcon.MessageIcon.Information, 4000,
+                )
+            return  # the next look follows it in its own profile
+        self._running_game_ids = set(launch.running)
+        if launch.end_session:
             self._session_manager.end_current_session()
             self._refresh_counters()
-        if not newly_started:
-            return
-        if current not in running:
-            index = self._game_combo.findData(min(newly_started))
+        if launch.select is not None:
+            index = self._game_combo.findData(launch.select)
             if index >= 0:
                 self._game_combo.setCurrentIndex(index)
                 if self._tray is not None:
@@ -2861,8 +2853,8 @@ class MainWindow(QMainWindow):
                         QSystemTrayIcon.MessageIcon.Information,
                         4000,
                     )
-            current = self._counter_manager.current_game_id
-        if current in newly_started:
+        current = self._counter_manager.current_game_id
+        if current in launch.started:
             self._start_play_session(current)
 
     def _start_play_session(self, game_id: int) -> None:
