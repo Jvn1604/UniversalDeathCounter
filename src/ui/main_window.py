@@ -126,7 +126,7 @@ from src.detection.setup import (
 )
 from src.hotkeys.gamepad import GamepadManager, combo_label
 from src.hotkeys.hotkey_manager import HotkeyManager
-from src.overlay.designs import DESIGNS, is_design
+from src.overlay.designs import DESIGNS
 from src.overlay.designs import render_png as render_design_png
 from src.overlay.overlay_window import OverlayWindow, available_screen_rects
 from src.themes.theme_manager import active_theme, apply_theme, outdated_themes, theme_info
@@ -172,7 +172,7 @@ from src.ui.obs_guide_window import ObsGuideWindow
 from src.ui.report_window import ErrorLogWindow, ProblemCounter, ReportBugDialog
 from src.ui.session_history_window import SessionHistoryWindow
 from src.ui.settings_window import SettingsWindow
-from src.ui.skulls import skull_pixmap, tier_index
+from src.ui.skulls import skull_pixmap
 from src.ui.statistics_window import StatisticsWindow
 from src.ui.theme_picker import ThemeDownload
 from src.ui.timer_window import RunHistoryDialog, SplitsDialog, TimerWindow
@@ -471,7 +471,7 @@ class MainWindow(QMainWindow):
         # so the stream page (OBS Browser Source) keeps showing it.
         self._overlay_hidden_local = False
         self._stream = StreamOverlay(self)
-        self._stream_skull_key: tuple = ()
+        self._stream_skull_key = ""
         self._wanted_places: dict = {}  # window -> its saved place, while that display is away
         self._app_placed: dict = {}  # window -> geometry the app gave it (not the player)
         self._place_save = QTimer(self)
@@ -1205,7 +1205,7 @@ class MainWindow(QMainWindow):
         self._counter_label.setObjectName("CounterLabel")
         self._counter_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         # The caption doubles as the switch for what the big number counts.
-        self._counter_caption = QPushButton(COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE])
+        self._counter_caption = QPushButton(COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE][0])
         self._counter_caption.setObjectName("CounterCaption")
         self._counter_caption.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # icon after
         self._counter_caption.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -4390,7 +4390,7 @@ class MainWindow(QMainWindow):
             game=snapshot.game_name or "",
             boss=snapshot.boss_name or "",
             count=big_number,
-            caption=f"{COUNTER_CAPTIONS.get(source, '').title()}  ·  "
+            caption=f"{COUNTER_CAPTIONS.get(source, ("",))[0].title()}  ·  "
             f"all-time {snapshot.total_deaths}",
             detection=self._detect_status_label.text(),
         )
@@ -4424,70 +4424,25 @@ class MainWindow(QMainWindow):
         """What the OBS page shows: the overlay window's content and look."""
         if not self._stream.running:
             return
-        overlay = self._overlay
-        settings = self._prefs
-        number = getattr(overlay, "_big_number", 0)
-        size = overlay._font_size
-        mode = settings.get(SETTING_OVERLAY_BG_MODE)
-        card = ""
-        if mode == "dark":
-            color = QColor(overlay._card_color)
-            card = f"rgba({color.red()},{color.green()},{color.blue()},{overlay._opacity:.2f})"
-        secondary = "#dddddd" if mode == "chroma" else overlay.secondary_color()
-        skull_px = round(size * overlay._skull_size / 100)
-        skull_key = (tier_index(number), overlay._text_color, skull_px)
+        look = self._overlay.look
+        state = look.stream_state(self._overlay_active())
         skull_png = None
-        if skull_key != self._stream_skull_key:
-            self._stream_skull_key = skull_key
-            art = skull_pixmap(number, skull_px, "#ececf1", overlay._text_color, 2.0)
+        if state["skull"] != self._stream_skull_key:
+            self._stream_skull_key = state["skull"]
+            art = skull_pixmap(look.number, look.skull_px, "#ececf1", look.text_color, 2.0)
             data = QByteArray()
             buffer = QBuffer(data)
             buffer.open(QIODevice.OpenModeFlag.WriteOnly)
             art.toImage().save(buffer, "PNG")
             skull_png = bytes(data)
-        frame, frame_png = "", None
-        if is_design(overlay.design):
-            look = abs(hash((overlay._count_style.word, overlay.design_style)))
-            frame = f"{overlay.design}-{number}-{int(overlay._show_skull)}-{look}"
-            if frame != self._stream_frame_key:
-                self._stream_frame_key = frame
-                frame_png = render_design_png(
-                    overlay.design, overlay._count_style.word, number,
-                    skull=overlay._show_skull, style=overlay.design_style,
-                )
-        self._stream.set_state(
-            {
-                "active": self._overlay_active(),
-                "number": number,
-                "count_html": overlay._count_style.html(number, size),
-                "game": overlay._game_label.text(),
-                "boss": overlay._boss_label.text(),
-                "caption": overlay._caption_label.text(),
-                "stats": overlay._stats_label.text(),
-                "show": {
-                    "game": overlay._show_game,
-                    "boss": overlay._show_boss,
-                    "caption": overlay._show_caption,
-                    "stats": overlay._show_stats,
-                    "skull": overlay._show_skull,
-                },
-                "align": overlay._align,
-                "font": overlay._font_family,
-                "bold": overlay._count_style.bold,
-                "spacing": overlay._count_style.letter_spacing,
-                "secondary": secondary,
-                "card": card,
-                "radius": overlay._corner_radius,
-                "padding": overlay._padding,
-                "shadow": overlay.text_edge,
-                "skull": f"{skull_key[0]}-{skull_px}-{overlay._text_color.lstrip('#')}",
-                "skull_px": skull_px,
-                "animate": True,
-                "frame": frame,
-            },
-            skull_png,
-            frame_png,
-        )
+        frame_png = None
+        if state["frame"] and state["frame"] != self._stream_frame_key:
+            self._stream_frame_key = state["frame"]
+            frame_png = render_design_png(
+                look.design, look.count_style.word, look.number,
+                skull=look.show_skull, style=look.design_style,
+            )
+        self._stream.set_state(state, skull_png, frame_png)
 
     def _on_overlay_shown(self, visible: bool) -> None:
         on = visible or self._overlay_hidden_local

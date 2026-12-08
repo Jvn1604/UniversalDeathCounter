@@ -22,13 +22,14 @@ from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# The big number's caption, by the "Big number shows" setting (the counter source).
+# The big number's caption, by the "Big number shows" setting (the counter source):
+# (in the app, short on the overlay and mini window).
 COUNTER_CAPTIONS = {
-    "session": "DEATHS THIS SESSION",
-    "boss": "DEATHS ON THIS BOSS",
-    "total": "ALL-TIME DEATHS",
-    "run": "DEATHS THIS RUN",
-    "save": "IN-GAME DEATHS (SAVE FILE)",
+    "session": ("DEATHS THIS SESSION", "THIS SESSION"),
+    "boss": ("DEATHS ON THIS BOSS", "THIS BOSS"),
+    "total": ("ALL-TIME DEATHS", "ALL-TIME"),
+    "run": ("DEATHS THIS RUN", "THIS RUN"),
+    "save": ("IN-GAME DEATHS (SAVE FILE)", "IN-GAME"),
 }
 
 
@@ -55,11 +56,12 @@ class CounterSnapshot:
             "save": self.save_deaths,
         }.get(source, self.session_deaths)
 
-    def caption_for(self, source: str) -> str:
-        """The big number's caption for a counter source."""
-        if source == "save" and self.save_cycle_only:
+    def caption_for(self, source: str, short: bool = False) -> str:
+        """The big number's caption for a counter source (``short``: overlay, mini window)."""
+        if source == "save" and self.save_cycle_only and not short:
             return "IN-GAME DEATHS THIS CYCLE"
-        return COUNTER_CAPTIONS.get(source, COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE])
+        full, brief = COUNTER_CAPTIONS.get(source, COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE])
+        return brief if short else full
 
 
 @dataclass(frozen=True, slots=True)

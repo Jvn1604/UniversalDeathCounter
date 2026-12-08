@@ -98,3 +98,10 @@ app offers it back (Resume, Save as Attempt, Discard). `CurrentRun`
 (`src/core/current_run.py`) owns it: loading, auto-save, crash recovery,
 auto-pause from what the game is doing, timer actions and the boss-kill split.
 The window only asks the player and shows the changes.
+
+**Overlay look**
+What the overlay shows and how, as plain values: the count and its caption,
+game, boss, stats, which parts are shown, colours, font, card, padding, and
+the skull or drawn design. `OverlayLook` (`src/overlay/look.py`) is built from
+the Settings and a Snapshot. The overlay window shows it, and the stream page
+(OBS Browser Source) is sent the same look, so the two can't drift apart.

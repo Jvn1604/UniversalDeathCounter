@@ -47,7 +47,8 @@ from src.overlay.designs import (
     paint_design,
     style_from_settings,
 )
-from src.ui.skulls import TIERS, skull_pixmap, tier_index
+from src.overlay.look import OverlayLook
+from src.ui.skulls import skull_pixmap
 from src.utils.constants import (
     SETTING_OVERLAY_ALIGN,
     SETTING_OVERLAY_COUNTER_SOURCE,
@@ -68,10 +69,6 @@ logger = get_logger(__name__)
 # Re-exported for existing importers.
 __all__ = ["CHROMA_GREEN", "DEFAULT_CARD_COLOR", "OverlayWindow", "available_screen_rects"]
 
-_CAPTIONS = {
-    "session": "THIS SESSION", "boss": "THIS BOSS", "total": "ALL-TIME", "run": "THIS RUN",
-    "save": "IN-GAME",
-}
 _SKULL_BODY = "#ececf1"
 _ALIGNMENTS = {
     "left": Qt.AlignmentFlag.AlignLeft,
@@ -119,6 +116,7 @@ class OverlayWindow(CaptureWindow):
         self._skull_art: QPixmap | None = None
 
         self._last_snapshot: CounterSnapshot | None = None
+        self._look = OverlayLook()  # what's shown, as plain values (the stream page's too)
 
         self.setMinimumSize(220, 110)
         self.resize(300, 160)
@@ -262,6 +260,11 @@ class OverlayWindow(CaptureWindow):
         return self._design_art
 
     @property
+    def look(self) -> OverlayLook:
+        """What the overlay shows now, as plain values."""
+        return self._look
+
+    @property
     def design(self) -> str:
         return self._design
 
@@ -296,6 +299,7 @@ class OverlayWindow(CaptureWindow):
         self._align = settings.get(SETTING_OVERLAY_ALIGN)
         self._design = settings.get(SETTING_OVERLAY_DESIGN)
         self._design_style = style_from_settings(settings)
+        self._look = OverlayLook.from_settings(settings)  # counts: update_counters below
         self._fit_design()
         self._restyle()
         if self._last_snapshot is not None:
@@ -327,19 +331,18 @@ class OverlayWindow(CaptureWindow):
             snapshot: The latest counter state.
         """
         self._last_snapshot = snapshot
-        big_number = snapshot.count_for(self._counter_source)
+        look = self._look = self._look.showing(snapshot)
+        big_number = look.number
 
-        self._game_label.setText(snapshot.game_name or "No Game Selected")
-        self._boss_label.setText(snapshot.boss_name or "")
+        self._game_label.setText(look.game)
+        self._boss_label.setText(look.boss)
         self._big_number = big_number
         style = self._count_style
         self._death_label.setText(
             style.html(big_number, self._font_size) if style.needs_html()
             else style.plain(big_number)
         )
-        caption = _CAPTIONS.get(self._counter_source, "DEATHS")
         if self._show_skull:
-            caption += f"  ·  {TIERS[tier_index(big_number)].name.upper()}"
             art = skull_pixmap(
                 big_number,
                 round(self._font_size * self._skull_size / 100),
@@ -350,9 +353,7 @@ class OverlayWindow(CaptureWindow):
             if art is not self._skull_art:  # only when the tier, size or color changes
                 self._skull_art = art
                 self._skull_label.setPixmap(art)
-        self._caption_label.setText(caption)
-        self._stats_label.setText(
-            f"Session {snapshot.session_deaths}  •  All-time {snapshot.total_deaths}"
-        )
+        self._caption_label.setText(look.caption)
+        self._stats_label.setText(look.stats)
         if is_design(self._design):
             self.update()
