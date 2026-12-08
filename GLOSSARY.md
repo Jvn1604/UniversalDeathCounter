@@ -105,3 +105,11 @@ game, boss, stats, which parts are shown, colours, font, card, padding, and
 the skull or drawn design. `OverlayLook` (`src/overlay/look.py`) is built from
 the Settings and a Snapshot. The overlay window shows it, and the stream page
 (OBS Browser Source) is sent the same look, so the two can't drift apart.
+
+**Overlay state**
+Whether the overlay is on, behind the other windows, or off. On: shown in
+front, with the player's Always on Top and Click-Through. Behind: still shown,
+so OBS keeps capturing it, but under every window, never on top, letting
+clicks through, whatever the player chose. Off: hidden. It's saved per
+profile. `OverlayState` (`src/overlay/state.py`) owns it and what each state
+forces on the window.

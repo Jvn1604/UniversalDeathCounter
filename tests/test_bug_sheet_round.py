@@ -69,7 +69,7 @@ def test_the_app_comes_back_as_it_was_left(tmp_path, monkeypatch) -> None:
     third = _open(tmp_path, monkeypatch)
     QApplication.processEvents()
     try:
-        assert third._overlay_hidden_local  # still behind the windows, still ON
+        assert third._overlay_state.behind  # still behind the windows, still ON
         assert third._overlay_nav.is_on()
     finally:
         third._quit_app()

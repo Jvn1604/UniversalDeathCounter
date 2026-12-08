@@ -104,11 +104,11 @@ def test_profile_overlay_state_is_followed(window) -> None:
     db.set_setting("overlay_state", "behind")
     window._apply_saved_settings()
     QApplication.processEvents()
-    assert window._overlay_hidden_local and window._overlay.isVisible()
+    assert window._overlay_state.behind and window._overlay.isVisible()
     db.set_setting("overlay_state", "on")
     window._apply_saved_settings()
     QApplication.processEvents()
-    assert not window._overlay_hidden_local and window._overlay.isVisible()
+    assert not window._overlay_state.behind and window._overlay.isVisible()
 
 
 def test_theme_refresh_doesnt_move_the_windows(window) -> None:

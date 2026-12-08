@@ -129,6 +129,8 @@ from src.hotkeys.hotkey_manager import HotkeyManager
 from src.overlay.designs import DESIGNS
 from src.overlay.designs import render_png as render_design_png
 from src.overlay.overlay_window import OverlayWindow, available_screen_rects
+from src.overlay.state import OFF as OVERLAY_OFF
+from src.overlay.state import OverlayState
 from src.themes.theme_manager import active_theme, apply_theme, outdated_themes, theme_info
 from src.ui import dashboard, icons
 from src.ui.about_window import AboutWindow
@@ -262,7 +264,6 @@ from src.utils.constants import (
     SETTING_OVERLAY_GEOMETRY,
     SETTING_OVERLAY_LOCKED,
     SETTING_OVERLAY_SHOW_SKULL,
-    SETTING_OVERLAY_STATE,
     SETTING_PHONE_REMOTE,
     SETTING_PHONE_REMOTE_KEY,
     SETTING_QUICK_START_HIDDEN,
@@ -467,9 +468,7 @@ class MainWindow(QMainWindow):
         i18n.install(self._prefs.get(SETTING_LANGUAGE))  # before any text
         self._overlay = OverlayWindow()
         self._overlay.menu_requested.connect(self._overlay_context_menu)
-        # "Hide From My Screen": the window is hidden but the overlay stays ON,
-        # so the stream page (OBS Browser Source) keeps showing it.
-        self._overlay_hidden_local = False
+        self._overlay_state = OverlayState(self._overlay, self._prefs)  # on, behind or off
         self._stream = StreamOverlay(self)
         self._stream_skull_key = ""
         self._wanted_places: dict = {}  # window -> its saved place, while that display is away
@@ -3231,14 +3230,12 @@ class MainWindow(QMainWindow):
             and settings.get(SETTING_FEATURE_TIMER)
         )
         self._place_window(self._overlay, settings.get(SETTING_OVERLAY_GEOMETRY))
-        # On, behind the windows, or off, as this profile left it.
-        state = settings.get(SETTING_OVERLAY_STATE)
-        if state == "behind" and not self._overlay_hidden_local:
-            QTimer.singleShot(0, lambda: self._hide_overlay_from_screen(announce=False))
-        elif state == "on" and (self._overlay_hidden_local or not self._overlay.isVisible()):
-            QTimer.singleShot(0, self._restore_overlay_window)
-        elif state not in ("on", "behind") and self._overlay_active():
-            self._turn_overlay_off()
+        # On, behind the windows, or off, as this profile left it: shown a tick
+        # later, once the window is placed; off at once.
+        if self._overlay_state.saved == OVERLAY_OFF:
+            self._restore_overlay()
+        else:
+            QTimer.singleShot(0, self._restore_overlay)
 
     def _apply_appearance(self, settings: Settings) -> None:
         """Theme, colors, fonts and backgrounds of every window (also the Settings preview)."""
@@ -3280,13 +3277,7 @@ class MainWindow(QMainWindow):
         self._push_stream_state()
         self._timer_window.apply_display_settings(settings)
         self._mini.apply_display_settings(settings)
-        if not self._overlay_hidden_local:  # behind the windows: it stays as it is
-            self._overlay.set_always_on_top(
-                settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP)
-            )
-            self._overlay.set_click_through(
-                settings.get(SETTING_OVERLAY_CLICK_THROUGH)
-            )
+        self._overlay_state.apply_flags(settings)
         self._overlay.set_locked(settings.get(SETTING_OVERLAY_LOCKED))
         if self._click_through_action is not None:
             self._click_through_action.setChecked(
@@ -3955,6 +3946,8 @@ class MainWindow(QMainWindow):
         self._counter_manager = opened.counter
         self._statistics_service = opened.statistics
         self._prefs = opened.settings  # the player's settings (self._settings is its page)
+        if hasattr(self, "_overlay_state"):  # made with the overlay, after the first profile
+            self._overlay_state.settings = opened.settings
         self._current_run = CurrentRun(opened.database, opened.settings)
 
     @property
@@ -4418,7 +4411,7 @@ class MainWindow(QMainWindow):
         return self._stream.url()
 
     def _overlay_active(self) -> bool:
-        return self._overlay.isVisible() or self._overlay_hidden_local
+        return self._overlay_state.active
 
     def _push_stream_state(self) -> None:
         """What the OBS page shows: the overlay window's content and look."""
@@ -4445,7 +4438,7 @@ class MainWindow(QMainWindow):
         self._stream.set_state(state, skull_png, frame_png)
 
     def _on_overlay_shown(self, visible: bool) -> None:
-        on = visible or self._overlay_hidden_local
+        on = visible or self._overlay_state.behind
         self._overlay_nav.set_on(on)
         if self._tray_overlay_action is not None:
             self._tray_overlay_action.setChecked(on)
@@ -4459,14 +4452,8 @@ class MainWindow(QMainWindow):
         clicks through; OBS's Window Capture keeps capturing it, and the
         Browser Source page shows it too.
         """
-        if not self._overlay.isVisible():
-            self._overlay.show()
-        self._overlay_hidden_local = True
-        self._overlay.set_always_on_top(False)
-        self._overlay.set_click_through(True)
-        self._overlay.lower()
+        self._overlay_state.put_behind()
         self._stream.url() or self._set_stream_overlay(True)
-        self._prefs.set(SETTING_OVERLAY_STATE, "behind")
         self._on_overlay_shown(True)
         if announce:
             self._toast.show_message(
@@ -4474,23 +4461,15 @@ class MainWindow(QMainWindow):
                 self._toggle_overlay, seconds=6, icon="eye-off",
             )
 
-    def _restore_overlay_window(self) -> None:
-        """Back in front, with the player's own on-top and click-through choices."""
-        self._overlay_hidden_local = False
-        settings = self._prefs
-        self._overlay.set_always_on_top(
-            settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP)
-        )
-        self._overlay.set_click_through(
-            settings.get(SETTING_OVERLAY_CLICK_THROUGH)
-        )
-        self._overlay.show()
-        self._overlay.raise_()
+    def _restore_overlay(self) -> None:
+        """On, behind or off, as the profile left it."""
+        self._overlay_state.restore()
+        if self._overlay_state.behind:
+            self._stream.url() or self._set_stream_overlay(True)
+        self._on_overlay_shown(self._overlay_state.active)
 
     def _turn_overlay_off(self) -> None:
-        self._overlay_hidden_local = False
-        self._overlay.hide()
-        self._prefs.set(SETTING_OVERLAY_STATE, "off")
+        self._overlay_state.turn_off()
         self._on_overlay_shown(False)
 
     def _deaths_txt_path(self) -> Path:
@@ -4849,17 +4828,9 @@ class MainWindow(QMainWindow):
         self._update_hotkey_labels(bindings, pads)
 
     def _toggle_overlay(self) -> None:
-        if self._overlay_hidden_local:  # behind other windows: bring it back in front
-            self._restore_overlay_window()
-        elif self._overlay.isVisible():
-            self._turn_overlay_off()
-            return
-        else:
-            self._overlay.show()
-            self._overlay.raise_()
-        self._overlay.keep_on_screen()
-        self._prefs.set(SETTING_OVERLAY_STATE, "on")
-        self._on_overlay_shown(True)
+        """Behind: back in front. On: off. Off: on."""
+        self._overlay_state.toggle()
+        self._on_overlay_shown(self._overlay_state.active)
 
     def _overlay_context_menu(self, position: QPoint) -> None:
         """The overlay's right-click menu: count, change its look, place it."""
