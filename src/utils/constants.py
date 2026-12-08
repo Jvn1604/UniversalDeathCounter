@@ -358,3 +358,12 @@ DETECTION_MODE_LOG: str = "log"  # death lines appended to a game log file
 # UI styling
 # --------------------------------------------------------------------------
 ACCENT_COLOR: str = "#ff4d4d"
+
+# What the game is doing (the screen watcher reports it), for the speedrun timer's auto-pause.
+ACTIVITY_WAITING = "waiting"  # not started yet
+ACTIVITY_PLAYING = "playing"
+ACTIVITY_LOADING = "loading"  # black / near-black screen, or no window yet
+ACTIVITY_PAUSE_SCREEN = "pause_screen"  # one of the saved pause screens
+ACTIVITY_NOT_RESPONDING = "not_responding"
+ACTIVITY_BACKGROUND = "background"  # minimized or another window in front
+ACTIVITY_CLOSED = "closed"  # was running, process gone (quit or crash)

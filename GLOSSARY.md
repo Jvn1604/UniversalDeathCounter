@@ -89,3 +89,12 @@ Boss, timer Split... An action is live only while its feature is on (the death
 counter's with the death counter, the timer's with the timer). `Controls`
 (`src/core/controls.py`) decides which actions are live and which keys and
 combos to listen for; the keyboard, controller and phone all ask it first.
+
+**Run**
+One speedrun attempt of a game, from Start to Reset or the last split. The
+current run is kept when the player picks another game mid-run, and stored as
+an attempt when it ends. While it's going it's auto-saved, so after a crash the
+app offers it back (Resume, Save as Attempt, Discard). `CurrentRun`
+(`src/core/current_run.py`) owns it: loading, auto-save, crash recovery,
+auto-pause from what the game is doing, timer actions and the boss-kill split.
+The window only asks the player and shows the changes.

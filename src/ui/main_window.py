@@ -79,6 +79,7 @@ from PySide6.QtWidgets import (
 from src.core import game_profiles
 from src.core.controls import RUN_ONLY_ACTIONS, Controls
 from src.core.counter_manager import COUNTER_CAPTIONS, CounterSnapshot
+from src.core.current_run import Acted, CurrentRun
 from src.core.settings import ARTWORK_MISSING, ARTWORK_PATH, Settings
 from src.core.speedrun import (
     AHEAD,
@@ -94,11 +95,6 @@ from src.core.speedrun import (
 )
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
 from src.detection.death_watcher import (
-    ACTIVITY_BACKGROUND,
-    ACTIVITY_CLOSED,
-    ACTIVITY_LOADING,
-    ACTIVITY_NOT_RESPONDING,
-    ACTIVITY_PAUSE_SCREEN,
     DeathWatcher,
 )
 from src.detection.game_window import (
@@ -227,7 +223,6 @@ from src.utils.constants import (
     OPTION_SCREEN_DISPLAY,
     SAVES_DIR,
     SETTING_BOSS_AUTO_ADVANCE,
-    SETTING_BOSS_AUTO_SPLIT,
     SETTING_CHECK_UPDATES,
     SETTING_CONFIRM_CLOSE,
     SETTING_DEATHS_TXT_ENABLED,
@@ -275,15 +270,7 @@ from src.utils.constants import (
     SETTING_STREAM_OVERLAY,
     SETTING_THEME,
     SETTING_TIMER_AUTOSAVE,
-    SETTING_TIMER_COMPARISON,
-    SETTING_TIMER_DIGITS,
     SETTING_TIMER_GEOMETRY,
-    SETTING_TIMER_METHOD,
-    SETTING_TIMER_PAUSE_BACKGROUND,
-    SETTING_TIMER_PAUSE_LOADING,
-    SETTING_TIMER_PAUSE_NOT_RESPONDING,
-    SETTING_TIMER_PAUSE_ON_CLOSE,
-    SETTING_TIMER_PAUSE_SCREENS,
     SETTING_TIMER_VISIBLE,
     SETTING_UI_BG_DIM,
     SETTING_UI_BG_IMAGE,
@@ -323,13 +310,6 @@ _GAME_LAUNCH_POLL_MS = 3000
 _AUTOSAVE_MS = 10_000  # a run in progress is saved this often (crash recovery)
 _PROGRESS_SAVE_MS = 5 * 60_000  # the auto-save file (save_files) is rewritten this often
 _UPDATE_RECHECK_MS = 6 * 60 * 60 * 1000  # while open, look for a new version this often
-# What makes the speedrun timer's game time stop: (reason shown, setting).
-_GAME_TIME_PAUSES = {
-    ACTIVITY_LOADING: ("Loading", SETTING_TIMER_PAUSE_LOADING),
-    ACTIVITY_PAUSE_SCREEN: ("Game paused", SETTING_TIMER_PAUSE_SCREENS),
-    ACTIVITY_NOT_RESPONDING: ("Game not responding", SETTING_TIMER_PAUSE_NOT_RESPONDING),
-    ACTIVITY_BACKGROUND: ("Game in background", SETTING_TIMER_PAUSE_BACKGROUND),
-}
 # Timer page buttons: (label, icon).
 _TIMER_BUTTONS = {
     "split": ("Start / Split", "flag"),
@@ -509,7 +489,6 @@ class MainWindow(QMainWindow):
         self._timer_window = TimerWindow()
         self._timer_window.action_requested.connect(self._on_timer_window_action)
         self._timer_window.geometry_changed.connect(lambda: self._place_save.start())
-        self._speedrun: SpeedrunController | None = None
         self._death_watcher = DeathWatcher(parent=self)
         self._save_watcher = SaveWatcher(self)
         self._save_watcher.count_changed.connect(self._on_save_count_changed)
@@ -521,10 +500,6 @@ class MainWindow(QMainWindow):
         self._run_keys_active = False  # see RUN_ONLY_ACTIONS
         self._update_page_url = ""
         self._update_version = ""
-        # True once this session has written a crash-recovery snapshot. Until
-        # then a snapshot in the settings belongs to a crashed earlier run,
-        # waiting for the recovery prompt, and must not be cleared.
-        self._autosave_written = False
         self._menu_icons: list[tuple[QAction, str]] = []  # re-tinted with the theme
         self._guide: GuideDialog | None = None
         # Home's charts and the guide's checklist: refreshed once after a burst of changes.
@@ -2807,14 +2782,8 @@ class MainWindow(QMainWindow):
         deaths = self._database.get_boss_deaths(boss_id)
         settings = self._prefs
 
-        split = (
-            settings.get(SETTING_BOSS_AUTO_SPLIT)
-            and self._speedrun is not None
-            and self._speedrun.game_id == game_id
-            and self._speedrun.timer.state == RUNNING
-        )
-        if split:
-            self._timer_action("split")
+        split = self._current_run.split_on_boss_kill(game_id)
+        self._show_acted(split, "split")
 
         self._reload_bosses(game_id)  # show it beaten, still on this boss
         if settings.get(SETTING_BOSS_AUTO_ADVANCE):
@@ -3963,14 +3932,7 @@ class MainWindow(QMainWindow):
                 self._database, game_id, self._session_manager.current_session_id)
             if self._counter_manager.current_game_id == game_id else None
         )
-        controller = self._speedrun
-        run = (
-            controller.timer.snapshot()
-            if controller is not None and controller.game_id == game_id
-            and controller.timer.state not in (IDLE, FINISHED)
-            else None
-        )
-        return session_start, run
+        return session_start, self._current_run.snapshot_of(game_id)
 
     def _carry_on(self, game_id: int, session_start: str | None, run: dict | None) -> None:
         """In the game's new profile: the same session and run as before the move."""
@@ -3982,7 +3944,6 @@ class MainWindow(QMainWindow):
         if run is not None:
             try:
                 self._resume_recovered_run(game_id, SpeedrunTimer.restore(run))
-                self._autosave()
             except (ValueError, KeyError, TypeError):
                 logger.warning("The run in progress couldn't be carried over")
 
@@ -3994,6 +3955,12 @@ class MainWindow(QMainWindow):
         self._counter_manager = opened.counter
         self._statistics_service = opened.statistics
         self._prefs = opened.settings  # the player's settings (self._settings is its page)
+        self._current_run = CurrentRun(opened.database, opened.settings)
+
+    @property
+    def _speedrun(self) -> SpeedrunController | None:
+        """The run's timer controller (None before a game's timer is loaded)."""
+        return self._current_run.controller
 
     def _switch_profile(self, name: str) -> None:
         if name == self._profile_manager.active_profile:
@@ -4233,11 +4200,9 @@ class MainWindow(QMainWindow):
         if not self.isActiveWindow() and self._prefs.get(SETTING_DETECT_FLASH):
             self._overlay.flash()  # a key pressed in the game: proof it counted
         if self._speedrun is not None:
-            self._speedrun.add_deaths(
+            self._current_run.add_deaths(
                 self._counter_manager.current_game_id, counted.session_change
             )
-            if self._speedrun.running:
-                self._autosave()
             self._timer_window.refresh()
             snapshot = self._counter_manager.get_snapshot()  # the run's count moved too
         self._apply_snapshot(snapshot)
@@ -4395,10 +4360,7 @@ class MainWindow(QMainWindow):
 
     def _run_deaths(self, game_id: int) -> int:
         """Deaths in ``game_id``'s speedrun in progress (0 when no run is going)."""
-        controller = self._speedrun
-        if controller is None or controller.game_id != game_id:
-            return 0
-        return controller.timer.deaths if controller.timer.state != IDLE else 0
+        return self._current_run.deaths_in(game_id)
 
     def _apply_snapshot(self, snapshot: CounterSnapshot) -> None:
         self._save_watcher.note_deaths(snapshot.total_deaths)
@@ -4597,14 +4559,7 @@ class MainWindow(QMainWindow):
         game_id = self._counter_manager.current_game_id
         game = self._database.get_game(game_id) if game_id is not None else None
         if game is not None:
-            controller = self._speedrun
-            run = (
-                controller.timer.snapshot()
-                if controller is not None
-                and controller.game_id == game_id
-                and controller.timer.state not in (IDLE, FINISHED)
-                else None
-            )
+            run = self._current_run.snapshot_of(game_id)
             data[save_files.RESUME_KEY] = {
                 "game_id": game_id,
                 "game_name": game["name"],
@@ -4736,7 +4691,6 @@ class MainWindow(QMainWindow):
         if run:
             try:
                 self._resume_recovered_run(game_id, SpeedrunTimer.restore(run))
-                self._autosave()
             except (ValueError, KeyError, TypeError):
                 logger.warning("The save's speedrun run couldn't be restored")
         self._write_progress_autosave()
@@ -4926,7 +4880,7 @@ class MainWindow(QMainWindow):
         self._apply_features()
         self._apply_appearance(self._prefs)
         if self._speedrun is not None:
-            self._apply_timer_options(self._speedrun)
+            self._current_run.apply_options()
             self._timer_window.set_controller(self._speedrun)
         self._configure_detection()
         self._on_settings_changed_hotkeys()
@@ -5058,113 +5012,32 @@ class MainWindow(QMainWindow):
     # Speedrun timer
     # ----------------------------------------------------------------
     def _load_speedrun(self, force: bool = False) -> None:
-        """
-        Point the timer at the current game's splits and attempts.
-
-        A run already going for this game is kept (re-selecting the game
-        mustn't reset it), and so is one for another game, so switching
-        games mid-run doesn't lose it. ``force`` reloads anyway (new splits).
-        """
+        """Point the timer at the selected game (a run that's going is kept, see CurrentRun)."""
         game_id = self._counter_manager.current_game_id
-        current = self._speedrun
-        if current is not None and not force:
-            orphaned = (
-                current.game_id is not None
-                and self._database.get_game(current.game_id) is None
-            )
-            if not orphaned and (current.game_id == game_id or current.running):
-                return
-        self._end_speedrun()
-        names = self._database.get_speedrun_splits(game_id) if game_id else []
-        controller = SpeedrunController(
-            game_id=game_id,
-            game_name=self._game_combo.currentText() if game_id else "",
-            split_names=names,
-            runs=[],
-            attempts=self._database.count_speedrun_attempts(game_id) if game_id else 0,
-            store=self._store_speedrun_run,
-        )
-        if game_id is not None:
-            # Same split names as the controller resolved ("Finish" if none).
-            controller.set_runs(
-                self._database.get_speedrun_runs(game_id, controller.timer.split_names)
-            )
-        self._apply_timer_options(controller)
-        self._speedrun = controller
-        self._timer_window.set_controller(controller)
-        self._sync_run_hotkeys()
-
-    def _apply_timer_options(self, controller: SpeedrunController) -> None:
-        settings = self._prefs
-        try:
-            digits = int(settings.get(SETTING_TIMER_DIGITS))
-        except ValueError:
-            digits = 2
-        controller.set_options(
-            settings.get(SETTING_TIMER_METHOD),
-            settings.get(SETTING_TIMER_COMPARISON),
-            digits,
-        )
+        if self._current_run.load(game_id, self._game_combo.currentText(), force):
+            self._timer_window.set_controller(self._speedrun)
+            self._sync_run_hotkeys()
 
     def _end_speedrun(self) -> None:
         """Save the attempt in progress (if any), e.g. before closing or switching."""
-        if self._speedrun is not None:
-            self._speedrun.reset()
-            self._speedrun = None
-            self._timer_window.set_controller(None)
-        self._clear_autosave()
-
-    def _clear_autosave(self) -> None:
-        """Drop this session's crash snapshot (the run was stored properly)."""
-        if self._autosave_written:
-            self._prefs.set(SETTING_TIMER_AUTOSAVE, "")
-            self._autosave_written = False
-
-    def _store_speedrun_run(self, game_id: int, run) -> None:
-        """Save an attempt, unless its game was deleted meanwhile."""
-        if self._database.get_game(game_id) is None:
-            logger.info("Not saving a run of deleted game id=%s", game_id)
-            return
-        self._database.add_speedrun_run(game_id, run)
+        self._current_run.end()
+        self._timer_window.set_controller(None)
 
     def _timer_needs_watching(self, game_id: int) -> bool:
         """Whether a run in progress needs the game window watched for auto-pause."""
-        controller = self._speedrun
-        if (
-            controller is None
-            or not controller.running
-            or controller.game_id != game_id
-            or not self._detection(game_id).has_source
-            or not detection_available()
-        ):
-            return False
-        settings = self._prefs
-        keys = [key for _reason, key in _GAME_TIME_PAUSES.values()]
-        keys.append(SETTING_TIMER_PAUSE_ON_CLOSE)
-        return any(settings.get(key) for key in keys)
+        return (
+            self._current_run.needs_watching(game_id)
+            and self._detection(game_id).has_source
+            and detection_available()
+        )
 
     def _on_game_activity(self, game_id: int, activity: str) -> None:
         """Auto-pause the speedrun timer from what the game is doing."""
-        controller = self._speedrun
-        if controller is None or controller.game_id != game_id or not controller.running:
-            return
-        settings = self._prefs
-        if activity == ACTIVITY_CLOSED:
-            controller.set_game_paused("")
-            if (
-                settings.get(SETTING_TIMER_PAUSE_ON_CLOSE)
-                and controller.timer.state == RUNNING
-            ):
-                controller.timer.toggle_pause()
-                self._notify(
-                    "The game closed or crashed, so the timer is paused. "
-                    "Resume it with the pause key when you're back in."
-                )
-        else:
-            reason, key = _GAME_TIME_PAUSES.get(activity, ("", ""))
-            enabled = bool(key) and settings.get(key)
-            controller.set_game_paused(reason if enabled else "")
-        self._autosave()
+        if self._current_run.on_game_activity(game_id, activity):
+            self._notify(
+                "The game closed or crashed, so the timer is paused. "
+                "Resume it with the pause key when you're back in."
+            )
         self._timer_window.refresh()
 
     def _note(self, text: str, icon: str = "info", label: str = "", action=None) -> None:
@@ -5195,43 +5068,21 @@ class MainWindow(QMainWindow):
     # Auto-save / crash recovery ------------------------------------------
     def _autosave(self) -> None:
         """Save a snapshot of the run in progress (cleared once it's stored)."""
-        controller = self._speedrun
-        if controller is not None and controller.timer.state != IDLE:
-            data = {
-                "game_id": controller.game_id,
-                "game_name": controller.game_name,
-                "saved_at": time.time(),
-                **controller.timer.snapshot(),
-            }
-            self._prefs.set(SETTING_TIMER_AUTOSAVE, json.dumps(data))
-            self._autosave_written = True
-        else:
-            self._clear_autosave()
+        self._current_run.autosave()
 
     def _offer_run_recovery(self) -> None:
         """After a crash, offer the run that was in progress back."""
-        raw = self._prefs.get(SETTING_TIMER_AUTOSAVE)
-        if not raw:
+        recovery = self._current_run.recovery()
+        if recovery is None:
             return
-        try:
-            data = json.loads(raw)
-            game_id = int(data["game_id"])
-            timer = SpeedrunTimer.restore(data)
-        except (ValueError, KeyError, TypeError):
-            logger.warning("Discarding an unreadable auto-saved run")
-            self._prefs.set(SETTING_TIMER_AUTOSAVE, "")
-            return
-        game = self._database.get_game(game_id)
-        if game is None:
-            self._prefs.set(SETTING_TIMER_AUTOSAVE, "")
-            return
+        timer = recovery.timer
         done = sum(1 for t in timer.split_times if t is not None)
         pause_key = self._hotkey_bindings().get("timer_pause_key", "").upper() or "Pause"
         box = QMessageBox(self)
         box.setWindowTitle("Recover Run")
         box.setIcon(QMessageBox.Icon.Question)
         box.setText(
-            f"A {game['name']} run was still going when {APP_SHORT_NAME} last closed "
+            f"A {recovery.game_name} run was still going when {APP_SHORT_NAME} last closed "
             "unexpectedly.\n\n"
             f"Time {format_time(timer.elapsed_ms())}   •   "
             f"Split {done + 1 if timer.state != FINISHED else done}/{len(timer.split_names)}   •   "
@@ -5244,27 +5095,20 @@ class MainWindow(QMainWindow):
         box.exec()
         clicked = box.clickedButton()
         if clicked is resume:
-            self._resume_recovered_run(game_id, timer)
+            self._resume_recovered_run(recovery.game_id, timer)
             return
         if clicked is keep:
-            record = timer.reset()
-            if record is not None:
-                self._database.add_speedrun_run(game_id, record)
-        self._prefs.set(SETTING_TIMER_AUTOSAVE, "")
-        if self._speedrun is not None and self._speedrun.game_id == game_id:
-            self._load_speedrun(force=True)  # new attempt count / history
+            self._current_run.keep_as_attempt(recovery)
+        else:
+            self._current_run.discard_recovery(recovery)
+        self._timer_window.set_controller(self._speedrun)
 
     def _resume_recovered_run(self, game_id: int, timer: SpeedrunTimer) -> None:
         index = self._game_combo.findData(game_id)
         if index >= 0 and self._game_combo.currentIndex() != index:
             self._game_combo.setCurrentIndex(index)  # loads that game's timer
-        if self._speedrun is None or self._speedrun.game_id != game_id:
-            self._load_speedrun(force=True)
-        controller = self._speedrun
-        if controller is None:
-            return
-        controller.set_runs(self._database.get_speedrun_runs(game_id, timer.split_names))
-        controller.restore_timer(timer)
+        self._current_run.resume(game_id, self._game_combo.currentText(), timer)
+        self._timer_window.set_controller(self._speedrun)
         if not self._timer_window.isVisible():
             self._toggle_timer_window()
         self._timer_window.refresh()
@@ -5272,31 +5116,22 @@ class MainWindow(QMainWindow):
         self._sync_run_hotkeys()
 
     def _timer_action(self, action: str) -> None:
-        controller = self._speedrun
-        # Also reached from a boss kill's auto-split, not only from keys: check here too.
-        if (controller is None or controller.game_id is None
-                or not Controls(self._prefs).allowed(f"timer_{action}")):
+        self._show_acted(
+            self._current_run.act(action, self._counter_manager.current_game_id), action
+        )
+
+    def _show_acted(self, acted: Acted | None, action: str) -> None:
+        """Show what a timer action changed."""
+        if acted is None:
             return
-        timer = controller.timer
-        handlers = {
-            "split": controller.split,
-            "pause": timer.toggle_pause,
-            "reset": controller.reset,
-            "undo": timer.undo_split,
-            "skip": timer.skip_split,
-        }
-        was_running = controller.running
-        handlers[action]()
-        if action == "split" and controller.is_new_pb():
-            total = format_time(controller.timer.elapsed_ms(controller.method), 2)
-            self._notify(f"New personal best! {total}", 8000)
-        if action == "reset" and controller.game_id != self._counter_manager.current_game_id:
+        if acted.new_pb_ms is not None:
+            self._notify(f"New personal best! {format_time(acted.new_pb_ms, 2)}", 8000)
+        if acted.other_game_ended:
             self._load_speedrun()  # the finished-with game's run is saved; follow the UI
         if action == "split" and not self._timer_window.isVisible():
             self._toggle_timer_window()  # starting a run shows the timer
-        if controller.running != was_running:
+        if acted.started_or_stopped:
             self._configure_detection()  # start/stop watching for loads and crashes
-        self._autosave()
         self._timer_window.refresh()
         self._refresh_timer_page()
         self._sync_run_hotkeys()

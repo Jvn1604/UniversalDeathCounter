@@ -43,6 +43,15 @@ from src.detection.matchers import (
     pixel_boxes,
 )
 from src.detection.obs_client import ObsClient, ObsError
+from src.utils.constants import (  # what the game is doing (see constants.py)
+    ACTIVITY_BACKGROUND,
+    ACTIVITY_CLOSED,
+    ACTIVITY_LOADING,
+    ACTIVITY_NOT_RESPONDING,
+    ACTIVITY_PAUSE_SCREEN,
+    ACTIVITY_PLAYING,
+    ACTIVITY_WAITING,
+)
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_WINDOWS
 
@@ -84,14 +93,6 @@ _FULL_FRAME_INTERVAL: float = 1.0
 _FULL_FRAME_INTERVAL_MATCHING: float = 2.0
 
 
-# What the game is doing, reported for the speedrun timer's auto-pause.
-ACTIVITY_WAITING = "waiting"  # not started yet
-ACTIVITY_PLAYING = "playing"
-ACTIVITY_LOADING = "loading"  # black / near-black screen, or no window yet
-ACTIVITY_PAUSE_SCREEN = "pause_screen"  # one of the saved pause screens
-ACTIVITY_NOT_RESPONDING = "not_responding"
-ACTIVITY_BACKGROUND = "background"  # minimized or another window in front
-ACTIVITY_CLOSED = "closed"  # was running, process gone (quit or crash)
 # Consecutive frames needed before a loading / pause screen counts.
 _LOADING_FRAMES: int = 3
 _PAUSE_SCREEN_FRAMES: int = 2
