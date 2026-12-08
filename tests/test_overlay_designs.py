@@ -126,5 +126,5 @@ def test_the_skull_can_be_switched_off(window, monkeypatch) -> None:
     window._set_stream_overlay(True)
     assert "-1-" in window._stream.state()["frame"]
     window._set_overlay_setting("overlay_show_skull", "false")  # unticked
-    assert not window._overlay._show_skull
+    assert not window._overlay.look.show_skull
     assert window._stream.state()["frame"].startswith("neon-0-0-")
