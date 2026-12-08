@@ -6,6 +6,13 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+### Fixed
+- **One odd saved setting could stop Settings from opening.** Every setting now
+  has one type, default and range: an unreadable value uses the default, and a
+  number out of range is pulled back in.
+- **Settings that were never saved now use one default everywhere.** Before,
+  some places assumed a different default for the same setting after an Undo.
+
 ## [3.0.1] - 2026-12-08
 
 ### Added

@@ -14,6 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QSize  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QPixmap  # noqa: E402
 
+from src.core.settings import Settings
 from src.themes.theme_manager import customize_stylesheet, load_stylesheet  # noqa: E402
 from src.utils.backgrounds import (  # noqa: E402
     MAX_IMAGE_SIDE,
@@ -92,7 +93,7 @@ def test_overlay_applies_font_colors_image_and_outline(tmp_path) -> None:
 
     image = import_background(_image(tmp_path / "card.png", 600, 300), tmp_path / "bg")
     overlay = OverlayWindow()
-    overlay.apply_display_settings(
+    overlay.apply_display_settings(Settings(
         {
             "overlay_bg_mode": "image",
             "overlay_background_image": str(image),
@@ -102,7 +103,7 @@ def test_overlay_applies_font_colors_image_and_outline(tmp_path) -> None:
             "overlay_corner_radius": "30",
             "overlay_text_outline": "true",
         }
-    )
+    ))
     assert overlay._bg_image is not None
     assert overlay._corner_radius == 30
     assert overlay._card_color == QColor("#223344")
@@ -112,7 +113,8 @@ def test_overlay_applies_font_colors_image_and_outline(tmp_path) -> None:
     overlay.resize(280, 150)
     overlay.grab()  # paints the image mode without errors
 
-    overlay.apply_display_settings({"overlay_text_outline": "false", "overlay_card_color": "bad"})
+    overlay.apply_display_settings(
+        Settings({"overlay_text_outline": "false", "overlay_card_color": "bad"}))
     assert overlay._death_label.graphicsEffect() is None
     assert overlay._card_color == QColor("#141416")  # invalid color → default
     overlay.close()

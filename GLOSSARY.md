@@ -73,3 +73,12 @@ opens at start, giving a new game its own profile, creating and deleting
 profiles, opening one's database and services, its artwork folder, and which
 other profile owns a running game's .exe. `ProfileManager` is only the list of
 names and files.
+
+**Setting**
+One choice the player keeps (a key, a colour, a feature switch, where a window
+was), with a kind (on/off, number with a range, text, colour, choice) and a
+default. Every setting is listed once in the table in `src/core/settings.py`;
+`Settings` is the only code that reads or writes the stored text. A setting
+that was never saved, or holds something unreadable, is its default; only
+what the player saved is stored, so Undo, Reset and copying settings to
+another profile work on what's stored.

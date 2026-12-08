@@ -56,7 +56,7 @@ def test_overlay_settings_change_the_count(window) -> None:
     window._database.set_setting("overlay_separator", ":")
     window._database.set_setting("overlay_word_color", "#33ccff")
     window._database.set_setting("overlay_word_after", "false")
-    window._apply_appearance(window._database.get_all_settings())
+    window._apply_appearance(window._prefs)
     window._on_increment()
     assert window._overlay.count_text() == "DEATH: 1"
     assert "#33ccff" in window._overlay._death_label.text()
@@ -88,16 +88,17 @@ def test_save_shows_a_toast_with_undo(window) -> None:
 
     window._show_page(_PAGE_SETTINGS)
     settings = window._settings
-    db = window._database
-    assert db.get_setting("confirm_close") == "true"
+    prefs = window._prefs
+    assert prefs.get("confirm_close") is True  # the default: nothing stored yet
     settings._confirm_close_check.setChecked(False)
     settings._save()
-    assert db.get_setting("confirm_close") == "false"
+    assert prefs.get("confirm_close") is False
     toast = window._toast
     assert toast.isVisibleTo(window) and "saved" in toast._text.text()
     assert toast.action.text().startswith("Undo (5")
     toast.action.click()  # Undo
-    assert db.get_setting("confirm_close") == "true"
+    assert prefs.get("confirm_close") is True  # first saved by that Save: back to default
+    assert "confirm_close" not in prefs.stored()
     assert settings._confirm_close_check.isChecked()
     assert not settings.has_changes()
 

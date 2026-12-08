@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.counter_manager import CounterSnapshot
+from src.core.settings import Settings
 from src.database.database import Database
 from src.hotkeys.conflicts import ERROR, WARNING, Conflict, find_conflicts, has_errors
 from src.hotkeys.gamepad import GamepadManager, combo_label, controllers_supported
@@ -54,8 +55,6 @@ from src.utils import i18n, startup
 from src.utils.backgrounds import IMAGE_FILTER, import_background
 from src.utils.constants import (
     CONTROL_ACTIONS,
-    DEFAULT_COUNTER_SOURCE,
-    DEFAULT_TEXT_EDGE,
     FEATURES,
     SETTING_BOSS_AUTO_ADVANCE,
     SETTING_BOSS_AUTO_SPLIT,
@@ -378,7 +377,7 @@ class SettingsWindow(QDialog):
         self._embedded = embedded
         if embedded:
             self.setWindowFlags(Qt.WindowType.Widget)
-        self._database = database
+        self._prefs = Settings(database)
         self._gamepad = gamepad
         self._hotkeys = hotkeys  # probes whether keys are taken by other programs
         self._availability: dict[str, bool] = {}
@@ -495,7 +494,7 @@ class SettingsWindow(QDialog):
 
     def reload_if_changed(self) -> None:
         """Reload only when a setting changed elsewhere (reloading every visit is slow)."""
-        if self._database.get_all_settings() != self._loaded_settings or self.previewed:
+        if self._prefs.stored() != self._loaded_settings or self.previewed:
             self.reload()
 
     def set_tab(self, tab: int) -> None:
@@ -980,9 +979,8 @@ class SettingsWindow(QDialog):
         self.preview_changed.emit(self._look_values())
 
     def _update_overlay_preview(self) -> None:
-        settings = self._database.get_all_settings()
-        settings.update(self._look_values())
-        self._overlay_preview.apply_display_settings(settings)
+        self._overlay_preview.apply_display_settings(
+            Settings({**self._prefs.stored(), **self._look_values()}))
 
     def _look_values(self) -> dict[str, str]:
         """The look settings as the form has them now (strings, like the settings table)."""
@@ -1303,115 +1301,107 @@ class SettingsWindow(QDialog):
     # Data binding
     # ----------------------------------------------------------------
     def _load_current_values(self) -> None:
-        self._loaded_settings = self._database.get_all_settings()
-        settings = self._database.get_all_settings()
+        self._loaded_settings = self._prefs.stored()
+        settings = self._prefs
 
-        self._gallery.set_theme(settings.get(SETTING_THEME, "dark"))
-        self._ui_text_color.set_color(settings.get(SETTING_UI_TEXT_COLOR, ""))
-        self._ui_counter_color.set_color(settings.get(SETTING_UI_COUNTER_COLOR, ""))
-        _select_data(self._ui_font_combo, settings.get(SETTING_UI_FONT, ""))
-        self._ui_bg_image.set_path(settings.get(SETTING_UI_BG_IMAGE, ""))
-        self._ui_bg_dim.setValue(int(settings.get(SETTING_UI_BG_DIM, "60") or 60))
-        self._artwork_check.setChecked(settings.get(SETTING_GAME_ARTWORK, "false") == "true")
-        self._card_color.set_color(settings.get(SETTING_OVERLAY_CARD_COLOR, ""))
-        self._overlay_image.set_path(settings.get(SETTING_OVERLAY_BG_IMAGE, ""))
-        self._radius_spin.setValue(int(settings.get(SETTING_OVERLAY_CORNER_RADIUS, "12") or 12))
-        _select_data(self._overlay_font_combo, settings.get(SETTING_OVERLAY_FONT, ""))
-        self._secondary_color.set_color(settings.get(SETTING_OVERLAY_SECONDARY_COLOR, ""))
-        edge = settings.get(SETTING_OVERLAY_TEXT_OUTLINE, DEFAULT_TEXT_EDGE)
-        _select_data(self._text_edge_combo, edge if edge in ("outline", "true") else "false")
+        self._gallery.set_theme(settings.get(SETTING_THEME))
+        self._ui_text_color.set_color(settings.get(SETTING_UI_TEXT_COLOR))
+        self._ui_counter_color.set_color(settings.get(SETTING_UI_COUNTER_COLOR))
+        _select_data(self._ui_font_combo, settings.get(SETTING_UI_FONT))
+        self._ui_bg_image.set_path(settings.get(SETTING_UI_BG_IMAGE))
+        self._ui_bg_dim.setValue(settings.get(SETTING_UI_BG_DIM))
+        self._artwork_check.setChecked(settings.get(SETTING_GAME_ARTWORK))
+        self._card_color.set_color(settings.get(SETTING_OVERLAY_CARD_COLOR))
+        self._overlay_image.set_path(settings.get(SETTING_OVERLAY_BG_IMAGE))
+        self._radius_spin.setValue(settings.get(SETTING_OVERLAY_CORNER_RADIUS))
+        _select_data(self._overlay_font_combo, settings.get(SETTING_OVERLAY_FONT))
+        self._secondary_color.set_color(settings.get(SETTING_OVERLAY_SECONDARY_COLOR))
+        _select_data(self._text_edge_combo, settings.get(SETTING_OVERLAY_TEXT_OUTLINE))
         self._confirm_close_check.setChecked(
-            settings.get(SETTING_CONFIRM_CLOSE, "true") == "true"
+            settings.get(SETTING_CONFIRM_CLOSE)
         )
         self._minimize_tray_check.setChecked(
-            settings.get(SETTING_MINIMIZE_TO_TRAY, "false") == "true"
+            settings.get(SETTING_MINIMIZE_TO_TRAY)
         )
         self._start_with_windows_check.setChecked(startup.is_enabled())
         self._check_updates_check.setChecked(
-            settings.get(SETTING_CHECK_UPDATES, "true") == "true"
+            settings.get(SETTING_CHECK_UPDATES)
         )
         self._language_combo.setCurrentIndex(
-            max(0, self._language_combo.findData(settings.get(SETTING_LANGUAGE, "en")))
+            max(0, self._language_combo.findData(settings.get(SETTING_LANGUAGE)))
         )
-        for key, check in self._boss_checks.items():
-            check.setChecked(settings.get(key, "true") == "true")
-        for key, check in self._feature_checks.items():
-            check.setChecked(settings.get(key, "true") == "true")
-        self._show_timer_settings(settings.get(SETTING_FEATURE_TIMER, "true") == "true")
+        for key, check in (*self._boss_checks.items(), *self._feature_checks.items()):
+            check.setChecked(settings.get(key))
+        self._show_timer_settings(settings.get(SETTING_FEATURE_TIMER))
 
-        _select_data(self._bg_mode_combo, settings.get(SETTING_OVERLAY_BG_MODE, "dark"))
-        _select_data(self._design_combo, settings.get(SETTING_OVERLAY_DESIGN, "classic"))
-        self._design_accent.set_color(settings.get(SETTING_OVERLAY_DESIGN_ACCENT, ""))
-        self._design_number.set_color(settings.get(SETTING_OVERLAY_DESIGN_NUMBER, ""))
-        self._design_word.set_color(settings.get(SETTING_OVERLAY_DESIGN_WORD, ""))
-        _select_data(self._design_font_combo, settings.get(SETTING_OVERLAY_DESIGN_FONT, ""))
+        _select_data(self._bg_mode_combo, settings.get(SETTING_OVERLAY_BG_MODE))
+        _select_data(self._design_combo, settings.get(SETTING_OVERLAY_DESIGN))
+        self._design_accent.set_color(settings.get(SETTING_OVERLAY_DESIGN_ACCENT))
+        self._design_number.set_color(settings.get(SETTING_OVERLAY_DESIGN_NUMBER))
+        self._design_word.set_color(settings.get(SETTING_OVERLAY_DESIGN_WORD))
+        _select_data(self._design_font_combo, settings.get(SETTING_OVERLAY_DESIGN_FONT))
         self._show_design_rows()
         _select_data(
             self._counter_source_combo,
-            settings.get(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE),
+            settings.get(SETTING_OVERLAY_COUNTER_SOURCE),
         )
-        self._text_color = settings.get(SETTING_OVERLAY_TEXT_COLOR, "#ff4d4d") or "#ff4d4d"
+        self._text_color = settings.get(SETTING_OVERLAY_TEXT_COLOR) or "#ff4d4d"
         self._update_color_button()
-        self._font_size_spin.setValue(int(settings.get(SETTING_OVERLAY_FONT_SIZE, "24")))
-        self._opacity_spin.setValue(float(settings.get(SETTING_OVERLAY_OPACITY, "0.85")))
-        self._show_game_check.setChecked(settings.get(SETTING_OVERLAY_SHOW_GAME, "true") == "true")
-        self._show_boss_check.setChecked(settings.get(SETTING_OVERLAY_SHOW_BOSS, "true") == "true")
+        self._font_size_spin.setValue(settings.get(SETTING_OVERLAY_FONT_SIZE))
+        self._opacity_spin.setValue(settings.get(SETTING_OVERLAY_OPACITY))
+        self._show_game_check.setChecked(settings.get(SETTING_OVERLAY_SHOW_GAME))
+        self._show_boss_check.setChecked(settings.get(SETTING_OVERLAY_SHOW_BOSS))
         self._show_stats_check.setChecked(
-            settings.get(SETTING_OVERLAY_SHOW_STATS, "true") == "true"
+            settings.get(SETTING_OVERLAY_SHOW_STATS)
         )
         self._show_skull_check.setChecked(
-            settings.get(SETTING_OVERLAY_SHOW_SKULL, "true") == "true"
+            settings.get(SETTING_OVERLAY_SHOW_SKULL)
         )
         self._always_on_top_check.setChecked(
-            settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP, "true") == "true"
+            settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP)
         )
         self._show_caption_check.setChecked(
-            settings.get(SETTING_OVERLAY_SHOW_CAPTION, "true") == "true"
+            settings.get(SETTING_OVERLAY_SHOW_CAPTION)
         )
-        self._border_check.setChecked(settings.get(SETTING_OVERLAY_BORDER, "true") == "true")
-        self._count_label_edit.setText(settings.get(SETTING_OVERLAY_COUNT_LABEL, "DEATH"))
-        _select_data(self._word_position_combo, settings.get(SETTING_OVERLAY_WORD_AFTER, "false"))
-        _select_data(self._separator_combo, settings.get(SETTING_OVERLAY_SEPARATOR, "-"))
-        self._word_color.set_color(settings.get(SETTING_OVERLAY_WORD_COLOR, ""))
-        for spin, key, default in (
-            (self._word_size_spin, SETTING_OVERLAY_WORD_SIZE, 100),
-            (self._spacing_spin, SETTING_OVERLAY_LETTER_SPACING, 0),
-            (self._skull_size_spin, SETTING_OVERLAY_SKULL_SIZE, 150),
-            (self._padding_spin, SETTING_OVERLAY_PADDING, 16),
+        self._border_check.setChecked(settings.get(SETTING_OVERLAY_BORDER))
+        self._count_label_edit.setText(settings.get(SETTING_OVERLAY_COUNT_LABEL))
+        word_after = settings.get(SETTING_OVERLAY_WORD_AFTER)
+        _select_data(self._word_position_combo, "true" if word_after else "false")
+        _select_data(self._separator_combo, settings.get(SETTING_OVERLAY_SEPARATOR))
+        self._word_color.set_color(settings.get(SETTING_OVERLAY_WORD_COLOR))
+        for spin, key in (
+            (self._word_size_spin, SETTING_OVERLAY_WORD_SIZE),
+            (self._spacing_spin, SETTING_OVERLAY_LETTER_SPACING),
+            (self._skull_size_spin, SETTING_OVERLAY_SKULL_SIZE),
+            (self._padding_spin, SETTING_OVERLAY_PADDING),
         ):
-            try:
-                spin.setValue(int(settings.get(key, default)))
-            except ValueError:
-                spin.setValue(default)
-        self._bold_check.setChecked(settings.get(SETTING_OVERLAY_NUMBER_BOLD, "true") == "true")
-        _select_data(self._align_combo, settings.get(SETTING_OVERLAY_ALIGN, "left"))
-        self._locked_check.setChecked(settings.get(SETTING_OVERLAY_LOCKED, "false") == "true")
+            spin.setValue(settings.get(key))
+        self._bold_check.setChecked(settings.get(SETTING_OVERLAY_NUMBER_BOLD))
+        _select_data(self._align_combo, settings.get(SETTING_OVERLAY_ALIGN))
+        self._locked_check.setChecked(settings.get(SETTING_OVERLAY_LOCKED))
         self._click_through_check.setChecked(
-            settings.get(SETTING_OVERLAY_CLICK_THROUGH, "false") == "true"
+            settings.get(SETTING_OVERLAY_CLICK_THROUGH)
         )
 
         self._deaths_txt_check.setChecked(
-            settings.get(SETTING_DEATHS_TXT_ENABLED, "false") == "true"
+            settings.get(SETTING_DEATHS_TXT_ENABLED)
         )
-        self._deaths_txt_path.setText(settings.get(SETTING_DEATHS_TXT_PATH, ""))
+        self._deaths_txt_path.setText(settings.get(SETTING_DEATHS_TXT_PATH))
         self._deaths_txt_template.setText(
-            settings.get(SETTING_DEATHS_TXT_TEMPLATE, "{game} - {boss}: {deaths}")
+            settings.get(SETTING_DEATHS_TXT_TEMPLATE)
         )
 
-        _select_data(self._timer_method_combo, settings.get(SETTING_TIMER_METHOD, "real"))
+        _select_data(self._timer_method_combo, settings.get(SETTING_TIMER_METHOD))
         _select_data(
-            self._timer_comparison_combo, settings.get(SETTING_TIMER_COMPARISON, "pb")
+            self._timer_comparison_combo, settings.get(SETTING_TIMER_COMPARISON)
         )
-        _select_data(self._timer_digits_combo, settings.get(SETTING_TIMER_DIGITS, "2"))
+        _select_data(self._timer_digits_combo, str(settings.get(SETTING_TIMER_DIGITS)))
         for key, check in self._timer_pause_checks.items():
-            default = "false" if key == SETTING_TIMER_PAUSE_BACKGROUND else "true"
-            check.setChecked(settings.get(key, default) == "true")
+            check.setChecked(settings.get(key))
 
-        for action, _label, setting_key, default in CONTROL_ACTIONS:
-            self._key_edits[action].setKeySequence(
-                QKeySequence(settings.get(setting_key, default))
-            )
-            self._set_pad(action, settings.get(pad_setting(action), ""))
+        for action, _label, setting_key, _default in CONTROL_ACTIONS:
+            self._key_edits[action].setKeySequence(QKeySequence(settings.get(setting_key)))
+            self._set_pad(action, settings.get(pad_setting(action)))
 
     def _save(self) -> None:
         if self._apply() and not self._embedded:
@@ -1425,67 +1415,47 @@ class SettingsWindow(QDialog):
                 self, "Fix Controls First", "\n".join(c.message for c in errors)
             )
             return False
-        db = self._database
-        before = db.get_all_settings()
+        before = self._prefs.stored()
         for key, value in self._look_values().items():
-            db.set_setting(key, value)
-        db.set_setting(
-            SETTING_MINIMIZE_TO_TRAY,
-            "true" if self._minimize_tray_check.isChecked() else "false",
-        )
-        db.set_setting(
-            SETTING_CONFIRM_CLOSE, "true" if self._confirm_close_check.isChecked() else "false"
-        )
+            self._prefs.set(key, value)
+        self._prefs.set(SETTING_MINIMIZE_TO_TRAY, self._minimize_tray_check.isChecked())
+        self._prefs.set(SETTING_CONFIRM_CLOSE, self._confirm_close_check.isChecked())
         if startup.startup_supported():
             try:
                 startup.set_enabled(self._start_with_windows_check.isChecked())
             except OSError as exc:
                 QMessageBox.warning(self, login_item_label(), f"Couldn't update it: {exc}")
-        db.set_setting(
-            SETTING_CHECK_UPDATES,
-            "true" if self._check_updates_check.isChecked() else "false",
-        )
+        self._prefs.set(SETTING_CHECK_UPDATES, self._check_updates_check.isChecked())
         language = self._language_combo.currentData() or "en"
-        if language != db.get_setting(SETTING_LANGUAGE, "en"):
-            db.set_setting(SETTING_LANGUAGE, language)
+        if language != self._prefs.get(SETTING_LANGUAGE):
+            self._prefs.set(SETTING_LANGUAGE, language)
             QMessageBox.information(
                 self, "Language", "The new language shows the next time you start the app."
             )
         for key, check in self._boss_checks.items():
-            db.set_setting(key, "true" if check.isChecked() else "false")
+            self._prefs.set(key, check.isChecked())
         for key, check in self._feature_checks.items():
-            db.set_setting(key, "true" if check.isChecked() else "false")
+            self._prefs.set(key, check.isChecked())
 
-        db.set_setting(
-            SETTING_OVERLAY_ALWAYS_ON_TOP,
-            "true" if self._always_on_top_check.isChecked() else "false",
-        )
-        db.set_setting(
-            SETTING_OVERLAY_LOCKED, "true" if self._locked_check.isChecked() else "false"
-        )
-        db.set_setting(
-            SETTING_OVERLAY_CLICK_THROUGH,
-            "true" if self._click_through_check.isChecked() else "false",
-        )
+        self._prefs.set(SETTING_OVERLAY_ALWAYS_ON_TOP, self._always_on_top_check.isChecked())
+        self._prefs.set(SETTING_OVERLAY_LOCKED, self._locked_check.isChecked())
+        self._prefs.set(SETTING_OVERLAY_CLICK_THROUGH, self._click_through_check.isChecked())
 
-        db.set_setting(
-            SETTING_DEATHS_TXT_ENABLED,
-            "true" if self._deaths_txt_check.isChecked() else "false",
-        )
-        db.set_setting(SETTING_DEATHS_TXT_PATH, self._deaths_txt_path.text().strip())
+        self._prefs.set(SETTING_DEATHS_TXT_ENABLED, self._deaths_txt_check.isChecked())
+        self._prefs.set(SETTING_DEATHS_TXT_PATH, self._deaths_txt_path.text().strip())
         template = self._deaths_txt_template.text().strip() or "{game} - {boss}: {deaths}"
-        db.set_setting(SETTING_DEATHS_TXT_TEMPLATE, template)
+        self._prefs.set(SETTING_DEATHS_TXT_TEMPLATE, template)
 
-        db.set_setting(SETTING_TIMER_METHOD, self._timer_method_combo.currentData())
-        db.set_setting(SETTING_TIMER_COMPARISON, self._timer_comparison_combo.currentData())
-        db.set_setting(SETTING_TIMER_DIGITS, self._timer_digits_combo.currentData())
+        self._prefs.set(SETTING_TIMER_METHOD, self._timer_method_combo.currentData())
+        self._prefs.set(SETTING_TIMER_COMPARISON, self._timer_comparison_combo.currentData())
+        self._prefs.set(SETTING_TIMER_DIGITS, self._timer_digits_combo.currentData())
         for key, check in self._timer_pause_checks.items():
-            db.set_setting(key, "true" if check.isChecked() else "false")
+            self._prefs.set(key, check.isChecked())
 
         # An empty field means "unbound" for keyboard and controller alike.
         for action, _label, setting_key, _default in CONTROL_ACTIONS:
-            db.set_setting(setting_key, self._key_edits[action].keySequence().toString().lower())
-            db.set_setting(pad_setting(action), self._pad_values.get(action, ""))
+            self._prefs.set(setting_key, self._key_edits[action].keySequence().toString().lower())
+            self._prefs.set(pad_setting(action), self._pad_values.get(action, ""))
 
         logger.info("Settings saved")
         self.settings_changed.emit()

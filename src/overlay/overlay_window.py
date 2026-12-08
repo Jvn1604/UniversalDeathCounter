@@ -32,6 +32,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from src.core.counter_manager import CounterSnapshot
+from src.core.settings import Settings
 from src.overlay.capture_window import (
     CHROMA_GREEN,
     DEFAULT_CARD_COLOR,
@@ -48,7 +49,6 @@ from src.overlay.designs import (
 )
 from src.ui.skulls import TIERS, skull_pixmap, tier_index
 from src.utils.constants import (
-    DEFAULT_COUNTER_SOURCE,
     SETTING_OVERLAY_ALIGN,
     SETTING_OVERLAY_COUNTER_SOURCE,
     SETTING_OVERLAY_DESIGN,
@@ -280,31 +280,21 @@ class OverlayWindow(CaptureWindow):
     # ----------------------------------------------------------------
     # Public API
     # ----------------------------------------------------------------
-    def apply_display_settings(self, settings: dict[str, str]) -> None:
-        """
-        Apply overlay-related settings (from the settings table) live.
-
-        Args:
-            settings: Full settings dict from ``Database.get_all_settings``.
-        """
+    def apply_display_settings(self, settings: Settings) -> None:
+        """Apply the overlay's settings live."""
         self.apply_style_settings(settings)
-        self._font_size = int(settings.get(SETTING_OVERLAY_FONT_SIZE, "24"))
-        self._counter_source = settings.get(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE)
-        self._show_game = settings.get(SETTING_OVERLAY_SHOW_GAME, "true") == "true"
-        self._show_boss = settings.get(SETTING_OVERLAY_SHOW_BOSS, "true") == "true"
-        self._show_stats = settings.get(SETTING_OVERLAY_SHOW_STATS, "true") == "true"
-        self._show_skull = settings.get(SETTING_OVERLAY_SHOW_SKULL, "true") == "true"
-        self._show_caption = settings.get(SETTING_OVERLAY_SHOW_CAPTION, "true") == "true"
+        self._font_size = settings.get(SETTING_OVERLAY_FONT_SIZE)
+        self._counter_source = settings.get(SETTING_OVERLAY_COUNTER_SOURCE)
+        self._show_game = settings.get(SETTING_OVERLAY_SHOW_GAME)
+        self._show_boss = settings.get(SETTING_OVERLAY_SHOW_BOSS)
+        self._show_stats = settings.get(SETTING_OVERLAY_SHOW_STATS)
+        self._show_skull = settings.get(SETTING_OVERLAY_SHOW_SKULL)
+        self._show_caption = settings.get(SETTING_OVERLAY_SHOW_CAPTION)
         self._count_style = CountStyle.from_settings(settings)
-        try:
-            self._padding = min(max(int(settings.get(SETTING_OVERLAY_PADDING, "16")), 0), 60)
-            self._skull_size = min(
-                max(int(settings.get(SETTING_OVERLAY_SKULL_SIZE, "150")), 50), 300
-            )
-        except ValueError:
-            self._padding, self._skull_size = 16, 150
-        self._align = settings.get(SETTING_OVERLAY_ALIGN, "left")
-        self._design = settings.get(SETTING_OVERLAY_DESIGN, "classic")
+        self._padding = settings.get(SETTING_OVERLAY_PADDING)
+        self._skull_size = settings.get(SETTING_OVERLAY_SKULL_SIZE)
+        self._align = settings.get(SETTING_OVERLAY_ALIGN)
+        self._design = settings.get(SETTING_OVERLAY_DESIGN)
         self._design_style = style_from_settings(settings)
         self._fit_design()
         self._restyle()

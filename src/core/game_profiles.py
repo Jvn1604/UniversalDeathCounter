@@ -29,13 +29,13 @@ from typing import Any
 
 from src.core.counter_manager import CounterManager
 from src.core.session_manager import SessionManager
+from src.core.settings import PER_GAME_PREFIXES, Settings
 from src.core.statistics import StatisticsService
 from src.database.database import Database
 from src.utils import save_files
 from src.utils.constants import (
     SETTING_LAST_BOSS_ID,
     SETTING_LAST_GAME_ID,
-    SETTING_SAVE_DEATHS_PREFIX,
     SETTING_TIMER_AUTOSAVE,
 )
 from src.utils.logger import get_logger
@@ -43,8 +43,6 @@ from src.utils.profiles import DEFAULT_PROFILE_NAME, ProfileManager
 
 logger = get_logger(__name__)
 
-# Settings that belong to one game (their key ends with its id).
-_PER_GAME_PREFIXES = (SETTING_SAVE_DEATHS_PREFIX, "artwork_path_", "artwork_missing_")
 # Settings about what this profile was doing: never carried to another one.
 _PROFILE_STATE = {SETTING_LAST_GAME_ID, SETTING_LAST_BOSS_ID, SETTING_TIMER_AUTOSAVE}
 
@@ -55,14 +53,15 @@ _GAME_TABLES = ("bosses", "sessions", "death_events", "game_detection", "screens
 def shared_settings(database: Database) -> dict[str, str]:
     """The player's settings in this profile, without any game's or profile's own."""
     return {
-        key: value for key, value in database.get_all_settings().items()
-        if key not in _PROFILE_STATE and not key.startswith(_PER_GAME_PREFIXES)
+        key: value for key, value in Settings(database).stored().items()
+        if key not in _PROFILE_STATE and not key.startswith(PER_GAME_PREFIXES)
     }
 
 
 def apply_settings(database: Database, settings: dict[str, str]) -> None:
-    for key, value in settings.items():
-        database.set_setting(key, value)
+    """Make this profile's shared settings exactly ``settings`` (unset ones: the defaults)."""
+    stale = shared_settings(database).keys() - settings.keys()
+    Settings(database).restore(settings, drop=stale)
 
 
 def game_export(database: Database, game_id: int) -> dict[str, Any]:
@@ -110,7 +109,7 @@ def gather_saves(saves_dir: Path) -> int:
 def _run_snapshot_of(database: Database, game_id: int) -> dict[str, Any] | None:
     """The crash snapshot of a run in progress, if it's this game's."""
     try:
-        data = json.loads(database.get_setting(SETTING_TIMER_AUTOSAVE, "") or "null")
+        data = json.loads(Settings(database).get(SETTING_TIMER_AUTOSAVE) or "null")
     except ValueError:
         return None
     if isinstance(data, dict) and data.get("game_id") == game_id:
@@ -156,30 +155,31 @@ def move_game(
     name = str(game["name"])
     profile, created = _profile_for(profiles, name)
     target = Database(profiles.db_path(profile))
+    old, new = Settings(source), Settings(target)
     try:
         if created:
             apply_settings(target, settings)
         ids = target.import_data(game_export(source, game_id), mode="merge")
         new_id = ids["games"][game_id]
         # The game's own settings (its save-file count, its artwork), under its new id.
-        for key, value in source.get_all_settings().items():
-            for prefix in _PER_GAME_PREFIXES:
-                if key == f"{prefix}{game_id}" and not target.get_setting(f"{prefix}{new_id}", ""):
-                    target.set_setting(f"{prefix}{new_id}", value)
-        target.set_setting(SETTING_LAST_GAME_ID, str(new_id))
+        stored = old.stored()
+        for prefix in PER_GAME_PREFIXES:
+            if f"{prefix}{game_id}" in stored and not new.get(prefix, new_id):
+                new.set(prefix, old.get(prefix, game_id), new_id)
+        new.set(SETTING_LAST_GAME_ID, new_id)
         # The boss picked last, if it's this game's (bosses get new ids too).
         try:
-            last_boss = int(source.get_setting(SETTING_LAST_BOSS_ID, "") or 0)
+            last_boss = int(old.get(SETTING_LAST_BOSS_ID) or 0)
         except ValueError:
             last_boss = 0
         new_boss = ids["bosses"].get(last_boss)
         if new_boss is not None:
-            target.set_setting(SETTING_LAST_BOSS_ID, str(new_boss))
+            new.set(SETTING_LAST_BOSS_ID, new_boss)
         elif created:
-            target.set_setting(SETTING_LAST_BOSS_ID, "")
+            new.set(SETTING_LAST_BOSS_ID, "")
         run = _run_snapshot_of(source, game_id)
         if run is not None:  # a run in progress (crash recovery) goes with its game
-            target.set_setting(SETTING_TIMER_AUTOSAVE, json.dumps({**run, "game_id": new_id}))
+            new.set(SETTING_TIMER_AUTOSAVE, json.dumps({**run, "game_id": new_id}))
         if target.get_total_deaths(new_id) < source.get_total_deaths(game_id):
             logger.error("Moving %r to its profile lost deaths; left where it was", name)
             return None
@@ -189,7 +189,7 @@ def move_game(
     finally:
         target.close()
     if _run_snapshot_of(source, game_id) is not None:
-        source.set_setting(SETTING_TIMER_AUTOSAVE, "")
+        old.set(SETTING_TIMER_AUTOSAVE, "")
     source.delete_game(game_id)
     logger.info("Moved %r to its own profile %r", name, profile)
     return profile
@@ -260,6 +260,7 @@ class ProfileServices:
     sessions: SessionManager
     counter: CounterManager
     statistics: StatisticsService
+    settings: Settings
 
 
 class GameProfiles:
@@ -305,7 +306,7 @@ class GameProfiles:
         try:
             database = Database(self.manager.db_path(active))
             try:
-                last = int(database.get_setting(SETTING_LAST_GAME_ID, "") or 0)
+                last = int(Settings(database).get(SETTING_LAST_GAME_ID) or 0)
             finally:
                 database.close()
             gather_saves(self.manager.saves_dir)
@@ -360,7 +361,7 @@ class GameProfiles:
         database = Database(self.manager.active_db_path())
         sessions = SessionManager(database)
         return ProfileServices(database, sessions, CounterManager(database, sessions, run_deaths),
-                               StatisticsService(database))
+                               StatisticsService(database), Settings(database))
 
     def artwork_folder(self) -> Path:
         """Where the open profile keeps game pictures (game numbers repeat between profiles)."""

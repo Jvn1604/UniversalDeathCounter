@@ -40,10 +40,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.core.settings import Settings
 from src.utils.backgrounds import cover, load_background
 from src.utils.constants import (
     ACCENT_COLOR,
-    DEFAULT_TEXT_EDGE,
     SETTING_OVERLAY_BG_IMAGE,
     SETTING_OVERLAY_BG_MODE,
     SETTING_OVERLAY_BORDER,
@@ -120,29 +120,20 @@ class CaptureWindow(QWidget):
     # ----------------------------------------------------------------
     # Styling
     # ----------------------------------------------------------------
-    def apply_style_settings(self, settings: dict[str, str]) -> None:
+    def apply_style_settings(self, settings: Settings) -> None:
         """Read the shared overlay appearance settings (call before restyling)."""
-        try:
-            self._opacity = float(settings.get(SETTING_OVERLAY_OPACITY, "0.85"))
-        except ValueError:
-            self._opacity = 0.85
-        self._bg_mode = settings.get(SETTING_OVERLAY_BG_MODE, "dark")
-        self._text_color = settings.get(SETTING_OVERLAY_TEXT_COLOR, ACCENT_COLOR) or ACCENT_COLOR
-        self._font_family = settings.get(SETTING_OVERLAY_FONT, "")
-        card = QColor(settings.get(SETTING_OVERLAY_CARD_COLOR, "") or DEFAULT_CARD_COLOR)
-        self._card_color = card if card.isValid() else QColor(DEFAULT_CARD_COLOR)
-        self._secondary_color = settings.get(SETTING_OVERLAY_SECONDARY_COLOR, "")
-        self._bg_image = load_background(settings.get(SETTING_OVERLAY_BG_IMAGE, ""))
+        self._opacity = settings.get(SETTING_OVERLAY_OPACITY)
+        self._bg_mode = settings.get(SETTING_OVERLAY_BG_MODE)
+        self._text_color = settings.get(SETTING_OVERLAY_TEXT_COLOR)
+        self._font_family = settings.get(SETTING_OVERLAY_FONT)
+        self._card_color = QColor(settings.get(SETTING_OVERLAY_CARD_COLOR) or DEFAULT_CARD_COLOR)
+        self._secondary_color = settings.get(SETTING_OVERLAY_SECONDARY_COLOR)
+        self._bg_image = load_background(settings.get(SETTING_OVERLAY_BG_IMAGE))
         self._bg_scaled = None
-        try:
-            radius = int(settings.get(SETTING_OVERLAY_CORNER_RADIUS, "12"))
-        except ValueError:
-            radius = 12
-        self._corner_radius = min(max(radius, 0), 60)
-        edge = settings.get(SETTING_OVERLAY_TEXT_OUTLINE, DEFAULT_TEXT_EDGE)
-        self._text_edge = edge if edge in ("outline", "true") else "false"
+        self._corner_radius = settings.get(SETTING_OVERLAY_CORNER_RADIUS)
+        self._text_edge = settings.get(SETTING_OVERLAY_TEXT_OUTLINE)
         self._text_outline = self._text_edge != "false"
-        self._border = settings.get(SETTING_OVERLAY_BORDER, "true") == "true"
+        self._border = settings.get(SETTING_OVERLAY_BORDER)
         self.update()
 
     def secondary_color(self) -> str:

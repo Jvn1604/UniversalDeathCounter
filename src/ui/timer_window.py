@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.core.settings import Settings
 from src.core.speedrun import (
     AHEAD,
     BEHIND,
@@ -116,7 +117,7 @@ class TimerWindow(CaptureWindow):
     # ----------------------------------------------------------------
     # Styling
     # ----------------------------------------------------------------
-    def apply_display_settings(self, settings: dict[str, str]) -> None:
+    def apply_display_settings(self, settings: Settings) -> None:
         """Use the overlay's Appearance settings (background, font, colors)."""
         self.apply_style_settings(settings)
         self._restyle()

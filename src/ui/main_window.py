@@ -78,6 +78,7 @@ from PySide6.QtWidgets import (
 
 from src.core import game_profiles
 from src.core.counter_manager import COUNTER_CAPTIONS, CounterSnapshot
+from src.core.settings import ARTWORK_MISSING, ARTWORK_PATH, Settings
 from src.core.speedrun import (
     AHEAD,
     BEHIND,
@@ -214,7 +215,6 @@ from src.utils.constants import (
     CREATOR_CHANNEL_URL,
     CREATOR_NAME,
     DEFAULT_COUNTER_SOURCE,
-    DEFAULT_HOTKEY_INCREMENT,
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
     DETECTION_MODE_OFF,
@@ -491,7 +491,7 @@ class MainWindow(QMainWindow):
         self._profiles = game_profiles.GameProfiles(self._profile_manager)
         self._moved_on_start = self._profiles.start()
         self._open_profile()
-        i18n.install(self._database.get_setting(SETTING_LANGUAGE, "en"))  # before any text
+        i18n.install(self._prefs.get(SETTING_LANGUAGE))  # before any text
         self._overlay = OverlayWindow()
         self._overlay.menu_requested.connect(self._overlay_context_menu)
         # "Hide From My Screen": the window is hidden but the overlay stays ON,
@@ -554,7 +554,7 @@ class MainWindow(QMainWindow):
         self._toast = Toast(self.centralWidget())
         guard_wheel(self)  # scrolling a page never changes a drop-down or number box
         self._set_sidebar_collapsed(
-            self._database.get_setting(SETTING_SIDEBAR_COLLAPSED, "false") == "true", save=False
+            self._prefs.get(SETTING_SIDEBAR_COLLAPSED), save=False
         )
         self._rebuild_profile_menu()  # again, now that the header's profile box exists
         self._detect_status_label.add_mirror(self._detect_status_label_mirror)
@@ -609,10 +609,10 @@ class MainWindow(QMainWindow):
         self._recovery_timer.start(0)
         self._maybe_check_updates()
         self._refresh_downloaded_themes()
-        if (self._database.get_setting(SETTING_PHONE_REMOTE, "false") == "true"
+        if (self._prefs.get(SETTING_PHONE_REMOTE)
                 and self._feature_on(SETTING_FEATURE_CONSOLE)):
             self._set_phone_remote(True)
-        if self._database.get_setting(SETTING_STREAM_OVERLAY, "false") == "true":
+        if self._prefs.get(SETTING_STREAM_OVERLAY):
             self._set_stream_overlay(True)
 
     def _update_window_title(self) -> None:
@@ -748,7 +748,7 @@ class MainWindow(QMainWindow):
         self._pages.currentChanged.connect(self._on_page_changed)
         self._page_timer = QTimer(self)  # live Timer page while it's showing
         self._page_timer.timeout.connect(self._refresh_timer_page)
-        last_page = self._database.get_setting(SETTING_LAST_PAGE, "")
+        last_page = self._prefs.get(SETTING_LAST_PAGE)
         self._show_page(
             int(last_page) if last_page.isdigit() and int(last_page) < _PAGE_SETTINGS
             else _PAGE_HOME
@@ -954,7 +954,7 @@ class MainWindow(QMainWindow):
         self._collapse_btn.setAccessibleName("Expand sidebar" if collapsed else "Collapse sidebar")
         self._collapse_btn.setToolTip("Show the menu names" if collapsed else "Collapse the menu")
         if save:
-            self._database.set_setting(SETTING_SIDEBAR_COLLAPSED, "true" if collapsed else "false")
+            self._prefs.set(SETTING_SIDEBAR_COLLAPSED, collapsed)
 
     @staticmethod
     def _page_layout() -> tuple[QWidget, QVBoxLayout]:
@@ -1502,9 +1502,9 @@ class MainWindow(QMainWindow):
                            "Play a sound when a death is counted automatically"),
                           (SETTING_DETECT_FLASH, "Flash the overlay")):
             check = QCheckBox(text)
-            check.setChecked(self._database.get_setting(key, "true") == "true")
+            check.setChecked(self._prefs.get(key))
             check.toggled.connect(
-                lambda on, k=key: self._database.set_setting(k, "true" if on else "false")
+                lambda on, k=key: self._prefs.set(k, on)
             )
             feedback.addWidget(check)
             setattr(self, f"_{key}_check", check)
@@ -2055,7 +2055,7 @@ class MainWindow(QMainWindow):
         self._explain_next_step(f"Auto-detect now watches \"{title}\".")
 
     def _explain_next_step(self, done: str) -> None:
-        hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
+        hotkey = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
         QMessageBox.information(
             self,
             "Ready",
@@ -2066,9 +2066,9 @@ class MainWindow(QMainWindow):
         )
 
     def _save_obs_settings(self) -> None:
-        self._database.set_setting(SETTING_OBS_HOST, self._obs_host.text().strip())
-        self._database.set_setting(SETTING_OBS_PORT, self._obs_port.value())
-        self._database.set_setting(SETTING_OBS_PASSWORD, self._obs_password.text())
+        self._prefs.set(SETTING_OBS_HOST, self._obs_host.text().strip())
+        self._prefs.set(SETTING_OBS_PORT, self._obs_port.value())
+        self._prefs.set(SETTING_OBS_PASSWORD, self._obs_password.text())
 
     def _connect_obs(self) -> None:
         """Log in to OBS and list its sources (capture devices first)."""
@@ -2121,10 +2121,10 @@ class MainWindow(QMainWindow):
     # Phone remote ------------------------------------------------------
     def _set_phone_remote(self, on: bool) -> None:
         if on:
-            key = self._database.get_setting(SETTING_PHONE_REMOTE_KEY, "")
+            key = self._prefs.get(SETTING_PHONE_REMOTE_KEY)
             if not key:
                 key = new_key()
-                self._database.set_setting(SETTING_PHONE_REMOTE_KEY, key)
+                self._prefs.set(SETTING_PHONE_REMOTE_KEY, key)
             try:
                 self._phone_remote.start(key)
             except OSError as exc:
@@ -2135,11 +2135,11 @@ class MainWindow(QMainWindow):
             self._refresh_counters()  # the page shows the current count right away
         else:
             self._phone_remote.stop()
-        self._database.set_setting(SETTING_PHONE_REMOTE, "true" if on else "false")
+        self._prefs.set(SETTING_PHONE_REMOTE, on)
         self._set_phone_ui()
 
     def _new_phone_link(self) -> None:
-        self._database.set_setting(SETTING_PHONE_REMOTE_KEY, new_key())
+        self._prefs.set(SETTING_PHONE_REMOTE_KEY, new_key())
         if self._phone_remote.running:
             self._set_phone_remote(True)
 
@@ -2184,15 +2184,15 @@ class MainWindow(QMainWindow):
             return
         if edition not in EDITIONS:
             return
-        if self._database.get_setting(SETTING_EDITION_APPLIED, "") == edition:
+        if self._prefs.get(SETTING_EDITION_APPLIED) == edition:
             return
         for key, value in EDITIONS[edition].items():
-            self._database.set_setting(key, value)
-        self._database.set_setting(SETTING_EDITION_APPLIED, edition)
+            self._prefs.set(key, value)
+        self._prefs.set(SETTING_EDITION_APPLIED, edition)
         logger.info("Installed as %r: features set to match", edition)
 
     def _feature_on(self, key: str) -> bool:
-        return self._database.get_setting(key, "true") == "true"
+        return self._prefs.get(key)
 
     def _show_feature_pages(self, states: dict[str, bool]) -> None:
         """Sidebar entries for the features ticked (live while ticking in Settings)."""
@@ -2228,18 +2228,16 @@ class MainWindow(QMainWindow):
             self._turn_overlay_off()
         if not timer:
             self._timer_window.hide()
-            source = self._database.get_setting(
-                SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE
-            )
+            source = self._prefs.get(SETTING_OVERLAY_COUNTER_SOURCE)
             if source == "run":  # nothing to count without the timer
-                self._database.set_setting(SETTING_OVERLAY_COUNTER_SOURCE, "total")
+                self._prefs.set(SETTING_OVERLAY_COUNTER_SOURCE, "total")
         if not mini and self._mini.isVisible():
             self._exit_mini_mode()
         if not console and self._phone_remote.running:
             self._phone_remote.stop()  # the setting stays: it's back with the feature
             self._set_phone_ui()
         elif (console and not self._phone_remote.running
-              and self._database.get_setting(SETTING_PHONE_REMOTE, "false") == "true"
+              and self._prefs.get(SETTING_PHONE_REMOTE)
               and hasattr(self, "_autosave_timer")):  # not during startup: it starts then
             self._set_phone_remote(True)
 
@@ -2250,13 +2248,10 @@ class MainWindow(QMainWindow):
 
     def _undo_settings(self, before: dict[str, str]) -> None:
         """Put back the settings from before the last save."""
-        db = self._database
-        now = db.get_all_settings()
-        for key, value in before.items():
-            if now.get(key) != value:
-                db.set_setting(key, value)
-        for key in now.keys() - before.keys():  # saved for the first time: back to default
-            db.delete_setting(key)
+        now = self._prefs.stored()
+        changed = {key: value for key, value in before.items() if now.get(key) != value}
+        # Saved for the first time: back to its default.
+        self._prefs.restore(changed, drop=now.keys() - before.keys())
         self._on_settings_changed()
         if self._settings is not None:
             self._settings.reload()
@@ -2480,8 +2475,8 @@ class MainWindow(QMainWindow):
     def _detection_next_step(self, game_id: int, mode: str, death_screens: int) -> str:
         """Setting up auto-detect, in three steps: which one is next (a line of HTML)."""
         source = self._detection(game_id).has_source
-        calibrate = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
-        undo = self._database.get_setting(SETTING_HOTKEY_UNDO, "f11").upper()
+        calibrate = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
+        undo = self._prefs.get(SETTING_HOTKEY_UNDO).upper()
         reads_itself = mode in (DETECTION_MODE_SOULS, DETECTION_MODE_LOG, DETECTION_MODE_HEALTH)
         if not source and mode != DETECTION_MODE_LOG:
             step = ("Step 1 of 3: tell it what to watch. Pick the game's .exe below, or "
@@ -2584,10 +2579,10 @@ class MainWindow(QMainWindow):
     # ----------------------------------------------------------------
     def _hotkey_bindings(self) -> dict[str, str]:
         """Keyboard combos from settings, as HotkeyManager keyword args ("" = unbound)."""
-        settings = self._database.get_all_settings()
+        settings = self._prefs
         return {
-            f"{action}_key": settings.get(setting_key, default)
-            for action, _label, setting_key, default in CONTROL_ACTIONS
+            f"{action}_key": settings.get(setting_key)
+            for action, _label, setting_key, _default in CONTROL_ACTIONS
         }
 
     def _registered_bindings(self) -> dict[str, str]:
@@ -2615,11 +2610,11 @@ class MainWindow(QMainWindow):
 
     def _pad_bindings(self) -> dict[str, str]:
         """Controller combos from settings, keyed by action ("" = unbound)."""
-        settings = self._database.get_all_settings()
-        timer = settings.get(SETTING_FEATURE_TIMER, "true") == "true"
-        counter = settings.get(SETTING_FEATURE_COUNTER, "true") == "true"
+        settings = self._prefs
+        timer = settings.get(SETTING_FEATURE_TIMER)
+        counter = settings.get(SETTING_FEATURE_COUNTER)
         return {
-            action: settings.get(pad_setting(action), "")
+            action: settings.get(pad_setting(action))
             if (timer or not action.startswith("timer_"))
             and (counter or action not in _COUNTER_ACTIONS) else ""
             for action, _label, _setting, _default in CONTROL_ACTIONS
@@ -2839,10 +2834,10 @@ class MainWindow(QMainWindow):
             return
         self._database.set_boss_defeated(boss_id, True)
         deaths = self._database.get_boss_deaths(boss_id)
-        settings = self._database.get_all_settings()
+        settings = self._prefs
 
         split = (
-            settings.get(SETTING_BOSS_AUTO_SPLIT, "true") == "true"
+            settings.get(SETTING_BOSS_AUTO_SPLIT)
             and self._speedrun is not None
             and self._speedrun.game_id == game_id
             and self._speedrun.timer.state == RUNNING
@@ -2851,7 +2846,7 @@ class MainWindow(QMainWindow):
             self._timer_action("split")
 
         self._reload_bosses(game_id)  # show it beaten, still on this boss
-        if settings.get(SETTING_BOSS_AUTO_ADVANCE, "true") == "true":
+        if settings.get(SETTING_BOSS_AUTO_ADVANCE):
             self._select_adjacent_boss(+1, say=False)
 
         plural = "" if deaths == 1 else "s"
@@ -2957,21 +2952,21 @@ class MainWindow(QMainWindow):
             return  # game switched while the frame was being processed
         self._on_increment()
         self._death_feedback()
-        undo_key = self._database.get_setting(SETTING_HOTKEY_UNDO, "f11").upper()
+        undo_key = self._prefs.get(SETTING_HOTKEY_UNDO).upper()
         self._detect_last_label.setText(
             f"Death auto-counted at {datetime.now():%H:%M:%S} ({undo_key} to undo)"
         )
 
     def _death_feedback(self) -> None:
         """Proof an auto-counted death landed, even in fullscreen: a sound, an overlay flash."""
-        if self._database.get_setting(SETTING_DETECT_SOUND, "true") == "true":
+        if self._prefs.get(SETTING_DETECT_SOUND):
             if IS_WINDOWS:
                 import winsound  # standard library: Windows' own sound, nothing bundled
 
                 winsound.PlaySound("SystemAsterisk", winsound.SND_ALIAS | winsound.SND_ASYNC)
             else:
                 QApplication.beep()
-        if self._database.get_setting(SETTING_DETECT_FLASH, "true") == "true":
+        if self._prefs.get(SETTING_DETECT_FLASH):
             self._overlay.flash()
 
     def _on_calibrate_hotkey(self) -> None:
@@ -3045,8 +3040,7 @@ class MainWindow(QMainWindow):
         return dialog if dialog.exec() == QDialog.DialogCode.Accepted else None
 
     def _increment_key(self) -> str:
-        return self._database.get_setting(
-            SETTING_HOTKEY_INCREMENT, DEFAULT_HOTKEY_INCREMENT).upper()
+        return self._prefs.get(SETTING_HOTKEY_INCREMENT).upper()
 
     def _open_add_game_wizard(self) -> None:
         """Add a game step by step: where it comes from, then how a death shows."""
@@ -3121,7 +3115,7 @@ class MainWindow(QMainWindow):
             self._suggest_library_setup(game_id, Path(path).name)
 
     def _show_first_death_hint(self) -> None:
-        hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
+        hotkey = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
         QMessageBox.information(self, "Teach It Your Death Screen", first_death_hint(hotkey))
 
     def _suggest_library_setup(self, game_id: int, exe_name: str) -> None:
@@ -3130,7 +3124,7 @@ class MainWindow(QMainWindow):
         to teach it the death screen. The library is only asked when update
         checks are allowed (the app's network switch).
         """
-        if self._database.get_setting(SETTING_CHECK_UPDATES, "true") != "true":
+        if not self._prefs.get(SETTING_CHECK_UPDATES):
             self._show_first_death_hint()
             return
 
@@ -3191,7 +3185,7 @@ class MainWindow(QMainWindow):
         self._reload_games(select_game_id=game_id)
         self._show_page(_PAGE_DETECTION)
         if hints and not self._detection(game_id).screen_count():
-            hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
+            hotkey = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
             QMessageBox.information(self, "Teach It Your Death Screen", first_death_hint(hotkey))
 
     def _main_display(self) -> int:
@@ -3274,8 +3268,8 @@ class MainWindow(QMainWindow):
                 continue  # where the app put it: the player's own place stays saved
             self._wanted_places.pop(window, None)
             self._app_placed.pop(window, None)
-            if self._database.get_setting(key, "") != place:
-                self._database.set_setting(key, place)
+            if self._prefs.get(key) != place:
+                self._prefs.set(key, place)
 
     def _on_screen_added(self, _screen) -> None:
         """A display came (back): windows waiting for it go to their own place."""
@@ -3289,16 +3283,16 @@ class MainWindow(QMainWindow):
         """Startup and profile switch: the look, plus where the windows were."""
         self._apply_edition()
         self._apply_features()
-        settings = self._database.get_all_settings()
+        settings = self._prefs
         self._apply_appearance(settings)
-        self._place_window(self._timer_window, settings.get(SETTING_TIMER_GEOMETRY, ""))
+        self._place_window(self._timer_window, settings.get(SETTING_TIMER_GEOMETRY))
         self._timer_window.setVisible(
-            settings.get(SETTING_TIMER_VISIBLE, "false") == "true"
-            and settings.get(SETTING_FEATURE_TIMER, "true") == "true"
+            settings.get(SETTING_TIMER_VISIBLE)
+            and settings.get(SETTING_FEATURE_TIMER)
         )
-        self._place_window(self._overlay, settings.get(SETTING_OVERLAY_GEOMETRY, ""))
+        self._place_window(self._overlay, settings.get(SETTING_OVERLAY_GEOMETRY))
         # On, behind the windows, or off, as this profile left it.
-        state = settings.get(SETTING_OVERLAY_STATE, "off")
+        state = settings.get(SETTING_OVERLAY_STATE)
         if state == "behind" and not self._overlay_hidden_local:
             QTimer.singleShot(0, lambda: self._hide_overlay_from_screen(announce=False))
         elif state == "on" and (self._overlay_hidden_local or not self._overlay.isVisible()):
@@ -3306,14 +3300,14 @@ class MainWindow(QMainWindow):
         elif state not in ("on", "behind") and self._overlay_active():
             self._turn_overlay_off()
 
-    def _apply_appearance(self, settings: dict[str, str]) -> None:
+    def _apply_appearance(self, settings: Settings) -> None:
         """Theme, colors, fonts and backgrounds of every window (also the Settings preview)."""
-        theme = active_theme(settings.get(SETTING_THEME, "dark"))
+        theme = active_theme(settings.get(SETTING_THEME))
         info = theme_info(theme)
-        image = load_background(settings.get(SETTING_UI_BG_IMAGE, ""))
+        image = load_background(settings.get(SETTING_UI_BG_IMAGE))
         dim = QColor(info.base)
         try:
-            dim.setAlphaF(min(max(int(settings.get(SETTING_UI_BG_DIM, "60")), 0), 90) / 100)
+            dim.setAlphaF(min(max(int(settings.get(SETTING_UI_BG_DIM)), 0), 90) / 100)
         except ValueError:
             dim.setAlphaF(0.6)
         self._background.set_background(image, dim, info.base, info.backdrop)
@@ -3327,20 +3321,20 @@ class MainWindow(QMainWindow):
             }
         )
         dashboard.set_colors(
-            settings.get(SETTING_UI_TEXT_COLOR, "") or info.text,
+            settings.get(SETTING_UI_TEXT_COLOR) or info.text,
             info.icon_muted,
-            settings.get(SETTING_UI_COUNTER_COLOR, "") or info.accent,
+            settings.get(SETTING_UI_COUNTER_COLOR) or info.accent,
             info.light,
         )
         apply_theme(
             self,
             theme,
-            text_color=settings.get(SETTING_UI_TEXT_COLOR, ""),
-            counter_color=settings.get(SETTING_UI_COUNTER_COLOR, ""),
-            font_family=settings.get(SETTING_UI_FONT, ""),
+            text_color=settings.get(SETTING_UI_TEXT_COLOR),
+            counter_color=settings.get(SETTING_UI_COUNTER_COLOR),
+            font_family=settings.get(SETTING_UI_FONT),
             see_through=image is not None or bool(info.backdrop),
         )
-        self._refresh_theme_icons(settings.get(SETTING_UI_COUNTER_COLOR, "") or info.accent)
+        self._refresh_theme_icons(settings.get(SETTING_UI_COUNTER_COLOR) or info.accent)
         self._refresh_artwork(settings)
         self._overlay.apply_display_settings(settings)
         self._push_stream_state()
@@ -3348,15 +3342,15 @@ class MainWindow(QMainWindow):
         self._mini.apply_display_settings(settings)
         if not self._overlay_hidden_local:  # behind the windows: it stays as it is
             self._overlay.set_always_on_top(
-                settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP, "true") == "true"
+                settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP)
             )
             self._overlay.set_click_through(
-                settings.get(SETTING_OVERLAY_CLICK_THROUGH, "false") == "true"
+                settings.get(SETTING_OVERLAY_CLICK_THROUGH)
             )
-        self._overlay.set_locked(settings.get(SETTING_OVERLAY_LOCKED, "false") == "true")
+        self._overlay.set_locked(settings.get(SETTING_OVERLAY_LOCKED))
         if self._click_through_action is not None:
             self._click_through_action.setChecked(
-                settings.get(SETTING_OVERLAY_CLICK_THROUGH, "false") == "true"
+                settings.get(SETTING_OVERLAY_CLICK_THROUGH)
             )
 
     def _refresh_theme_icons(self, glow_color: str) -> None:
@@ -3375,9 +3369,7 @@ class MainWindow(QMainWindow):
 
     def _preview_appearance(self, values: dict[str, str]) -> None:
         """Show unsaved Settings changes ({} = back to the saved look)."""
-        settings = self._database.get_all_settings()
-        settings.update(values)
-        self._apply_appearance(settings)
+        self._apply_appearance(Settings({**self._prefs.stored(), **values}))
 
     def _refresh_downloaded_themes(self) -> None:
         """After an app update, fetch this version's copy of downloaded themes (quietly)."""
@@ -3391,9 +3383,9 @@ class MainWindow(QMainWindow):
     def _on_theme_refreshed(self, name: str, error: str) -> None:
         if error:
             logger.info("Couldn't refresh theme '%s': %s", name, error)
-        elif self._database.get_setting(SETTING_THEME, "dark") == name:
+        elif self._prefs.get(SETTING_THEME) == name:
             # Only the look: the windows stay where the player has them now.
-            self._apply_appearance(self._database.get_all_settings())
+            self._apply_appearance(self._prefs)
 
     def _maybe_check_updates(self) -> None:
         """Check now and every few hours (if enabled); the sidebar card shows the result."""
@@ -3404,7 +3396,7 @@ class MainWindow(QMainWindow):
         self._update_recheck = QTimer(self)
         self._update_recheck.setInterval(_UPDATE_RECHECK_MS)
         self._update_recheck.timeout.connect(self._check_updates)
-        if self._database.get_setting(SETTING_CHECK_UPDATES, "true") == "true":
+        if self._prefs.get(SETTING_CHECK_UPDATES):
             self._check_updates()
             self._update_recheck.start()
 
@@ -3541,14 +3533,14 @@ class MainWindow(QMainWindow):
         """The Quick Start guide: on a fresh install once, or on request."""
         if not force and (
             self._database.get_games()
-            or self._database.get_setting(SETTING_WELCOME_SHOWN, "") == "true"
+            or self._prefs.get(SETTING_WELCOME_SHOWN) == "true"
         ):
             return
         if self._guide is None:
             guide = self._guide = GuideDialog(self._guide_keys(), parent=self)
             guide.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             guide.again_check.setChecked(
-                self._database.get_setting(SETTING_WELCOME_SHOWN, "") == "false"
+                self._prefs.get(SETTING_WELCOME_SHOWN) == "false"
             )
             guide.action_requested.connect(self._on_guide_action)
             guide.finished.connect(self._on_guide_closed)
@@ -3560,7 +3552,7 @@ class MainWindow(QMainWindow):
     def _on_guide_closed(self, _result: int) -> None:
         if self._guide is not None:
             shown = "false" if self._guide.again_check.isChecked() else "true"
-            self._database.set_setting(SETTING_WELCOME_SHOWN, shown)
+            self._prefs.set(SETTING_WELCOME_SHOWN, shown)
         self._guide = None
 
     def _on_guide_action(self, action: str) -> None:
@@ -3622,22 +3614,22 @@ class MainWindow(QMainWindow):
             "bosses": game_id is not None and self._boss_combo.count() > 1,
             "detect": detect,
             "stream": self._overlay.isVisible()
-            or db.get_setting(SETTING_OVERLAY_EVER_SHOWN, "false") == "true"
-            or db.get_setting(SETTING_DEATHS_TXT_ENABLED, "false") == "true",
+            or self._prefs.get(SETTING_OVERLAY_EVER_SHOWN)
+            or self._prefs.get(SETTING_DEATHS_TXT_ENABLED),
         }
 
     def _on_overlay_visibility(self, visible: bool) -> None:
-        if visible and self._database.get_setting(SETTING_OVERLAY_EVER_SHOWN, "") != "true":
-            self._database.set_setting(SETTING_OVERLAY_EVER_SHOWN, "true")
+        if visible and not self._prefs.get(SETTING_OVERLAY_EVER_SHOWN):
+            self._prefs.set(SETTING_OVERLAY_EVER_SHOWN, "true")
             self._home_refresh.start()
 
     def _hide_start_banner(self) -> None:
-        self._database.set_setting(SETTING_QUICK_START_HIDDEN, "true")
+        self._prefs.set(SETTING_QUICK_START_HIDDEN, "true")
         self._start_banner.hide()
 
     def _refresh_home(self) -> None:
         """The guide's checklist, the banner, and (while Home shows) the greeting and charts."""
-        hidden = self._database.get_setting(SETTING_QUICK_START_HIDDEN, "false") == "true"
+        hidden = self._prefs.get(SETTING_QUICK_START_HIDDEN)
         if self._guide is not None or not hidden:  # someone shows the checklist: check it
             status = self._quick_start_status()
             if self._guide is not None:
@@ -3743,7 +3735,7 @@ class MainWindow(QMainWindow):
         self._home_today.set_value(str(max(today_deaths, 0)))
         self._home_session.set_value(str(snapshot.session_deaths))
         self._home_total.set_value(str(snapshot.total_deaths))
-        shown = self._database.get_setting(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE)
+        shown = self._prefs.get(SETTING_OVERLAY_COUNTER_SOURCE)
         # Now Playing shows one of these already; the other cards close up.
         self._home_bento.set_shown(self._home_session, shown != "session")
         self._home_bento.set_shown(self._home_total, shown != "total")
@@ -3769,7 +3761,7 @@ class MainWindow(QMainWindow):
 
     def _enter_mini_mode(self) -> None:
         """Swap the full window for the small always-on-top one."""
-        saved = self._database.get_setting(SETTING_MINI_GEOMETRY, "")
+        saved = self._prefs.get(SETTING_MINI_GEOMETRY)
         if saved:
             self._mini.restore_geometry_string(saved)
         else:
@@ -3782,7 +3774,7 @@ class MainWindow(QMainWindow):
         self.hide()
 
     def _exit_mini_mode(self) -> None:
-        self._database.set_setting(SETTING_MINI_GEOMETRY, self._mini.geometry_string())
+        self._prefs.set(SETTING_MINI_GEOMETRY, self._mini.geometry_string())
         self._mini.hide()
         self.show()
         self.raise_()
@@ -3813,22 +3805,22 @@ class MainWindow(QMainWindow):
     def _artwork_folder(self) -> Path:
         return self._profiles.artwork_folder()
 
-    def _refresh_artwork(self, settings: dict[str, str] | None = None) -> None:
+    def _refresh_artwork(self, settings: Settings | None = None) -> None:
         """The selected game's banner on Home and the Death Counter page (if turned on)."""
-        settings = settings or self._database.get_all_settings()
+        settings = settings or self._prefs
         game_id = self._counter_manager.current_game_id
         pixmap = None
-        if settings.get(SETTING_GAME_ARTWORK, "false") == "true" and game_id is not None:
+        if settings.get(SETTING_GAME_ARTWORK) and game_id is not None:
             pixmap = self._artwork.get(game_id)
             if pixmap is None:
-                own = settings.get(f"artwork_path_{game_id}", "")
+                own = settings.get(ARTWORK_PATH, game_id)
                 path = Path(own) if own else artwork.cached_path(game_id, self._artwork_folder())
                 if path.is_file():
                     loaded = QPixmap(str(path))
                     pixmap = None if loaded.isNull() else loaded
                     if pixmap is not None:
                         self._artwork[game_id] = pixmap
-                elif not own and settings.get(f"artwork_missing_{game_id}") != "true":
+                elif not own and not settings.get(ARTWORK_MISSING, game_id):
                     self._artwork_fetcher.fetch(
                         game_id,
                         self._game_combo.currentText(),
@@ -3840,7 +3832,7 @@ class MainWindow(QMainWindow):
 
     def _on_artwork_found(self, game_id: int, path: str) -> None:
         if not path:
-            self._database.set_setting(f"artwork_missing_{game_id}", "true")
+            self._prefs.set(ARTWORK_MISSING, True, game_id)
             if game_id == self._counter_manager.current_game_id and self._artwork_wanted:
                 self._notify("No artwork found on Steam. Right-click the game → Choose Artwork…")
             self._artwork_wanted = False
@@ -3851,8 +3843,8 @@ class MainWindow(QMainWindow):
             self._refresh_artwork()
 
     def _turn_artwork_on(self) -> None:
-        if self._database.get_setting(SETTING_GAME_ARTWORK, "false") != "true":
-            self._database.set_setting(SETTING_GAME_ARTWORK, "true")
+        if not self._prefs.get(SETTING_GAME_ARTWORK):
+            self._prefs.set(SETTING_GAME_ARTWORK, "true")
             self._notify("Game artwork turned on (Settings → Appearance to turn it off).")
 
     def _choose_artwork(self) -> None:
@@ -3872,7 +3864,7 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             QMessageBox.warning(self, "Choose Artwork", str(exc))
             return
-        self._database.set_setting(f"artwork_path_{game_id}", str(own))
+        self._prefs.set(ARTWORK_PATH, str(own), game_id)
         self._artwork.pop(game_id, None)
         self._turn_artwork_on()
         self._refresh_artwork()
@@ -3882,8 +3874,8 @@ class MainWindow(QMainWindow):
         game_id = self._counter_manager.current_game_id
         if game_id is None:
             return
-        self._database.set_setting(f"artwork_path_{game_id}", "")
-        self._database.set_setting(f"artwork_missing_{game_id}", "")
+        self._prefs.set(ARTWORK_PATH, "", game_id)
+        self._prefs.set(ARTWORK_MISSING, False, game_id)
         artwork.cached_path(game_id, self._artwork_folder()).unlink(missing_ok=True)
         self._artwork.pop(game_id, None)
         self._artwork_wanted = True
@@ -3894,8 +3886,8 @@ class MainWindow(QMainWindow):
         game_id = self._counter_manager.current_game_id
         if game_id is None:
             return
-        self._database.set_setting(f"artwork_path_{game_id}", "")
-        self._database.set_setting(f"artwork_missing_{game_id}", "true")  # don't fetch it again
+        self._prefs.set(ARTWORK_PATH, "", game_id)
+        self._prefs.set(ARTWORK_MISSING, True, game_id)  # don't fetch it again
         artwork.cached_path(game_id, self._artwork_folder()).unlink(missing_ok=True)
         self._artwork.pop(game_id, None)
         self._refresh_artwork()
@@ -3987,8 +3979,8 @@ class MainWindow(QMainWindow):
             return game_id
         session_start, run = self._in_progress(game_id)
         self._switch_profile(target)
-        new_id = int(self._database.get_setting(SETTING_LAST_GAME_ID, "") or game_id)
-        self._database.set_setting(SETTING_TIMER_AUTOSAVE, "")  # carried on right here
+        new_id = int(self._prefs.get(SETTING_LAST_GAME_ID) or game_id)
+        self._prefs.set(SETTING_TIMER_AUTOSAVE, "")  # carried on right here
         self._carry_on(new_id, session_start, run)
         self._toast.say(f"{target} has its own profile now (top right)", icon="users")
         return new_id
@@ -4030,6 +4022,7 @@ class MainWindow(QMainWindow):
         self._session_manager = opened.sessions
         self._counter_manager = opened.counter
         self._statistics_service = opened.statistics
+        self._prefs = opened.settings  # the player's settings (self._settings is its page)
 
     def _switch_profile(self, name: str) -> None:
         if name == self._profile_manager.active_profile:
@@ -4040,7 +4033,7 @@ class MainWindow(QMainWindow):
         # Persist current state, tear down, and rebuild on the new database.
         self._write_progress_autosave()
         self._end_speedrun()
-        self._database.set_setting(SETTING_OVERLAY_GEOMETRY, self._overlay.geometry_string())
+        self._prefs.set(SETTING_OVERLAY_GEOMETRY, self._overlay.geometry_string())
         self._session_manager.end_current_session()
         self._database.close()
 
@@ -4165,7 +4158,7 @@ class MainWindow(QMainWindow):
 
     def _saved_id(self, setting_key: str) -> int | None:
         """Read an id stored in the settings table (empty/invalid -> None)."""
-        value = self._database.get_setting(setting_key, "")
+        value = self._prefs.get(setting_key)
         return int(value) if value.isdigit() else None
 
     def _reload_bosses(self, game_id: int | None) -> None:
@@ -4233,7 +4226,7 @@ class MainWindow(QMainWindow):
             boss_name = boss["name"] if boss is not None else None
         else:
             boss_id, boss_name = None, None
-            self._database.set_setting(SETTING_LAST_BOSS_ID, "")  # "(No Boss)" is a choice too
+            self._prefs.set(SETTING_LAST_BOSS_ID, "")  # "(No Boss)" is a choice too
         self._counter_manager.set_current_boss(boss_id, boss_name)
         self._refresh_counters()
         self._configure_detection()  # victory watching follows the selected boss
@@ -4266,8 +4259,7 @@ class MainWindow(QMainWindow):
             self._no_change_at = (reason, now)
             return
         self._bump_counter(up=counted.total_change > 0)
-        if not self.isActiveWindow() and self._database.get_setting(
-                SETTING_DETECT_FLASH, "true") == "true":
+        if not self.isActiveWindow() and self._prefs.get(SETTING_DETECT_FLASH):
             self._overlay.flash()  # a key pressed in the game: proof it counted
         if self._speedrun is not None:
             self._speedrun.add_deaths(
@@ -4383,7 +4375,7 @@ class MainWindow(QMainWindow):
         self._toast.say(f"{which} set to {target}", icon="pencil")
 
     def _show_counter_source_menu(self) -> None:
-        current = self._database.get_setting(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE)
+        current = self._prefs.get(SETTING_OVERLAY_COUNTER_SOURCE)
         menu = QMenu(self)
         menu.addSection("Big number, overlay and mini mode show:")
         group = QActionGroup(menu)
@@ -4439,7 +4431,7 @@ class MainWindow(QMainWindow):
 
     def _apply_snapshot(self, snapshot: CounterSnapshot) -> None:
         self._save_watcher.note_deaths(snapshot.total_deaths)
-        source = self._database.get_setting(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE)
+        source = self._prefs.get(SETTING_OVERLAY_COUNTER_SOURCE)
         big_number = snapshot.count_for(source)
         self._counter_label.setText(str(big_number))
         self._skull_badge.set_count(big_number)
@@ -4480,7 +4472,7 @@ class MainWindow(QMainWindow):
     # Stream overlay (OBS Browser Source) ----------------------------------
     def _set_stream_overlay(self, on: bool) -> str:
         """Serve the stream page (or stop it); returns its link ("" when off)."""
-        self._database.set_setting(SETTING_STREAM_OVERLAY, "true" if on else "false")
+        self._prefs.set(SETTING_STREAM_OVERLAY, on)
         if not on:
             self._stream.stop()
             return ""
@@ -4500,10 +4492,10 @@ class MainWindow(QMainWindow):
         if not self._stream.running:
             return
         overlay = self._overlay
-        settings = self._database.get_all_settings()
+        settings = self._prefs
         number = getattr(overlay, "_big_number", 0)
         size = overlay._font_size
-        mode = settings.get(SETTING_OVERLAY_BG_MODE, "dark")
+        mode = settings.get(SETTING_OVERLAY_BG_MODE)
         card = ""
         if mode == "dark":
             color = QColor(overlay._card_color)
@@ -4586,7 +4578,7 @@ class MainWindow(QMainWindow):
         self._overlay.set_click_through(True)
         self._overlay.lower()
         self._stream.url() or self._set_stream_overlay(True)
-        self._database.set_setting(SETTING_OVERLAY_STATE, "behind")
+        self._prefs.set(SETTING_OVERLAY_STATE, "behind")
         self._on_overlay_shown(True)
         if announce:
             self._toast.show_message(
@@ -4597,12 +4589,12 @@ class MainWindow(QMainWindow):
     def _restore_overlay_window(self) -> None:
         """Back in front, with the player's own on-top and click-through choices."""
         self._overlay_hidden_local = False
-        settings = self._database.get_all_settings()
+        settings = self._prefs
         self._overlay.set_always_on_top(
-            settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP, "true") == "true"
+            settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP)
         )
         self._overlay.set_click_through(
-            settings.get(SETTING_OVERLAY_CLICK_THROUGH, "false") == "true"
+            settings.get(SETTING_OVERLAY_CLICK_THROUGH)
         )
         self._overlay.show()
         self._overlay.raise_()
@@ -4610,21 +4602,19 @@ class MainWindow(QMainWindow):
     def _turn_overlay_off(self) -> None:
         self._overlay_hidden_local = False
         self._overlay.hide()
-        self._database.set_setting(SETTING_OVERLAY_STATE, "off")
+        self._prefs.set(SETTING_OVERLAY_STATE, "off")
         self._on_overlay_shown(False)
 
     def _deaths_txt_path(self) -> Path:
-        raw_path = self._database.get_setting(SETTING_DEATHS_TXT_PATH, "").strip()
+        raw_path = self._prefs.get(SETTING_DEATHS_TXT_PATH).strip()
         return Path(raw_path) if raw_path else SAVES_DIR / "deaths.txt"
 
     def _write_deaths_txt(self, snapshot: CounterSnapshot) -> None:
-        if self._database.get_setting(SETTING_DEATHS_TXT_ENABLED, "false") != "true":
+        if not self._prefs.get(SETTING_DEATHS_TXT_ENABLED):
             return
         path = self._deaths_txt_path()
-        template = self._database.get_setting(
-            SETTING_DEATHS_TXT_TEMPLATE, "{game} - {boss}: {deaths}"
-        )
-        source = self._database.get_setting(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE)
+        template = self._prefs.get(SETTING_DEATHS_TXT_TEMPLATE)
+        source = self._prefs.get(SETTING_OVERLAY_COUNTER_SOURCE)
         write_deaths_file(path, render_template(template, snapshot, source))
 
     # ----------------------------------------------------------------
@@ -4888,11 +4878,11 @@ class MainWindow(QMainWindow):
         window.exec()
 
     def _open_report_bug(self) -> None:
-        settings = self._database.get_all_settings()
+        settings = self._prefs
         game_id = self._counter_manager.current_game_id
         setup = self._detection(game_id) if game_id is not None else None
         details = {
-            "Theme": settings.get(SETTING_THEME, "dark"),
+            "Theme": settings.get(SETTING_THEME),
             "Detection": (setup.mode if setup is not None else "off")
             + (" (display, no .exe)" if setup is not None and setup.screen_display else ""),
         }
@@ -4912,8 +4902,8 @@ class MainWindow(QMainWindow):
 
     def _whats_new_after_update(self) -> None:
         """Once after an update: what it brought (a fresh install just remembers the version)."""
-        seen = self._database.get_setting(SETTING_LAST_SEEN_VERSION, "")
-        self._database.set_setting(SETTING_LAST_SEEN_VERSION, APP_VERSION)
+        seen = self._prefs.get(SETTING_LAST_SEEN_VERSION)
+        self._prefs.set(SETTING_LAST_SEEN_VERSION, APP_VERSION)
         if seen == APP_VERSION:
             return
         if not seen:
@@ -4949,21 +4939,21 @@ class MainWindow(QMainWindow):
 
     def _show_overlay_for_obs(self) -> None:
         """Green-screen background (for OBS's Chroma Key) and make the overlay visible."""
-        self._database.set_setting(SETTING_OVERLAY_BG_MODE, "chroma")
-        self._apply_appearance(self._database.get_all_settings())
+        self._prefs.set(SETTING_OVERLAY_BG_MODE, "chroma")
+        self._apply_appearance(self._prefs)
         self._overlay.keep_on_screen()
         self._overlay.show()
         self._overlay.raise_()
 
     def _enable_deaths_txt(self) -> None:
         """Turn on deaths.txt output and write it immediately so OBS can find it."""
-        self._database.set_setting(SETTING_DEATHS_TXT_ENABLED, "true")
+        self._prefs.set(SETTING_DEATHS_TXT_ENABLED, "true")
         self._refresh_counters()
         self._toast.say("deaths.txt is on: it updates on every death")
 
     def _on_settings_changed(self) -> None:
         self._apply_features()
-        self._apply_appearance(self._database.get_all_settings())
+        self._apply_appearance(self._prefs)
         if self._speedrun is not None:
             self._apply_timer_options(self._speedrun)
             self._timer_window.set_controller(self._speedrun)
@@ -4988,12 +4978,12 @@ class MainWindow(QMainWindow):
             self._overlay.show()
             self._overlay.raise_()
         self._overlay.keep_on_screen()
-        self._database.set_setting(SETTING_OVERLAY_STATE, "on")
+        self._prefs.set(SETTING_OVERLAY_STATE, "on")
         self._on_overlay_shown(True)
 
     def _overlay_context_menu(self, position: QPoint) -> None:
         """The overlay's right-click menu: count, change its look, place it."""
-        settings = self._database.get_all_settings()
+        settings = self._prefs
         menu = QMenu(self)
         self._menu_icons_before = len(self._menu_icons)
         self._menu_action(menu, "skull", "+1 Death", self._on_increment)
@@ -5021,7 +5011,7 @@ class MainWindow(QMainWindow):
             "Design",
             SETTING_OVERLAY_DESIGN,
             tuple((value, label, True) for value, label in DESIGNS),
-            settings.get(SETTING_OVERLAY_DESIGN, "classic"),
+            settings.get(SETTING_OVERLAY_DESIGN),
         )
         choices(
             "Big Number Shows",
@@ -5030,19 +5020,19 @@ class MainWindow(QMainWindow):
              ("boss", "This Boss", True),
              ("run", "This Speedrun Run", self._feature_on(SETTING_FEATURE_TIMER)),
              ("save", "In-Game (Save File, Experimental)", True)),
-            settings.get(SETTING_OVERLAY_COUNTER_SOURCE, DEFAULT_COUNTER_SOURCE),
+            settings.get(SETTING_OVERLAY_COUNTER_SOURCE),
         )
-        has_image = bool(settings.get(SETTING_OVERLAY_BG_IMAGE, ""))
+        has_image = bool(settings.get(SETTING_OVERLAY_BG_IMAGE))
         choices(
             "Background",
             SETTING_OVERLAY_BG_MODE,
             (("dark", "Card", True), ("chroma", "Green Screen (Chroma Key)", True),
              ("transparent", "Transparent", True),
              ("image", "Image" if has_image else "Image (choose one in Settings)", has_image)),
-            settings.get(SETTING_OVERLAY_BG_MODE, "dark"),
+            settings.get(SETTING_OVERLAY_BG_MODE),
         )
         try:
-            size = int(settings.get(SETTING_OVERLAY_FONT_SIZE, "24"))
+            size = int(settings.get(SETTING_OVERLAY_FONT_SIZE))
         except ValueError:
             size = 24
         size_menu = menu.addMenu("Number Size")
@@ -5054,18 +5044,18 @@ class MainWindow(QMainWindow):
                 lambda _=False, v=new_size: self._set_overlay_setting(SETTING_OVERLAY_FONT_SIZE, v)
             )
         menu.addSeparator()
-        for key, label, default in (
-            (SETTING_OVERLAY_SHOW_SKULL, "Skull Badge", "true"),
-            (SETTING_OVERLAY_LOCKED, "Lock Position", "false"),
-            (SETTING_OVERLAY_ALWAYS_ON_TOP, "Always on Top", "true"),
-            (SETTING_OVERLAY_CLICK_THROUGH, "Click-Through (off again: tray menu)", "false"),
+        for key, label in (
+            (SETTING_OVERLAY_SHOW_SKULL, "Skull Badge"),
+            (SETTING_OVERLAY_LOCKED, "Lock Position"),
+            (SETTING_OVERLAY_ALWAYS_ON_TOP, "Always on Top"),
+            (SETTING_OVERLAY_CLICK_THROUGH, "Click-Through (off again: tray menu)"),
         ):
             action = menu.addAction(label)
             action.setCheckable(True)
-            on = settings.get(key, default) == "true"
+            on = settings.get(key)
             action.setChecked(on)
             action.triggered.connect(
-                lambda _=False, k=key, v=on: self._set_overlay_setting(k, "false" if v else "true")
+                lambda _=False, k=key, v=on: self._set_overlay_setting(k, not v)
             )
         self._add_display_menu(menu)
         menu.addSeparator()
@@ -5079,8 +5069,8 @@ class MainWindow(QMainWindow):
         del self._menu_icons[self._menu_icons_before:]  # this menu is gone
 
     def _set_overlay_setting(self, key: str, value: object) -> None:
-        self._database.set_setting(key, value)
-        self._apply_appearance(self._database.get_all_settings())
+        self._prefs.set(key, value)
+        self._apply_appearance(self._prefs)
         self._refresh_counters()  # "Big number shows" also changes this window
 
     def _show_statistics(self) -> None:
@@ -5134,14 +5124,14 @@ class MainWindow(QMainWindow):
         self._sync_run_hotkeys()
 
     def _apply_timer_options(self, controller: SpeedrunController) -> None:
-        settings = self._database.get_all_settings()
+        settings = self._prefs
         try:
-            digits = int(settings.get(SETTING_TIMER_DIGITS, "2"))
+            digits = int(settings.get(SETTING_TIMER_DIGITS))
         except ValueError:
             digits = 2
         controller.set_options(
-            settings.get(SETTING_TIMER_METHOD, "real"),
-            settings.get(SETTING_TIMER_COMPARISON, "pb"),
+            settings.get(SETTING_TIMER_METHOD),
+            settings.get(SETTING_TIMER_COMPARISON),
             digits,
         )
 
@@ -5156,7 +5146,7 @@ class MainWindow(QMainWindow):
     def _clear_autosave(self) -> None:
         """Drop this session's crash snapshot (the run was stored properly)."""
         if self._autosave_written:
-            self._database.set_setting(SETTING_TIMER_AUTOSAVE, "")
+            self._prefs.set(SETTING_TIMER_AUTOSAVE, "")
             self._autosave_written = False
 
     def _store_speedrun_run(self, game_id: int, run) -> None:
@@ -5177,21 +5167,21 @@ class MainWindow(QMainWindow):
             or not detection_available()
         ):
             return False
-        settings = self._database.get_all_settings()
+        settings = self._prefs
         keys = [key for _reason, key in _GAME_TIME_PAUSES.values()]
         keys.append(SETTING_TIMER_PAUSE_ON_CLOSE)
-        return any(settings.get(key, "false") == "true" for key in keys)
+        return any(settings.get(key) for key in keys)
 
     def _on_game_activity(self, game_id: int, activity: str) -> None:
         """Auto-pause the speedrun timer from what the game is doing."""
         controller = self._speedrun
         if controller is None or controller.game_id != game_id or not controller.running:
             return
-        settings = self._database.get_all_settings()
+        settings = self._prefs
         if activity == ACTIVITY_CLOSED:
             controller.set_game_paused("")
             if (
-                settings.get(SETTING_TIMER_PAUSE_ON_CLOSE, "true") == "true"
+                settings.get(SETTING_TIMER_PAUSE_ON_CLOSE)
                 and controller.timer.state == RUNNING
             ):
                 controller.timer.toggle_pause()
@@ -5201,7 +5191,7 @@ class MainWindow(QMainWindow):
                 )
         else:
             reason, key = _GAME_TIME_PAUSES.get(activity, ("", ""))
-            enabled = bool(key) and settings.get(key, "false") == "true"
+            enabled = bool(key) and settings.get(key)
             controller.set_game_paused(reason if enabled else "")
         self._autosave()
         self._timer_window.refresh()
@@ -5242,14 +5232,14 @@ class MainWindow(QMainWindow):
                 "saved_at": time.time(),
                 **controller.timer.snapshot(),
             }
-            self._database.set_setting(SETTING_TIMER_AUTOSAVE, json.dumps(data))
+            self._prefs.set(SETTING_TIMER_AUTOSAVE, json.dumps(data))
             self._autosave_written = True
         else:
             self._clear_autosave()
 
     def _offer_run_recovery(self) -> None:
         """After a crash, offer the run that was in progress back."""
-        raw = self._database.get_setting(SETTING_TIMER_AUTOSAVE, "")
+        raw = self._prefs.get(SETTING_TIMER_AUTOSAVE)
         if not raw:
             return
         try:
@@ -5258,11 +5248,11 @@ class MainWindow(QMainWindow):
             timer = SpeedrunTimer.restore(data)
         except (ValueError, KeyError, TypeError):
             logger.warning("Discarding an unreadable auto-saved run")
-            self._database.set_setting(SETTING_TIMER_AUTOSAVE, "")
+            self._prefs.set(SETTING_TIMER_AUTOSAVE, "")
             return
         game = self._database.get_game(game_id)
         if game is None:
-            self._database.set_setting(SETTING_TIMER_AUTOSAVE, "")
+            self._prefs.set(SETTING_TIMER_AUTOSAVE, "")
             return
         done = sum(1 for t in timer.split_times if t is not None)
         pause_key = self._hotkey_bindings().get("timer_pause_key", "").upper() or "Pause"
@@ -5289,7 +5279,7 @@ class MainWindow(QMainWindow):
             record = timer.reset()
             if record is not None:
                 self._database.add_speedrun_run(game_id, record)
-        self._database.set_setting(SETTING_TIMER_AUTOSAVE, "")
+        self._prefs.set(SETTING_TIMER_AUTOSAVE, "")
         if self._speedrun is not None and self._speedrun.game_id == game_id:
             self._load_speedrun(force=True)  # new attempt count / history
 
@@ -5352,9 +5342,8 @@ class MainWindow(QMainWindow):
 
     def _toggle_timer_window(self) -> None:
         self._timer_window.toggle_visibility()
-        self._database.set_setting(
-            SETTING_TIMER_VISIBLE, "true" if self._timer_window.isVisible() else "false"
-        )
+        self._prefs.set(
+            SETTING_TIMER_VISIBLE, self._timer_window.isVisible())
 
     def _open_run_history(self) -> None:
         if self._speedrun is None or self._speedrun.game_id is None:
@@ -5415,7 +5404,7 @@ class MainWindow(QMainWindow):
         """
         if getattr(self, "_skip_close_question", False):
             return True
-        if self._database.get_setting(SETTING_CONFIRM_CLOSE, "true") != "true":
+        if not self._prefs.get(SETTING_CONFIRM_CLOSE):
             return True
         saved = self._write_progress_autosave()
         box = QMessageBox(self)
@@ -5448,7 +5437,7 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is not close:
             return False
         if never.isChecked():
-            self._database.set_setting(SETTING_CONFIRM_CLOSE, "false")
+            self._prefs.set(SETTING_CONFIRM_CLOSE, "false")
         return True
 
     def _go_to_background(self) -> None:
@@ -5487,10 +5476,10 @@ class MainWindow(QMainWindow):
 
     def _move_overlay_to(self, screen: QScreen) -> None:
         self._overlay.move_to_screen(screen)
-        self._database.set_setting(SETTING_OVERLAY_GEOMETRY, self._overlay.geometry_string())
+        self._prefs.set(SETTING_OVERLAY_GEOMETRY, self._overlay.geometry_string())
 
     def _restore_main_geometry(self) -> None:
-        saved = self._database.get_setting(SETTING_MAIN_WINDOW_GEOMETRY, "")
+        saved = self._prefs.get(SETTING_MAIN_WINDOW_GEOMETRY)
         if saved:
             self.restoreGeometry(QByteArray.fromBase64(saved.encode("ascii")))
         self._keep_windows_on_screen()
@@ -5515,7 +5504,7 @@ class MainWindow(QMainWindow):
             super().closeEvent(event)
             return
         minimize = (
-            self._database.get_setting(SETTING_MINIMIZE_TO_TRAY, "false") == "true"
+            self._prefs.get(SETTING_MINIMIZE_TO_TRAY)
         )
         if minimize and not self._quitting and self._tray is not None:
             event.ignore()
@@ -5536,13 +5525,13 @@ class MainWindow(QMainWindow):
             event.ignore()
             self._quitting = False
             return
-        self._database.set_setting(SETTING_LAST_PAGE, str(self._pages.currentIndex()))
+        self._prefs.set(SETTING_LAST_PAGE, str(self._pages.currentIndex()))
         self._write_progress_autosave()  # covers quitting without the question too
         self._end_speedrun()
         self._remember_window_places()
         self._place_save.stop()
-        self._database.set_setting(SETTING_MINI_GEOMETRY, self._mini.geometry_string())
-        self._database.set_setting(
+        self._prefs.set(SETTING_MINI_GEOMETRY, self._mini.geometry_string())
+        self._prefs.set(
             SETTING_MAIN_WINDOW_GEOMETRY, bytes(self.saveGeometry().toBase64()).decode("ascii")
         )
         self._session_manager.end_current_session()

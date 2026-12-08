@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from src.core.speedrun import RunRecord
-from src.utils.constants import DATABASE_PATH, DEFAULT_SETTINGS
+from src.utils.constants import DATABASE_PATH
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -79,7 +79,6 @@ class Database:
         self._create_schema()
         self._migrate_schema()
         self._create_indexes()
-        self._seed_default_settings()
         logger.info("Database initialized at %s", self._db_path)
 
     @property
@@ -276,15 +275,6 @@ class Database:
                 "CREATE INDEX IF NOT EXISTS idx_sessions_game ON sessions (game_id)",
             ):
                 cursor.execute(statement)
-
-    def _seed_default_settings(self) -> None:
-        """Insert default settings for any keys not already present."""
-        with self._cursor() as cursor:
-            for key, value in DEFAULT_SETTINGS.items():
-                cursor.execute(
-                    "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
-                    (key, value),
-                )
 
     # ----------------------------------------------------------------
     # Low-level helpers
@@ -1039,8 +1029,9 @@ class Database:
                 self._settings_cache = {row["key"]: row["value"] for row in cursor.fetchall()}
         return self._settings_cache
 
+    # Settings are stored text: only src/core/settings.py reads and writes them.
     def get_setting(self, key: str, default: str = "") -> str:
-        """Return a setting's value, or ``default`` if not set (from memory)."""
+        """Return a setting's stored text, or ``default`` if not set (from memory)."""
         return self._settings().get(key, default)
 
     def set_setting(self, key: str, value: Any) -> None:

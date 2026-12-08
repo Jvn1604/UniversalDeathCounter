@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.core.settings import Settings
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
 from src.detection.game_window import capture_hint, detection_available, list_displays
 from src.detection.log_watcher import compile_death_pattern, scan_log
@@ -402,6 +403,7 @@ class AutoDetectWindow(QDialog):
     ) -> None:
         super().__init__(parent)
         self._database = database
+        self._prefs = Settings(database)
         self._game_id = game_id
         self._setup = DetectionSetup(database, game_id)
         self._recent_frames = recent_frames
@@ -496,7 +498,7 @@ class AutoDetectWindow(QDialog):
             self._calibration_label, screenshot_button, self._clear_button, stretch_after=0
         )
         form.addRow("Death screens", self._screens_row)
-        hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
+        hotkey = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
         self._screens_hint = self._hint(
             f"Press {hotkey} in-game while the death screen is showing, or after a death "
             "click Capture Screen on the Detection page and pick the frame (or load a "
@@ -518,7 +520,7 @@ class AutoDetectWindow(QDialog):
             self._health_label, self._health_frame_button, health_file_button, stretch_after=0
         )
         form.addRow("Health bar", self._health_row)
-        increment = self._database.get_setting(SETTING_HOTKEY_INCREMENT, "f9").upper()
+        increment = self._prefs.get(SETTING_HOTKEY_INCREMENT).upper()
         self._health_hint = self._hint(
             f"At full health, press {hotkey} in-game and box the health bar. A death counts "
             "when the bar empties after your health was below about 60%, so opening a menu "
@@ -893,7 +895,7 @@ class AutoDetectWindow(QDialog):
         self._setup.set_options(
             **{OPTION_SCREEN_DISPLAY: self._display_combo.currentData() if on_display else None}
         )
-        hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
+        hotkey = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
         if mode == DETECTION_MODE_TEMPLATE and not self._has_template():
             QMessageBox.information(self, "Teach It Your Death Screen", first_death_hint(hotkey))
         if mode == DETECTION_MODE_HEALTH and self._health_bar() is None:
@@ -904,5 +906,5 @@ class AutoDetectWindow(QDialog):
                 "Deaths are counted from then on.",
             )
         self._setup.set(exe_path, mode)
-        self._database.set_setting(SETTING_DETECTION_COOLDOWN, self._cooldown_spin.value())
+        self._prefs.set(SETTING_DETECTION_COOLDOWN, self._cooldown_spin.value())
         self.accept()

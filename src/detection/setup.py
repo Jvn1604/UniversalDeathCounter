@@ -18,6 +18,7 @@ import dataclasses
 from dataclasses import dataclass
 from typing import Any
 
+from src.core.settings import Settings
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
 from src.detection.death_watcher import WatchConfig
 from src.detection.log_watcher import LogWatchConfig, compile_death_pattern
@@ -58,13 +59,13 @@ DEATH_SCREEN, DEATH_HEALTH, DEATH_LOG, DEATH_SAVE, DEATH_KEYS = (
 
 def obs_settings(database: Database) -> tuple[str, int, str]:
     """OBS's ``(host, port, password)``: app-wide, the same for every game."""
-    settings = database.get_all_settings()
+    settings = Settings(database)
     try:
-        port = int(settings.get(SETTING_OBS_PORT, "") or OBS_DEFAULT_PORT)
+        port = int(settings.get(SETTING_OBS_PORT) or OBS_DEFAULT_PORT)
     except ValueError:
         port = OBS_DEFAULT_PORT
-    host = settings.get(SETTING_OBS_HOST, "").strip() or OBS_DEFAULT_HOST
-    return host, port, settings.get(SETTING_OBS_PASSWORD, "")
+    host = settings.get(SETTING_OBS_HOST).strip() or OBS_DEFAULT_HOST
+    return host, port, settings.get(SETTING_OBS_PASSWORD)
 
 
 @dataclass(frozen=True)
@@ -247,10 +248,7 @@ class DetectionSetup:
 
     def cooldown(self) -> float:
         """Seconds between two counted deaths (app-wide)."""
-        try:
-            return float(self._db.get_setting(SETTING_DETECTION_COOLDOWN, "8") or 8)
-        except ValueError:
-            return 8.0
+        return float(Settings(self._db).get(SETTING_DETECTION_COOLDOWN))
 
     def watch(self, *, paused: bool = False, can_capture: bool = True,
               boss_id: int | None = None, timer_watch: bool = False) -> Watch:
@@ -313,7 +311,7 @@ class DetectionSetup:
             threshold = self.threshold if mode == DETECTION_MODE_TEMPLATE else 0.0
             return WatchConfig(game_id=self.game_id, exe_path=exe_path, matcher=matcher,
                                match_threshold=threshold)
-        hotkey = self._db.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
+        hotkey = Settings(self._db).get(SETTING_HOTKEY_CALIBRATE).upper()
         return WatchConfig(
             game_id=self.game_id, exe_path=exe_path, matcher=matcher,
             required_frames=HealthBarMatcher.REQUIRED_FRAMES,
@@ -339,7 +337,7 @@ class DetectionSetup:
             or not self.exe_path
             or paused
             or not can_capture
-            or self._db.get_setting(SETTING_BOSS_DETECTION, "true") != "true"
+            or not Settings(self._db).get(SETTING_BOSS_DETECTION)
         ):
             return None
         boss = self._db.get_boss(boss_id)

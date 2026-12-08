@@ -14,9 +14,10 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from src.core.counter_manager import CounterSnapshot
+from src.core.settings import Settings
 from src.overlay.capture_window import CaptureWindow
 from src.ui import icons
-from src.utils.constants import DEFAULT_COUNTER_SOURCE
+from src.utils.constants import SETTING_OVERLAY_COUNTER_SOURCE
 
 MINI_WINDOW_TITLE = "DUDC Mini"
 _CAPTIONS = {
@@ -78,10 +79,10 @@ class MiniWindow(CaptureWindow):
         layout.addLayout(body)
         self._restyle()
 
-    def apply_display_settings(self, settings: dict[str, str]) -> None:
+    def apply_display_settings(self, settings: Settings) -> None:
         """Use the overlay's Appearance settings (background, font, colors)."""
         self.apply_style_settings(settings)
-        self._counter_source = settings.get("overlay_counter_source", DEFAULT_COUNTER_SOURCE)
+        self._counter_source = settings.get(SETTING_OVERLAY_COUNTER_SOURCE)
         self._restyle()
 
     def _restyle(self) -> None:

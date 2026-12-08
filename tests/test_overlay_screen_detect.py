@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.core.counter_manager import CounterSnapshot  # noqa: E402
+from src.core.settings import Settings
 from src.detection import death_watcher as dw  # noqa: E402
 from src.detection.matchers import DeathTemplate, TemplateMatcher  # noqa: E402
 
@@ -71,13 +72,13 @@ def test_transparent_background_and_text_options(overlay) -> None:
 
     snapshot = CounterSnapshot("Elden Ring", "Margit", 3, 12, 1)
     overlay.update_counters(snapshot)
-    overlay.apply_display_settings({
+    overlay.apply_display_settings(Settings({
         "overlay_bg_mode": "transparent",
         "overlay_count_label": "",
         "overlay_show_caption": "false",
         "overlay_align": "center",
         "overlay_counter_source": "total",
-    })
+    }))
     assert overlay.count_text() == "12"  # no text before the number
     assert overlay._caption_label.isHidden()
     image = QImage(overlay.size(), QImage.Format.Format_ARGB32)
@@ -85,7 +86,7 @@ def test_transparent_background_and_text_options(overlay) -> None:
     overlay.render(image)
     corner = image.pixelColor(2, 2)
     assert corner.alpha() <= 2  # no card: (almost) fully see-through, still clickable
-    overlay.apply_display_settings({"overlay_count_label": "TRIES"})
+    overlay.apply_display_settings(Settings({"overlay_count_label": "TRIES"}))
     assert overlay.count_text().startswith("TRIES - ")
 
 
