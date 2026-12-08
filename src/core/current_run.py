@@ -78,7 +78,7 @@ class CurrentRun:
         self._db = database
         self._settings = settings
         self._clock = clock
-        self.controller: SpeedrunController | None = None
+        self._controller: SpeedrunController | None = None
         self._autosaved = False
 
     # Loading -----------------------------------------------------------
@@ -91,7 +91,7 @@ class CurrentRun:
         mid-run doesn't lose it, unless that game was deleted. ``force``
         reloads anyway (new splits, cleared history).
         """
-        current = self.controller
+        current = self._controller
         if current is not None and not force:
             orphaned = current.game_id is not None and self._db.get_game(current.game_id) is None
             if not orphaned and (current.game_id == game_id or current.running):
@@ -108,14 +108,14 @@ class CurrentRun:
         )
         if game_id is not None:  # the same split names as the controller resolved
             controller.set_runs(self._db.get_speedrun_runs(game_id, controller.timer.split_names))
-        self.controller = controller
+        self._controller = controller
         self.apply_options()
         return True
 
     def apply_options(self) -> None:
         """Timing method, comparison and precision from Settings."""
-        if self.controller is not None:
-            self.controller.set_options(
+        if self._controller is not None:
+            self._controller.set_options(
                 self._settings.get(SETTING_TIMER_METHOD),
                 self._settings.get(SETTING_TIMER_COMPARISON),
                 self._settings.get(SETTING_TIMER_DIGITS),
@@ -123,9 +123,9 @@ class CurrentRun:
 
     def end(self) -> None:
         """Store the attempt in progress (if any), e.g. before closing or switching."""
-        if self.controller is not None:
-            self.controller.reset()
-            self.controller = None
+        if self._controller is not None:
+            self._controller.reset()
+            self._controller = None
         self._clear_autosave()
 
     def _store(self, game_id: int, run) -> None:
@@ -135,9 +135,24 @@ class CurrentRun:
         self._db.add_speedrun_run(game_id, run)
 
     # What's going on -----------------------------------------------------
+    @property
+    def controller(self) -> SpeedrunController | None:
+        """The timer, splits and records, to show (None before a load). Change it through here."""
+        return self._controller
+
+    @property
+    def game_id(self) -> int | None:
+        """The game the timer is loaded for (None: no game)."""
+        return self._controller.game_id if self._controller is not None else None
+
+    @property
+    def running(self) -> bool:
+        """The clock is going or paused (not idle, not finished)."""
+        return self._controller is not None and self._controller.running
+
     def going(self, game_id: int | None = None) -> bool:
         """A run started and not reset (``game_id``: of that game)."""
-        controller = self.controller
+        controller = self._controller
         return (
             controller is not None
             and controller.timer.state != IDLE
@@ -146,24 +161,24 @@ class CurrentRun:
 
     def deaths_in(self, game_id: int) -> int:
         """Deaths in ``game_id``'s run in progress (0 when none is going)."""
-        return self.controller.timer.deaths if self.going(game_id) else 0
+        return self._controller.timer.deaths if self.going(game_id) else 0
 
     def snapshot_of(self, game_id: int) -> dict[str, Any] | None:
         """``game_id``'s unfinished run, to carry it on (save files, moving profile)."""
-        if self.going(game_id) and self.controller.timer.state != FINISHED:
-            return self.controller.timer.snapshot()
+        if self.going(game_id) and self._controller.timer.state != FINISHED:
+            return self._controller.timer.snapshot()
         return None
 
     def add_deaths(self, game_id: int | None, delta: int) -> None:
-        if self.controller is not None:
-            self.controller.add_deaths(game_id, delta)
-            if self.controller.running:
+        if self._controller is not None:
+            self._controller.add_deaths(game_id, delta)
+            if self._controller.running:
                 self.autosave()
 
     # Timer actions -------------------------------------------------------
     def act(self, action: str, selected_game_id: int | None) -> Acted | None:
         """Split, pause, reset, undo or skip; None if there's nothing to act on."""
-        controller = self.controller
+        controller = self._controller
         if (controller is None or controller.game_id is None
                 or not Controls(self._settings).allowed(f"timer_{action}")):
             return None
@@ -187,7 +202,7 @@ class CurrentRun:
 
     def split_on_boss_kill(self, game_id: int) -> Acted | None:
         """A boss of ``game_id`` beaten: split, if auto-split is on and its run is going."""
-        controller = self.controller
+        controller = self._controller
         if (
             self._settings.get(SETTING_BOSS_AUTO_SPLIT)
             and controller is not None
@@ -200,7 +215,7 @@ class CurrentRun:
     # Auto-pause ------------------------------------------------------------
     def needs_watching(self, game_id: int) -> bool:
         """Whether ``game_id``'s run wants the game watched (an auto-pause is on)."""
-        controller = self.controller
+        controller = self._controller
         if controller is None or not controller.running or controller.game_id != game_id:
             return False
         keys = [key for _reason, key in GAME_TIME_PAUSES.values()]
@@ -208,7 +223,7 @@ class CurrentRun:
 
     def on_game_activity(self, game_id: int, activity: str) -> bool:
         """Pause game time from what the game is doing; True: say the game closed."""
-        controller = self.controller
+        controller = self._controller
         if controller is None or controller.game_id != game_id or not controller.running:
             return False
         closed_paused = False
@@ -227,7 +242,7 @@ class CurrentRun:
     # Crash snapshot and recovery ------------------------------------------
     def autosave(self) -> None:
         """Save a snapshot of the run in progress (cleared once it's stored)."""
-        controller = self.controller
+        controller = self._controller
         if controller is not None and controller.timer.state != IDLE:
             data = {
                 "game_id": controller.game_id,
@@ -264,23 +279,21 @@ class CurrentRun:
             return None
         return Recovery(game_id, str(game["name"]), timer)
 
-    def keep_as_attempt(self, recovery: Recovery) -> None:
-        """Store the recovered run as a finished-with attempt."""
-        record = recovery.timer.reset()
-        if record is not None:
-            self._db.add_speedrun_run(recovery.game_id, record)
-        self.discard_recovery(recovery)
-
-    def discard_recovery(self, recovery: Recovery) -> None:
+    def settle(self, recovery: Recovery, keep: bool) -> None:
+        """Not resumed: store it as an attempt (``keep``) or drop it."""
+        if keep:
+            record = recovery.timer.reset()
+            if record is not None:
+                self._db.add_speedrun_run(recovery.game_id, record)
         self._settings.set(SETTING_TIMER_AUTOSAVE, "")
-        if self.controller is not None and self.controller.game_id == recovery.game_id:
+        if self.game_id == recovery.game_id:
             self.load(recovery.game_id, recovery.game_name, force=True)  # new attempt count
 
     def resume(self, game_id: int, game_name: str, timer: SpeedrunTimer) -> None:
         """Carry on ``timer`` (it comes back paused): after a crash, a save, a profile move."""
-        if self.controller is None or self.controller.game_id != game_id:
+        if self._controller is None or self._controller.game_id != game_id:
             self.load(game_id, game_name, force=True)
-        controller = self.controller
+        controller = self._controller
         controller.set_runs(self._db.get_speedrun_runs(game_id, timer.split_names))
         controller.restore_timer(timer)
         self.autosave()

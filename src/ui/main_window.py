@@ -2560,8 +2560,7 @@ class MainWindow(QMainWindow):
 
     def _sync_run_hotkeys(self) -> None:
         """Register the run-only timer keys while a run is going (or just finished)."""
-        controller = self._speedrun
-        active = controller is not None and controller.timer.state != IDLE
+        active = self._current_run.going()
         if active != self._run_keys_active:
             self._run_keys_active = active
             self._hotkey_manager.update_bindings(**self._registered_bindings())
@@ -4184,7 +4183,7 @@ class MainWindow(QMainWindow):
         self._bump_counter(up=counted.total_change > 0)
         if not self.isActiveWindow() and self._prefs.get(SETTING_DETECT_FLASH):
             self._overlay.flash()  # a key pressed in the game: proof it counted
-        if self._speedrun is not None:
+        if self._current_run.going():
             self._current_run.add_deaths(
                 self._counter_manager.current_game_id, counted.session_change
             )
@@ -4805,9 +4804,8 @@ class MainWindow(QMainWindow):
     def _on_settings_changed(self) -> None:
         self._apply_features()
         self._apply_appearance(self._prefs)
-        if self._speedrun is not None:
-            self._current_run.apply_options()
-            self._timer_window.set_controller(self._speedrun)
+        self._current_run.apply_options()
+        self._timer_window.set_controller(self._speedrun)
         self._configure_detection()
         self._on_settings_changed_hotkeys()
         self._refresh_counters()
@@ -5015,10 +5013,7 @@ class MainWindow(QMainWindow):
         if clicked is resume:
             self._resume_recovered_run(recovery.game_id, timer)
             return
-        if clicked is keep:
-            self._current_run.keep_as_attempt(recovery)
-        else:
-            self._current_run.discard_recovery(recovery)
+        self._current_run.settle(recovery, keep=clicked is keep)
         self._timer_window.set_controller(self._speedrun)
 
     def _resume_recovered_run(self, game_id: int, timer: SpeedrunTimer) -> None:
@@ -5071,19 +5066,19 @@ class MainWindow(QMainWindow):
             SETTING_TIMER_VISIBLE, self._timer_window.isVisible())
 
     def _open_run_history(self) -> None:
-        if self._speedrun is None or self._speedrun.game_id is None:
+        if self._current_run.game_id is None:
             QMessageBox.information(self, "Select a Game", "Select or add a game first.")
             return
         dialog = RunHistoryDialog(self._database, self._speedrun, parent=self)
         dialog.exec()
         if dialog.continue_run is not None:
-            self._continue_saved_run(self._speedrun.game_id, dialog.continue_run)
+            self._continue_saved_run(self._current_run.game_id, dialog.continue_run)
             return
         self._timer_window.set_controller(self._speedrun)  # history may have changed
 
     def _continue_saved_run(self, game_id: int, run: RunRecord) -> None:
         """Carry on a reset attempt: paused at its time, with its splits and deaths."""
-        if self._speedrun is not None and self._speedrun.running:
+        if self._current_run.running:
             return
         timer = SpeedrunTimer.restore(run.resume_data())
         if run.run_id is not None:
@@ -5103,7 +5098,7 @@ class MainWindow(QMainWindow):
         if game_id is None:
             QMessageBox.information(self, "Select a Game", "Select or add a game first.")
             return
-        if self._speedrun is not None and self._speedrun.running:
+        if self._current_run.running:
             QMessageBox.information(
                 self, "Run in Progress", "Reset the timer before editing the splits."
             )

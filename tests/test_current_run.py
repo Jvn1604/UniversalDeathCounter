@@ -67,7 +67,7 @@ def test_save_as_attempt_stores_it_and_clears_the_snapshot(db, clock) -> None:
     run, game_id = _crash(db, clock)
     run.load(game_id, "Elden Ring")
     before = db.count_speedrun_attempts(game_id)
-    run.keep_as_attempt(run.recovery())
+    run.settle(run.recovery(), keep=True)
     assert db.count_speedrun_attempts(game_id) == before + 1
     assert run.controller.attempts == before + 1  # reloaded with the new count
     assert run.recovery() is None
@@ -75,7 +75,7 @@ def test_save_as_attempt_stores_it_and_clears_the_snapshot(db, clock) -> None:
 
 def test_discard_drops_the_snapshot(db, clock) -> None:
     run, game_id = _crash(db, clock)
-    run.discard_recovery(run.recovery())
+    run.settle(run.recovery(), keep=False)
     assert run.recovery() is None
     assert db.count_speedrun_attempts(game_id) == 0
 
@@ -145,3 +145,12 @@ def test_end_stores_the_attempt_and_clears_the_snapshot(db, clock) -> None:
     assert db.count_speedrun_attempts(game_id) == 1
     assert Settings(db).get(SETTING_TIMER_AUTOSAVE) == ""
     assert run.load(game_id, "Elden Ring") and run.controller.timer.state == IDLE
+
+
+def test_the_window_asks_the_run_not_its_timer(db, clock) -> None:
+    run, game_id = _run(db, clock)
+    assert run.game_id == game_id and not run.running and not run.going()
+    run.act("split", game_id)
+    assert run.running and run.going(game_id)
+    run.act("reset", game_id)
+    assert not run.running and run.game_id == game_id
