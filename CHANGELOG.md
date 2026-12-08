@@ -12,6 +12,8 @@ newest first. Downloads are on the
   number out of range is pulled back in.
 - **Settings that were never saved now use one default everywhere.** Before,
   some places assumed a different default for the same setting after an Undo.
+- **The phone remote could count deaths with the death counter switched off.**
+  Its buttons now follow the same feature switches as the keys and controller.
 
 ## [3.0.1] - 2026-12-08
 

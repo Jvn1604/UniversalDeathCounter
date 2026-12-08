@@ -82,3 +82,10 @@ default. Every setting is listed once in the table in `src/core/settings.py`;
 that was never saved, or holds something unreadable, is its default; only
 what the player saved is stored, so Undo, Reset and copying settings to
 another profile work on what's stored.
+
+**Action**
+What a key, a controller combo or a phone button does: +1 death, Undo, Next
+Boss, timer Split... An action is live only while its feature is on (the death
+counter's with the death counter, the timer's with the timer). `Controls`
+(`src/core/controls.py`) decides which actions are live and which keys and
+combos to listen for; the keyboard, controller and phone all ask it first.

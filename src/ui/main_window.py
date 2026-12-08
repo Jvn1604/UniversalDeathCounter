@@ -77,6 +77,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.core import game_profiles
+from src.core.controls import RUN_ONLY_ACTIONS, Controls
 from src.core.counter_manager import COUNTER_CAPTIONS, CounterSnapshot
 from src.core.settings import ARTWORK_MISSING, ARTWORK_PATH, Settings
 from src.core.speedrun import (
@@ -290,7 +291,6 @@ from src.utils.constants import (
     SETTING_UI_FONT,
     SETTING_UI_TEXT_COLOR,
     SETTING_WELCOME_SHOWN,
-    pad_setting,
 )
 from src.utils.exporters import write_csv_summary
 from src.utils.game_templates import add_template_bosses, get_template, get_template_names
@@ -330,13 +330,6 @@ _GAME_TIME_PAUSES = {
     ACTIVITY_NOT_RESPONDING: ("Game not responding", SETTING_TIMER_PAUSE_NOT_RESPONDING),
     ACTIVITY_BACKGROUND: ("Game in background", SETTING_TIMER_PAUSE_BACKGROUND),
 }
-# Timer keys besides Start/Split are only registered while a run is going:
-# a registered hotkey is swallowed system-wide, and these default to number-
-# pad digits, which would otherwise stop typing in every other app.
-_RUN_ONLY_ACTIONS = ("timer_pause", "timer_reset", "timer_undo", "timer_skip")
-# Keys of the death counter (freed when it's switched off: a speedrun timer only).
-_COUNTER_ACTIONS = ("increment", "decrement", "undo", "toggle_overlay", "calibrate",
-                    "prev_boss", "next_boss", "boss_defeated")
 # Timer page buttons: (label, icon).
 _TIMER_BUTTONS = {
     "split": ("Start / Split", "flag"),
@@ -525,7 +518,7 @@ class MainWindow(QMainWindow):
         self._detection_paused = False  # not persisted: every launch starts active
         self._quitting = False
         self._closed = False  # cleanup ran; a second close must not touch the database
-        self._run_keys_active = False  # see _RUN_ONLY_ACTIONS
+        self._run_keys_active = False  # see RUN_ONLY_ACTIONS
         self._update_page_url = ""
         self._update_version = ""
         # True once this session has written a crash-recovery snapshot. Until
@@ -2159,6 +2152,11 @@ class MainWindow(QMainWindow):
 
     def _on_phone_action(self, action: str) -> None:
         if action in PHONE_ACTIONS:  # the server already refuses anything else
+            self._run_action(action)
+
+    def _run_action(self, action: str) -> None:
+        """A key, controller combo or phone button: run it if its feature is on."""
+        if Controls(self._prefs).allowed(action):
             self._action_handlers[action]()
 
     # Page switching and refresh --------------------------------------
@@ -2585,21 +2583,6 @@ class MainWindow(QMainWindow):
             for action, _label, setting_key, _default in CONTROL_ACTIONS
         }
 
-    def _registered_bindings(self) -> dict[str, str]:
-        """The keyboard combos to register now: run-only timer keys only during a run."""
-        bindings = self._hotkey_bindings()
-        if not self._run_keys_active:
-            for action in _RUN_ONLY_ACTIONS:
-                bindings[f"{action}_key"] = ""
-        if not self._feature_on(SETTING_FEATURE_TIMER):
-            for action in list(bindings):
-                if action.startswith("timer_"):
-                    bindings[action] = ""
-        if not self._feature_on(SETTING_FEATURE_COUNTER):
-            for action in _COUNTER_ACTIONS:
-                bindings[f"{action}_key"] = ""
-        return bindings
-
     def _sync_run_hotkeys(self) -> None:
         """Register the run-only timer keys while a run is going (or just finished)."""
         controller = self._speedrun
@@ -2608,17 +2591,9 @@ class MainWindow(QMainWindow):
             self._run_keys_active = active
             self._hotkey_manager.update_bindings(**self._registered_bindings())
 
-    def _pad_bindings(self) -> dict[str, str]:
-        """Controller combos from settings, keyed by action ("" = unbound)."""
-        settings = self._prefs
-        timer = settings.get(SETTING_FEATURE_TIMER)
-        counter = settings.get(SETTING_FEATURE_COUNTER)
-        return {
-            action: settings.get(pad_setting(action))
-            if (timer or not action.startswith("timer_"))
-            and (counter or action not in _COUNTER_ACTIONS) else ""
-            for action, _label, _setting, _default in CONTROL_ACTIONS
-        }
+    def _registered_bindings(self) -> dict[str, str]:
+        """The keyboard combos to register now (see :class:`Controls`)."""
+        return Controls(self._prefs).keys(self._run_keys_active)
 
     def _update_hotkey_labels(self, bindings: dict[str, str], pads: dict[str, str]) -> None:
         """Keyboard key on each button; keyboard + controller bindings in its tooltip."""
@@ -2661,7 +2636,7 @@ class MainWindow(QMainWindow):
         for action, button in self._timer_buttons.items():
             button.set_key(key(f"timer_{action}"))
             what = _TIMER_BUTTONS[action][0]
-            if f"timer_{action}" in _RUN_ONLY_ACTIONS:
+            if f"timer_{action}" in RUN_ONLY_ACTIONS:
                 what += "\nThe key works in-game while a run is going."
             button.setToolTip(tooltip(f"timer_{action}", what))
 
@@ -2684,19 +2659,15 @@ class MainWindow(QMainWindow):
         }
         bindings = self._hotkey_bindings()
         self._hotkey_manager = HotkeyManager(**self._registered_bindings(), parent=self)
-        self._hotkey_manager.action_triggered.connect(
-            lambda action: self._action_handlers[action]()
-        )
+        self._hotkey_manager.action_triggered.connect(self._run_action)
         self._hotkey_manager.action_triggered.connect(self._note_key_received)
         self._hotkey_manager.registration_failed.connect(self._on_hotkeys_failed)
         self._hotkey_manager.registration_recovered.connect(self._on_hotkeys_recovered)
         self._hotkey_manager.start()
 
-        pads = self._pad_bindings()
+        pads = Controls(self._prefs).pads()
         self._gamepad_manager = GamepadManager(pads, parent=self)
-        self._gamepad_manager.action_triggered.connect(
-            lambda action: self._action_handlers[action]()
-        )
+        self._gamepad_manager.action_triggered.connect(self._run_action)
         self._gamepad_manager.start()
         self._update_hotkey_labels(bindings, pads)
 
@@ -4963,7 +4934,7 @@ class MainWindow(QMainWindow):
 
     def _on_settings_changed_hotkeys(self) -> None:
         bindings = self._hotkey_bindings()
-        pads = self._pad_bindings()
+        pads = Controls(self._prefs).pads()
         self._hotkey_manager.update_bindings(**self._registered_bindings())
         self._gamepad_manager.update_bindings(pads)
         self._update_hotkey_labels(bindings, pads)
@@ -5302,8 +5273,9 @@ class MainWindow(QMainWindow):
 
     def _timer_action(self, action: str) -> None:
         controller = self._speedrun
+        # Also reached from a boss kill's auto-split, not only from keys: check here too.
         if (controller is None or controller.game_id is None
-                or not self._feature_on(SETTING_FEATURE_TIMER)):
+                or not Controls(self._prefs).allowed(f"timer_{action}")):
             return
         timer = controller.timer
         handlers = {
