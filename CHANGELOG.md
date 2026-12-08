@@ -6,6 +6,11 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+### Changed
+- **About 4.5 MB smaller install.** The Statistics charts are now drawn by the app
+  itself and follow your theme's colors, so the Qt Charts and OpenGL libraries
+  are no longer bundled.
+
 ## [3.0.1] - 2026-12-08
 
 ### Added

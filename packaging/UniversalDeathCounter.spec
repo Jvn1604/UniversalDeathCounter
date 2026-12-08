@@ -102,7 +102,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["yaml"],  # a dev tool's (pre-commit) dependency, never imported
+    excludes=["yaml", "PySide6.QtCharts"],  # yaml: a dev tool's (pre-commit) dependency
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
@@ -110,8 +110,8 @@ a = Analysis(
 )
 
 # Keep the install lightweight: drop Qt parts the app never loads. At runtime
-# the app needs only Qt Core/Gui/Widgets plus Charts (which itself loads
-# Qt6OpenGL + Qt6OpenGLWidgets). PyInstaller's PySide6 hooks still bundle
+# the app needs only Qt Core/Gui/Widgets (its charts are painted with
+# QPainter, so no Qt Charts or OpenGL). PyInstaller's PySide6 hooks still bundle
 # QML/Quick, PDF, Network, the virtual keyboard, the ~20 MB software OpenGL
 # renderer (opengl32sw.dll), and translations, so filter them out here.
 _UNUSED_QT = (
@@ -122,6 +122,9 @@ _UNUSED_QT = (
     "Qt6Network",
     "Qt6VirtualKeyboard",
     "Qt6Svg",
+    "Qt6Charts",
+    "Qt6OpenGL",  # also matches Qt6OpenGLWidgets
+    "PySide6/QtCharts.pyd",
     "PySide6/QtOpenGL.pyd",
     "PySide6/QtOpenGLWidgets.pyd",
     "PySide6/QtNetwork.pyd",
