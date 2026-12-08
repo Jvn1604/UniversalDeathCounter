@@ -294,6 +294,7 @@ class CurrentRun:
         if self._controller is None or self._controller.game_id != game_id:
             self.load(game_id, game_name, force=True)
         controller = self._controller
+        controller.reset()  # the attempt on the clock (e.g. a finished run) is stored first
         controller.set_runs(self._db.get_speedrun_runs(game_id, timer.split_names))
         controller.restore_timer(timer)
         self.autosave()

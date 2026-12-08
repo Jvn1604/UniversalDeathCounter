@@ -90,6 +90,13 @@ def test_phone_counts_deaths_and_sees_the_count(window) -> None:
         assert _get(f"{base}/state")[0] == 403
         assert _post(f"{base}/action?k=wrong", "increment") == 403
         assert _post(f"{base}/action?k={key}", "quit") == 400  # only the page's buttons
+        import socket
+
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=5) as raw:
+            crlf = "\r\n"
+            raw.sendall(f"POST /action?k={key} HTTP/1.1{crlf}Host: x{crlf}"
+                        f"Content-Length: -1{crlf}{crlf}".encode())
+            assert b" 400 " in raw.recv(200)  # answered at once, not left waiting
 
         for _ in range(3):
             assert _post(f"{base}/action?k={key}", "increment") == 200

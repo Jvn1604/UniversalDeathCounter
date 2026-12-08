@@ -8,7 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.core.settings import Settings
-from src.overlay.overlay_window import CHROMA_GREEN, OverlayWindow  # noqa: E402
+from src.overlay.capture_window import CHROMA_GREEN  # noqa: E402
+from src.overlay.overlay_window import OverlayWindow  # noqa: E402
 
 
 def _corner_inside(overlay: OverlayWindow):

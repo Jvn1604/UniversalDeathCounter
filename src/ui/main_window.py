@@ -39,6 +39,7 @@ from PySide6.QtGui import (
     QDesktopServices,
     QGuiApplication,
     QIcon,
+    QImageReader,
     QKeySequence,
     QPainter,
     QPaintEvent,
@@ -127,9 +128,10 @@ from src.detection.setup import (
 )
 from src.hotkeys.gamepad import GamepadManager, combo_label
 from src.hotkeys.hotkey_manager import HotkeyManager
+from src.overlay.capture_window import available_screen_rects
 from src.overlay.designs import DESIGNS
 from src.overlay.designs import render_png as render_design_png
-from src.overlay.overlay_window import OverlayWindow, available_screen_rects
+from src.overlay.overlay_window import OverlayWindow
 from src.overlay.state import OFF as OVERLAY_OFF
 from src.overlay.state import OverlayState
 from src.themes.theme_manager import active_theme, apply_theme, outdated_themes, theme_info
@@ -329,9 +331,10 @@ class _UpdateDownload(QObject):
     succeeded = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, url: str, size: int, destination: Path) -> None:
+    def __init__(self, url: str, size: int, destination: Path, sha256: str = "") -> None:
         super().__init__()
         self._url, self._size, self._destination = url, size, destination
+        self._sha256 = sha256
         self.cancelled = threading.Event()
 
     def start(self) -> None:
@@ -340,12 +343,28 @@ class _UpdateDownload(QObject):
     def _run(self) -> None:
         try:
             path = download_installer(
-                self._url, self._destination, self._size, self.progress.emit, self.cancelled
+                self._url, self._destination, self._size, self.progress.emit, self.cancelled,
+                self._sha256,
             )
         except UpdateError as exc:
             self.failed.emit(str(exc))
             return
         self.succeeded.emit(str(path))
+
+
+_BANNER_MAX_WIDTH = 1600  # Steam's hero art is 3840 px wide: ~18 MB a game, decoded
+
+
+def _load_banner(path: Path) -> QPixmap | None:
+    """A game's banner, decoded no wider than the window will show it."""
+    reader = QImageReader(str(path))
+    reader.setAutoTransform(True)
+    size = reader.size()
+    if size.isValid() and size.width() > _BANNER_MAX_WIDTH:
+        reader.setScaledSize(size.scaled(_BANNER_MAX_WIDTH, size.height(),
+                                         Qt.AspectRatioMode.KeepAspectRatio))
+    image = reader.read()
+    return None if image.isNull() else QPixmap.fromImage(image)
 
 
 # Sidebar pages, in stack order: (name, icon).
@@ -509,7 +528,7 @@ class MainWindow(QMainWindow):
         self._home_refresh.timeout.connect(self._refresh_home)
         self._overlay.visibility_changed.connect(self._on_overlay_visibility)
 
-        self._artwork: dict[int, QPixmap] = {}  # loaded banners, per game
+        self._artwork: dict[int, QPixmap] = {}  # the selected game's banner (only that one)
         self._artwork_wanted = False  # the player asked: say so if none is found
         # Errors logged this session turn the bug button red.
         self._problems = ProblemCounter(self)
@@ -2307,7 +2326,7 @@ class MainWindow(QMainWindow):
             self._refresh_console_page()
 
     def _refresh_timer_page(self) -> None:
-        """Mirror the timer onto its page (ticks only while the page shows a running run)."""
+        """Mirror the timer onto its page (ticks only while the page can be seen)."""
         if self._pages.currentIndex() != _PAGE_TIMER:
             self._page_timer.stop()
             return
@@ -2319,8 +2338,9 @@ class MainWindow(QMainWindow):
             self._page_timer.stop()
             return
         view = controller.view(max_rows=len(controller.timer.split_names))
-        color = _TIMER_STATUS_COLORS.get(view.time_status, "")
-        self._timer_page_time.setStyleSheet(f"color: {color};" if color else "")
+        style = f"color: {color};" if (color := _TIMER_STATUS_COLORS.get(view.time_status)) else ""
+        if style != self._timer_page_time.styleSheet():  # restyling 20 times a second costs 4x
+            self._timer_page_time.setStyleSheet(style)
         self._timer_page_time.setText(view.time)
         current = next((r.name for r in view.rows if r.current), "")
         if view.state == IDLE:
@@ -2339,6 +2359,9 @@ class MainWindow(QMainWindow):
         self._timer_tiles["sob"].set_value(view.sum_of_best)
         self._timer_tiles["attempts"].set_value(str(view.attempts))
         self._timer_tiles["deaths"].set_value(str(view.deaths))
+        if not self.isVisible() or self.isMinimized():  # e.g. in the tray mid-run
+            self._page_timer.stop()  # showing the window again restarts it
+            return
         # Fast while the clock moves, slow otherwise (to catch hotkeys and auto-pause).
         interval = 50 if view.state == RUNNING else 500
         if not self._page_timer.isActive() or self._page_timer.interval() != interval:
@@ -3361,7 +3384,7 @@ class MainWindow(QMainWindow):
         )
         if confirm != QMessageBox.StandardButton.Yes:
             return
-        self._download_and_install(url, size, "Update")
+        self._download_and_install(url, size, "Update", sha256=checker.installer_sha256)
 
     def _roll_back(self) -> None:
         """Install an earlier version (e.g. if an update broke something for you)."""
@@ -3396,17 +3419,19 @@ class MainWindow(QMainWindow):
             return
         self._write_progress_autosave()
         self._download_and_install(
-            release.installer_url, release.installer_size, "Roll Back", ROLLBACK_ARGS
+            release.installer_url, release.installer_size, "Roll Back", ROLLBACK_ARGS,
+            sha256=release.installer_sha256,
         )
 
     def _download_and_install(
-        self, url: str, size: int, title: str, args: tuple[str, ...] = INSTALLER_ARGS
+        self, url: str, size: int, title: str, args: tuple[str, ...] = INSTALLER_ARGS,
+        sha256: str = "",
     ) -> None:
         progress = QProgressDialog("Downloading the installer…", "Cancel", 0, 100, self)
         progress.setWindowTitle(title)
         progress.setMinimumDuration(0)
         destination = Path(tempfile.gettempdir()) / "DUDC-update" / INSTALLER_NAME
-        download = self._update_download = _UpdateDownload(url, size, destination)
+        download = self._update_download = _UpdateDownload(url, size, destination, sha256)
         download.progress.connect(
             lambda done, total: progress.setValue(int(done * 100 / max(total, 1)))
         )
@@ -3738,10 +3763,9 @@ class MainWindow(QMainWindow):
                 own = settings.get(ARTWORK_PATH, game_id)
                 path = Path(own) if own else artwork.cached_path(game_id, self._artwork_folder())
                 if path.is_file():
-                    loaded = QPixmap(str(path))
-                    pixmap = None if loaded.isNull() else loaded
+                    pixmap = _load_banner(path)
                     if pixmap is not None:
-                        self._artwork[game_id] = pixmap
+                        self._artwork = {game_id: pixmap}
                 elif not own and not settings.get(ARTWORK_MISSING, game_id):
                     self._artwork_fetcher.fetch(
                         game_id,
@@ -5217,6 +5241,16 @@ class MainWindow(QMainWindow):
     def _on_screen_removed(self, _screen: QScreen) -> None:
         # Let Qt finish re-laying out the remaining displays first.
         QTimer.singleShot(500, self._keep_windows_on_screen)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if hasattr(self, "_page_timer"):
+            self._refresh_timer_page()  # ticks again once it can be seen
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and hasattr(self, "_page_timer"):
+            self._refresh_timer_page()  # minimized: stops; restored: ticks again
 
     def closeEvent(self, event) -> None:  # noqa: N802
         """Minimize to tray if configured; otherwise clean up and exit."""

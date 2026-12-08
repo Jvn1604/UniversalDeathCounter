@@ -33,12 +33,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from src.core.counter_manager import CounterSnapshot
 from src.core.settings import Settings
-from src.overlay.capture_window import (
-    CHROMA_GREEN,
-    DEFAULT_CARD_COLOR,
-    CaptureWindow,
-    available_screen_rects,
-)
+from src.overlay.capture_window import CaptureWindow
 from src.overlay.designs import (
     DesignStyle,
     design_size,
@@ -50,9 +45,6 @@ from src.ui.skulls import skull_pixmap
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
-
-# Re-exported for existing importers.
-__all__ = ["CHROMA_GREEN", "DEFAULT_CARD_COLOR", "OverlayWindow", "available_screen_rects"]
 
 _SKULL_BODY = "#ececf1"
 _ALIGNMENTS = {

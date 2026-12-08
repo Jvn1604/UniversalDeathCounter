@@ -26,7 +26,6 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 MUTEX_NAME = "Local\\DePhantomUniversalDeathCounter"
-_SOCKET_NAME = "DePhantomUniversalDeathCounter"
 _ERROR_ALREADY_EXISTS = 183
 _SW_RESTORE = 9
 _handle: int | None = None  # held for the life of the process

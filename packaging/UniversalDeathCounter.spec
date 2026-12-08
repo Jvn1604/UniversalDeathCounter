@@ -170,6 +170,13 @@ def _is_unused_qt(dest_path):
 
 a.binaries = [entry for entry in a.binaries if not _is_unused_qt(entry[0])]
 a.datas = [entry for entry in a.datas if not _is_unused_qt(entry[0])]
+# Repo-only images (README banner, icon sources, sizes nothing loads at runtime):
+# the app uses app_icon.ico and app_icon_128.png; installers take theirs from the repo.
+_REPO_ONLY = {"logo_source.jpg", "readme_banner.png", "app_icon.png", "app_icon_16.png",
+              "app_icon_24.png", "app_icon_32.png", "app_icon_48.png", "app_icon_64.png",
+              "app_icon_256.png", "app_icon_512.png", "app_icon_1024.png"}
+a.datas = [entry for entry in a.datas
+           if entry[0].replace("\\", "/").rsplit("/", 1)[-1] not in _REPO_ONLY]
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 

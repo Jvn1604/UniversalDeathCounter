@@ -214,6 +214,7 @@ class StreamOverlay(QObject):
 def _handler_for(overlay: StreamOverlay) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         server_version = "DUDC"
+        timeout = 5
 
         def log_message(self, *_args) -> None:  # noqa: D102 - keep the app log clean
             pass
@@ -226,9 +227,17 @@ def _handler_for(overlay: StreamOverlay) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
+        def _from_this_pc(self) -> bool:
+            """Only OBS on this PC: a web page renamed to 127.0.0.1 (DNS rebinding) is refused."""
+            host = self.headers.get("Host", "")
+            port = self.server.server_address[1]
+            return host in ("", f"127.0.0.1:{port}", f"localhost:{port}")
+
         def do_GET(self) -> None:  # noqa: N802 - http.server API
             path = self.path.split("?", 1)[0]
-            if path == "/":
+            if not self._from_this_pc():
+                self.send_error(HTTPStatus.FORBIDDEN)
+            elif path == "/":
                 self._send(PAGE.encode("utf-8"), "text/html; charset=utf-8")
             elif path == "/state":
                 self._send(json.dumps(overlay.state()).encode("utf-8"), "application/json")

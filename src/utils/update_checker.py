@@ -42,6 +42,7 @@ class Release:
     page_url: str
     installer_url: str  # "" if it has no Windows installer
     installer_size: int
+    installer_sha256: str = ""  # from GitHub's asset digest ("" if it gives none)
 
 
 def earlier_releases() -> list[Release]:
@@ -65,8 +66,15 @@ def earlier_releases() -> list[Release]:
             tag=tag, page_url=str(item.get("html_url", "")),
             installer_url=str(installer.get("browser_download_url", "")),
             installer_size=int(installer.get("size") or 0),
+            installer_sha256=_sha256_of(installer),
         ))
     return sorted(releases, key=lambda r: _parse_version(r.tag), reverse=True)
+
+
+def _sha256_of(asset: dict) -> str:
+    """The SHA-256 GitHub reports for a release asset ("sha256:<hex>"), or ""."""
+    digest = str(asset.get("digest") or "")
+    return digest.removeprefix("sha256:").lower() if digest.startswith("sha256:") else ""
 
 
 def _parse_version(text: str) -> tuple[int, ...]:
@@ -102,6 +110,7 @@ class UpdateChecker(QObject):
         # signal fires; empty if the release has none).
         self.installer_url = ""
         self.installer_size = 0
+        self.installer_sha256 = ""  # "" when found without the API (no digest there)
 
     def check_async(self) -> None:
         """Start the check in a background daemon thread and return."""
@@ -109,6 +118,8 @@ class UpdateChecker(QObject):
         thread.start()
 
     def _check(self) -> None:
+        # Each check finds its own installer: an earlier one's would be the wrong file.
+        self.installer_url, self.installer_size, self.installer_sha256 = "", 0, ""
         try:
             tag, release_url = self._from_api()
         except Exception:  # noqa: BLE001 - network failures are expected/benign
@@ -147,6 +158,7 @@ class UpdateChecker(QObject):
             if asset.get("name") == INSTALLER_NAME:
                 self.installer_url = str(asset.get("browser_download_url", ""))
                 self.installer_size = int(asset.get("size") or 0)
+                self.installer_sha256 = _sha256_of(asset)
         return tag, str(payload.get("html_url", f"https://github.com/{GITHUB_REPO}/releases"))
 
     def _from_release_page(self) -> tuple[str, str]:

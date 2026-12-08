@@ -10,6 +10,7 @@ can't update themselves, so they get the release page instead.
 
 from __future__ import annotations
 
+import hashlib
 import subprocess
 import sys
 import threading
@@ -57,6 +58,7 @@ def download_installer(
     expected_size: int,
     progress: Callable[[int, int], None] | None = None,
     cancelled: threading.Event | None = None,
+    sha256: str = "",
 ) -> Path:
     """
     Download the installer to ``destination``.
@@ -66,9 +68,10 @@ def download_installer(
         expected_size: The size GitHub reports; a different size is rejected.
         progress: Called with (bytes so far, total bytes).
         cancelled: Set it to stop the download.
+        sha256: The SHA-256 GitHub reports; when given, a different file is rejected.
 
     Raises:
-        UpdateError: Wrong source, network failure, cancelled, or size mismatch.
+        UpdateError: Wrong source, network failure, cancelled, size or hash mismatch.
     """
     if not url.startswith(_ALLOWED_PREFIX) or not url.endswith(INSTALLER_NAME):
         raise UpdateError(f"Refusing to download an update from {url}")
@@ -76,6 +79,7 @@ def download_installer(
         raise UpdateError("The release doesn't say how big the installer is.")
     partial = destination.with_suffix(".part")
     received = 0
+    hasher = hashlib.sha256()
     try:
         destination.parent.mkdir(parents=True, exist_ok=True)
         with (
@@ -86,7 +90,10 @@ def download_installer(
                 if cancelled is not None and cancelled.is_set():
                     raise UpdateError("Download cancelled.")
                 file.write(chunk)
+                hasher.update(chunk)
                 received += len(chunk)
+                if received > expected_size:  # don't fill the disk first
+                    raise UpdateError("The download is bigger than the release says.")
                 if progress is not None:
                     progress(received, expected_size)
     except OSError as exc:
@@ -100,6 +107,9 @@ def download_installer(
         raise UpdateError(
             f"The download is {received} bytes instead of {expected_size}; not installing it."
         )
+    if sha256 and hasher.hexdigest() != sha256.lower():
+        partial.unlink(missing_ok=True)
+        raise UpdateError("The download doesn't match the release's checksum; not installing it.")
     partial.replace(destination)
     logger.info("Downloaded update installer to %s", destination)
     return destination

@@ -267,9 +267,41 @@ def test_timer_page_mirrors_the_timer(window) -> None:
     db.set_speedrun_splits(game_id, ["Margit", "Godrick"])
     window._reload_games(select_game_id=game_id)
     window._show_page(_PAGE_TIMER)
+    window.show()  # it ticks only while it can be seen
     assert "FIRST SPLIT: MARGIT" in window._timer_page_split.text()
     window._timer_action("split")
     assert window._timer_page_split.text() == "NOW: MARGIT"
     assert window._page_timer.isActive() and window._page_timer.interval() == 50
     window._show_page(0)
     assert not window._page_timer.isActive()  # no ticking while hidden
+
+
+def test_the_timer_page_stops_ticking_while_the_window_is_hidden(window) -> None:
+    import src.ui.main_window as mw
+
+    game_id = window._database.create_game("Elden Ring")
+    window._reload_games(select_game_id=game_id)
+    window._show_page(mw._PAGE_TIMER)
+    window.show()
+    window._timer_action("split")  # a run going: the page ticks fast
+    assert window._page_timer.isActive()
+    window.hide()  # e.g. sent to the tray while playing
+    window._refresh_timer_page()
+    assert not window._page_timer.isActive()
+    assert window._timer_page_time.text()  # still filled in for when it's shown
+    window.show()
+    assert window._page_timer.isActive()
+
+
+def test_a_huge_banner_is_decoded_smaller(tmp_path) -> None:
+    from PySide6.QtGui import QImage
+
+    import src.ui.main_window as mw
+
+    path = tmp_path / "hero.jpg"
+    big = QImage(3840, 1240, QImage.Format.Format_RGB32)
+    big.fill(0x336699)
+    big.save(str(path))
+    banner = mw._load_banner(path)
+    assert banner.width() == mw._BANNER_MAX_WIDTH and banner.height() == 516
+    assert mw._load_banner(tmp_path / "missing.jpg") is None

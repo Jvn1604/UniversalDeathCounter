@@ -74,7 +74,7 @@ def test_rolling_back_runs_the_older_installer_with_its_window(window, monkeypat
                         lambda *a, **k: mw.QMessageBox.StandardButton.Yes)
     installs = []
     monkeypatch.setattr(window, "_download_and_install",
-                        lambda url, size, title, args=(): installs.append((url, title, args)))
+                        lambda url, size, title, args=(), **_: installs.append((url, title, args)))
     window._roll_back()
     assert installs == [(old.installer_url, "Roll Back", updater.ROLLBACK_ARGS)]
     assert "/SILENT" not in updater.ROLLBACK_ARGS  # the installer's own window, then Launch

@@ -264,3 +264,34 @@ def test_a_save_file_held_for_a_moment_is_written_anyway(tmp_path, monkeypatch) 
     monkeypatch.setattr(save_files.time, "sleep", lambda s: None)
     save_files.write_save(tmp_path / "a.json", {"games": []})
     assert save_files.read_save(tmp_path / "a.json") == {"games": []} and len(calls) == 3
+
+
+def test_the_stream_page_answers_only_this_pc() -> None:
+    import urllib.error
+
+    from PySide6.QtWidgets import QApplication
+
+    from src.utils.stream_overlay import StreamOverlay
+
+    QApplication.instance() or QApplication([])
+    overlay = StreamOverlay()
+    try:
+        overlay.start()
+        overlay.set_state({"active": True, "number": 3})
+        with urllib.request.urlopen(overlay.url() + "state", timeout=5) as response:
+            assert json.loads(response.read())["number"] == 3
+        port = overlay.url().rsplit(":", 1)[1].strip("/")
+        local = urllib.request.Request(f"http://127.0.0.1:{port}/state",
+                                       headers={"Host": f"localhost:{port}"})
+        with urllib.request.urlopen(local, timeout=5) as response:
+            assert response.status == 200
+        # A web page whose name was pointed at 127.0.0.1 (DNS rebinding) can't read it.
+        rebound = urllib.request.Request(overlay.url() + "state",
+                                         headers={"Host": "evil.example"})
+        try:
+            urllib.request.urlopen(rebound, timeout=5)
+            raise AssertionError("served a foreign Host")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 403
+    finally:
+        overlay.stop()

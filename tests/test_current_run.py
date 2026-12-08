@@ -154,3 +154,14 @@ def test_the_window_asks_the_run_not_its_timer(db, clock) -> None:
     assert run.running and run.going(game_id)
     run.act("reset", game_id)
     assert not run.running and run.game_id == game_id
+
+
+def test_continuing_an_old_attempt_keeps_a_finished_run(db, clock) -> None:
+    run, game_id = _run(db, clock)
+    run.act("split", game_id)  # start
+    clock.now += 10
+    run.act("split", game_id)
+    run.act("split", game_id)  # last split: finished, not stored until reset
+    old = run.controller.timer.__class__(["Margit", "Godrick"], clock)
+    run.resume(game_id, "Elden Ring", old)
+    assert db.count_speedrun_attempts(game_id) == 1  # the finished run was stored first

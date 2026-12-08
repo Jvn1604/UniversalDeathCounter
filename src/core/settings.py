@@ -153,7 +153,7 @@ class Number:
     def decode(self, text: str) -> Any:
         try:
             value = self.kind(float(text)) if self.kind is int else float(text)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # "inf": not a number either
             return self.kind(self.default)
         if value != value:  # NaN
             return self.kind(self.default)
@@ -324,11 +324,6 @@ TABLE: dict[str, Kind] = {
 for _action, _label, _key, _default in CONTROL_ACTIONS:
     TABLE[_key] = Text(_default)
     TABLE[pad_setting(_action)] = Text()
-
-
-def kind_of(key: str) -> Kind:
-    """The kind of ``key`` (a full key or a per-game prefix); KeyError if it isn't a setting."""
-    return TABLE[key]
 
 
 class Store(Protocol):

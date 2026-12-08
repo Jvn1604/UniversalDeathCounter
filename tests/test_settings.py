@@ -85,3 +85,9 @@ def test_only_settings_touches_the_stored_settings() -> None:
         if raw.search(line)
     ]
     assert offenders == []
+
+
+def test_an_endless_number_falls_back_instead_of_crashing() -> None:
+    for text in ("inf", "-inf", "1e400"):
+        size = Settings({SETTING_OVERLAY_FONT_SIZE: text}).get(SETTING_OVERLAY_FONT_SIZE)
+        assert size in (24, 8, 96)

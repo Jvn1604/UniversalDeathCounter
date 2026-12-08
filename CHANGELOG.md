@@ -14,6 +14,24 @@ newest first. Downloads are on the
   some places assumed a different default for the same setting after an Undo.
 - **The phone remote could count deaths with the death counter switched off.**
   Its buttons now follow the same feature switches as the keys and controller.
+- **A finished speedrun was lost when you continued an older attempt** from Run
+  History before resetting. It's now saved first.
+- **A number setting saved as "inf" stopped that window opening.** It now uses
+  the default, like any other unreadable value.
+
+### Security
+- **Updates are checked against GitHub's checksum** before they install, not only
+  their size, and a download bigger than the release says is stopped at once.
+- **The OBS page answers only OBS on this PC.** A website can no longer read your
+  count through it by pointing its own name at your computer.
+- **The phone remote drops connections that send nothing** after 5 seconds, and
+  a malformed request no longer holds it up.
+
+### Changed
+- **Lighter while you play.** The Timer page stops refreshing while the window
+  is minimized or in the tray, and game artwork is kept at screen size (Steam's
+  is 4K wide) for the selected game only, saving about 16 MB per game you open.
+- **Smaller download:** unused icons and build-only images are no longer bundled.
 
 ## [3.0.1] - 2026-12-08
 
