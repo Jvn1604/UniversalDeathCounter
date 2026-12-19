@@ -33,7 +33,8 @@ def _game_with_setup(db: Database) -> int:
     db.update_detection_options(game, log_path=r"C:\Users\someone\log.txt", window_title="LOP",
                                 obs_source="Elgato", screen_display=2)
     db.add_death_template(game, json.dumps([0.3, 0.4, 0.4, 0.1]), PATCH, SCREEN_DEATH)
-    db.add_death_template(game, json.dumps([0.2, 0.1, 0.6, 0.2]), PATCH, SCREEN_VICTORY)
+    inked = PATCH + bytes((200, 30, 25))  # a screen taught with its text colour
+    db.add_death_template(game, json.dumps([0.2, 0.1, 0.6, 0.2]), inked, SCREEN_VICTORY)
     for boss in ("Parade Master", "Scrapped Watchman"):
         db.create_boss(game, boss)
     return game

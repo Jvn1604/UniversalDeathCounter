@@ -206,6 +206,35 @@ def normalized_correlation(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / denominator)
 
 
+# A taught death screen only counts when its text is the same colour too: Sekiro
+# shows the same 死 in white while you can still resurrect and in red on a real death.
+_INK_TOLERANCE: float = 0.12  # max difference of each colour share (0-1)
+
+Ink = tuple[float, float, float]
+
+
+def ink_color(pixels: np.ndarray) -> Ink | None:
+    """
+    Colour of the brightest marks in ``pixels`` (the text), as the red, green and
+    blue shares of their brightness: a fade-in keeps it. None if nothing stands out.
+    """
+    step = max(1, int((pixels.shape[0] * pixels.shape[1] / 40_000) ** 0.5))
+    rgb = pixels[::step, ::step, :3].reshape(-1, 3).astype(np.float32)
+    if rgb.size == 0:
+        return None
+    value = rgb.max(axis=1)
+    median, top = float(np.median(value)), float(value.max())
+    if top - median < 4 * _MIN_PATCH_STD:
+        return None
+    ink = rgb[value >= median + 0.6 * (top - median)]
+    share = (ink / ink.sum(axis=1, keepdims=True)).mean(axis=0)
+    return (float(share[0]), float(share[1]), float(share[2]))
+
+
+def same_ink(a: Ink, b: Ink | None) -> bool:
+    return b is not None and max(abs(x - y) for x, y in zip(a, b, strict=True)) <= _INK_TOLERANCE
+
+
 # ----------------------------------------------------------------
 # Template (calibrated) matching — any game
 # ----------------------------------------------------------------
@@ -215,6 +244,7 @@ class DeathTemplate:
 
     region: Region
     patch: np.ndarray  # float32 grayscale, shape == template_shape(...)
+    ink: Ink | None = None  # the text's colour; None: taught before colours were kept
 
     @classmethod
     def from_frame(cls, frame: np.ndarray, region: Region) -> DeathTemplate:
@@ -224,33 +254,37 @@ class DeathTemplate:
         Raises:
             ValueError: If the selected area is blank (no detail to match on).
         """
-        crop = to_value(crop_region(frame, region))
+        pixels = crop_region(frame, region)
+        crop = to_value(pixels)
         height, width = template_shape(*crop.shape)
         patch = resize_area(crop, height, width)
         if float(patch.std()) < _MIN_PATCH_STD:
             raise ValueError(
                 "The selected area is almost a flat color. Select the death text itself."
             )
-        return cls(region=region, patch=patch)
+        return cls(region=region, patch=patch, ink=ink_color(pixels))
 
     def region_json(self) -> str:
         """Serialize the region for storage."""
         return json.dumps([round(v, 6) for v in self.region])
 
     def patch_bytes(self) -> bytes:
-        """Serialize the patch as ``<height><width>`` header + uint8 pixels."""
+        """Serialize as ``<height><width>`` header + uint8 pixels (+ 3 bytes of text colour)."""
         height, width = self.patch.shape
         pixels = np.clip(np.round(self.patch), 0, 255).astype(np.uint8)
-        return struct.pack("<HH", height, width) + pixels.tobytes()
+        ink = bytes(round(v * 255) for v in self.ink) if self.ink else b""
+        return struct.pack("<HH", height, width) + pixels.tobytes() + ink
 
     @classmethod
     def from_storage(cls, region_json: str, patch_bytes: bytes) -> DeathTemplate:
         """Inverse of :meth:`region_json` / :meth:`patch_bytes`."""
         x, y, w, h = (float(v) for v in json.loads(region_json))
         height, width = struct.unpack_from("<HH", patch_bytes)
-        pixels = np.frombuffer(patch_bytes, dtype=np.uint8, offset=4)
+        pixels = np.frombuffer(patch_bytes, dtype=np.uint8, count=height * width, offset=4)
         patch = pixels.reshape(height, width).astype(np.float32)
-        return cls(region=(x, y, w, h), patch=patch)
+        extra = patch_bytes[4 + height * width:]
+        ink = tuple(b / 255 for b in extra) if len(extra) == 3 else None
+        return cls(region=(x, y, w, h), patch=patch, ink=ink)
 
 
 # A death screen taught from an uploaded screenshot is often framed a little
@@ -314,12 +348,15 @@ class TemplateMatcher:
         if float(patch.std()) < _MIN_PATCH_STD:
             return False, 0.0  # black/loading screen: nothing to compare
         score = normalized_correlation(patch, self._template.patch)
-        if score >= self._threshold:
+        if score < self._threshold:
+            shifted = self._search(frame)
+            if shifted < self._shifted:
+                return False, max(score, shifted)
+            score = shifted
+        ink = self._template.ink  # checked only once the shape matched: no cost otherwise
+        if ink is None:
             return True, score
-        shifted = self._search(frame)
-        if shifted >= self._shifted:
-            return True, shifted
-        return False, max(score, shifted)
+        return same_ink(ink, ink_color(crop_region(frame, self._template.region))), score
 
     def _search(self, frame: np.ndarray) -> float:
         """Best score around the saved spot: coarse at half size, then exact where it peaks."""

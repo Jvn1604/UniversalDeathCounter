@@ -7,6 +7,10 @@ newest first. Downloads are on the
 ## [Unreleased]
 
 ### Fixed
+- **A death screen taught from a screenshot now checks the text colour too.** The
+  same text in another colour no longer counts: in Sekiro, the white 死 you can
+  still resurrect from isn't counted, only the red one of a real death. Screens
+  taught before this update still match by shape only: teach them again to get it.
 - **One odd saved setting could stop Settings from opening.** Every setting now
   has one type, default and range: an unreadable value uses the default, and a
   number out of range is pulled back in.

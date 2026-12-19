@@ -118,7 +118,7 @@ def parse_preset(data: bytes) -> dict[str, Any]:
         height, width = (int.from_bytes(patch[i:i + 2], "little") for i in (0, 2))
         if (screen.get("kind") not in _KINDS or len(region) != 4
                 or not all(0.0 <= v <= 1.0 for v in region)
-                or len(patch) != 4 + height * width):
+                or len(patch) - 4 - height * width not in (0, 3)):  # 3: text colour
             raise PresetError("The setup file is damaged.")
     options = preset.get("options", {})
     if not isinstance(options, dict):

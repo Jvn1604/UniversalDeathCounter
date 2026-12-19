@@ -114,6 +114,28 @@ def test_template_storage_round_trip() -> None:
     restored = DeathTemplate.from_storage(template.region_json(), template.patch_bytes())
     assert restored.region == pytest.approx(template.region)
     assert np.abs(restored.patch - template.patch).max() <= 0.5
+    assert restored.ink == pytest.approx(template.ink, abs=0.01)
+
+
+def test_template_counts_only_the_taught_text_colour() -> None:
+    """Sekiro: the same 死 is white while you can resurrect, red on a real death."""
+    red = DeathTemplate.from_frame(_draw_death_text(_gameplay_frame(1)), TEXT_REGION)
+    stored = DeathTemplate.from_storage(red.region_json(), red.patch_bytes())
+    white_screen = _draw_death_text(_gameplay_frame(2), color=(225, 225, 225))
+    faded_red = (_draw_death_text(_gameplay_frame(3)).astype(np.float32) * 0.4).astype(np.uint8)
+    for template in (red, stored):
+        matcher = TemplateMatcher(template)
+        assert not matcher.match(white_screen)[0]  # resurrect: not counted
+        assert matcher.match(_draw_death_text(_gameplay_frame(2)))[0]
+        assert matcher.match(faded_red)[0]  # fading in still counts
+
+
+def test_a_template_taught_before_colours_were_kept_still_matches() -> None:
+    red = DeathTemplate.from_frame(_draw_death_text(_gameplay_frame(1)), TEXT_REGION)
+    old = DeathTemplate.from_storage(red.region_json(), red.patch_bytes()[:-3])
+    assert old.ink is None
+    white = _draw_death_text(_gameplay_frame(2), color=(225, 225, 225))
+    assert TemplateMatcher(old).match(white)[0]  # shape only, as before
 
 
 # ----------------------------------------------------------------
