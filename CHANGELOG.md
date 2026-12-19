@@ -28,6 +28,9 @@ newest first. Downloads are on the
   the default, like any other unreadable value.
 
 ### Security
+- **Shared setup files no longer carry a log pattern.** A crafted one could
+  freeze log detection for whoever imported it. After importing a log-based setup,
+  type the death text in Set Up Detection.
 - **A shared setup file or a damaged database can't break auto-detect.** Saved
   screens of sizes the app never makes are refused (they could stop detection for
   a game, make every frame ~25x slower or capture the whole screen), a damaged one

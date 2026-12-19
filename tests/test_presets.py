@@ -65,6 +65,16 @@ def test_a_setup_travels_without_anything_personal(database, tmp_path) -> None:
         other.close()
 
 
+def test_a_log_pattern_is_never_shared(database) -> None:
+    """A crafted regular expression could freeze the log watcher of whoever imports it."""
+    game = _game_with_setup(database)
+    database.update_detection_options(game, log_pattern=r"^(\w|\w)*!$")
+    assert "log_pattern" not in presets.export_preset(database, game)["options"]
+    preset = presets.export_preset(database, game)
+    preset["options"]["log_pattern"] = r"^(\w|\w)*!$"
+    assert "log_pattern" not in presets.parse_preset(json.dumps(preset).encode())["options"]
+
+
 @pytest.mark.parametrize("change", [
     lambda p: p.update(format=99),
     lambda p: p.update(mode="hack"),

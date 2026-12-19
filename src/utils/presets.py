@@ -41,9 +41,9 @@ _MAX_INDEX_BYTES = 512 * 1024
 _MAX_SCREENS = 40
 _MODES = ("template", "souls", "health", "log")
 _KINDS = (SCREEN_DEATH, SCREEN_VICTORY, SCREEN_PAUSE)
-# Options that mean the same on every PC.
-_SHARED_OPTIONS = ("health_region", "health_color", "health_full", "log_pattern",
-                   "window_title")
+# Options that mean the same on every PC. Not the log pattern: it's a regular
+# expression, and a crafted one can freeze the log watcher (catastrophic backtracking).
+_SHARED_OPTIONS = ("health_region", "health_color", "health_full", "window_title")
 
 
 class PresetError(ValueError):
