@@ -213,7 +213,7 @@ _INK_TOLERANCE: float = 0.12  # max difference of each colour share (0-1)
 Ink = tuple[float, float, float]
 
 
-def ink_color(pixels: np.ndarray) -> Ink | None:
+def _ink_color(pixels: np.ndarray) -> Ink | None:
     """
     Colour of the brightest marks in ``pixels`` (the text), as the red, green and
     blue shares of their brightness: a fade-in keeps it. None if nothing stands out.
@@ -231,7 +231,7 @@ def ink_color(pixels: np.ndarray) -> Ink | None:
     return (float(share[0]), float(share[1]), float(share[2]))
 
 
-def same_ink(a: Ink, b: Ink | None) -> bool:
+def _same_ink(a: Ink, b: Ink | None) -> bool:
     return b is not None and max(abs(x - y) for x, y in zip(a, b, strict=True)) <= _INK_TOLERANCE
 
 
@@ -262,7 +262,7 @@ class DeathTemplate:
             raise ValueError(
                 "The selected area is almost a flat color. Select the death text itself."
             )
-        return cls(region=region, patch=patch, ink=ink_color(pixels))
+        return cls(region=region, patch=patch, ink=_ink_color(pixels))
 
     def region_json(self) -> str:
         """Serialize the region for storage."""
@@ -277,13 +277,22 @@ class DeathTemplate:
 
     @classmethod
     def from_storage(cls, region_json: str, patch_bytes: bytes) -> DeathTemplate:
-        """Inverse of :meth:`region_json` / :meth:`patch_bytes`."""
+        """
+        Inverse of :meth:`region_json` / :meth:`patch_bytes`.
+
+        Raises:
+            ValueError: If the bytes aren't a stored screen.
+        """
         x, y, w, h = (float(v) for v in json.loads(region_json))
+        if len(patch_bytes) < 4:
+            raise ValueError("Not a stored screen.")
         height, width = struct.unpack_from("<HH", patch_bytes)
+        extra = patch_bytes[4 + height * width:]
+        if len(patch_bytes) - 4 - height * width not in (0, 3):  # 3: the text colour
+            raise ValueError("Not a stored screen.")
         pixels = np.frombuffer(patch_bytes, dtype=np.uint8, count=height * width, offset=4)
         patch = pixels.reshape(height, width).astype(np.float32)
-        extra = patch_bytes[4 + height * width:]
-        ink = tuple(b / 255 for b in extra) if len(extra) == 3 else None
+        ink = tuple(b / 255 for b in extra) if extra else None
         return cls(region=(x, y, w, h), patch=patch, ink=ink)
 
 
@@ -356,7 +365,7 @@ class TemplateMatcher:
         ink = self._template.ink  # checked only once the shape matched: no cost otherwise
         if ink is None:
             return True, score
-        return same_ink(ink, ink_color(crop_region(frame, self._template.region))), score
+        return _same_ink(ink, _ink_color(crop_region(frame, self._template.region))), score
 
     def _search(self, frame: np.ndarray) -> float:
         """Best score around the saved spot: coarse at half size, then exact where it peaks."""

@@ -130,6 +130,14 @@ def test_template_counts_only_the_taught_text_colour() -> None:
         assert matcher.match(faded_red)[0]  # fading in still counts
 
 
+@pytest.mark.parametrize("cut", [b"", b"\x01\x00", "tail"])
+def test_bytes_that_arent_a_stored_screen_are_refused(cut) -> None:
+    good = DeathTemplate.from_frame(_draw_death_text(_gameplay_frame(1)), TEXT_REGION)
+    data = good.patch_bytes() + b"\x00\x00" if cut == "tail" else cut  # 2 extra: no colour
+    with pytest.raises(ValueError):
+        DeathTemplate.from_storage(good.region_json(), data)
+
+
 def test_a_template_taught_before_colours_were_kept_still_matches() -> None:
     red = DeathTemplate.from_frame(_draw_death_text(_gameplay_frame(1)), TEXT_REGION)
     old = DeathTemplate.from_storage(red.region_json(), red.patch_bytes()[:-3])

@@ -25,6 +25,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
+from src.detection.matchers import DeathTemplate
 from src.detection.setup import DetectionSetup
 from src.utils.constants import APP_VERSION, GITHUB_REPO
 from src.utils.logger import get_logger
@@ -113,12 +114,11 @@ def parse_preset(data: bytes) -> dict[str, Any]:
         try:
             region = [float(v) for v in screen["region"]]
             patch = base64.b64decode(screen["patch"], validate=True)
+            DeathTemplate.from_storage(json.dumps(region), patch)  # the format is matchers'
         except (KeyError, TypeError, ValueError) as exc:
             raise PresetError("The setup file is damaged.") from exc
-        height, width = (int.from_bytes(patch[i:i + 2], "little") for i in (0, 2))
         if (screen.get("kind") not in _KINDS or len(region) != 4
-                or not all(0.0 <= v <= 1.0 for v in region)
-                or len(patch) - 4 - height * width not in (0, 3)):  # 3: text colour
+                or not all(0.0 <= v <= 1.0 for v in region)):
             raise PresetError("The setup file is damaged.")
     options = preset.get("options", {})
     if not isinstance(options, dict):

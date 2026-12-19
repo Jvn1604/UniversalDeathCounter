@@ -70,6 +70,7 @@ def test_a_setup_travels_without_anything_personal(database, tmp_path) -> None:
     lambda p: p.update(mode="hack"),
     lambda p: p["screens"][0].update(region=[0, 0, 5, 1]),
     lambda p: p["screens"][0].update(patch=base64.b64encode(b"\x09\x00\x09\x00xx").decode()),
+    lambda p: p["screens"][0].update(patch=base64.b64encode(PATCH + b"xx").decode()),
     lambda p: p.update(screens=p["screens"] * 50),
 ])
 def test_damaged_or_unsafe_setups_are_refused(database, change) -> None:
