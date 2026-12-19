@@ -107,14 +107,17 @@ _RECENT_FRAME_INTERVAL: float = 1.0
 _RECENT_FRAME_MAX_WIDTH: int = 1280
 
 
-def needed_regions(config: WatchConfig) -> list[Region] | None:
-    """What the matchers read, or None when every frame must be captured whole."""
+def needed_regions(config: WatchConfig, aspect: float | None = None) -> list[Region] | None:
+    """
+    What the matchers read on a frame of this shape (width / height), or None when
+    every frame must be captured whole.
+    """
     if config.watch_activity:
         return None  # loading screens are judged on the whole frame
     matchers = [m for m in (config.matcher, config.victory_matcher) if m is not None]
     if not matchers:
         return None
-    return [region for matcher in matchers for region in matcher.regions()]
+    return [region for matcher in matchers for region in matcher.regions(aspect)]
 
 
 @dataclass(slots=True, frozen=True)
@@ -422,7 +425,8 @@ class DeathWatcher(QObject):
                     height, width = rect[3], rect[2]
                     if canvas is None or canvas.shape[:2] != (height, width):
                         canvas = np.zeros((height, width, 4), dtype=np.uint8)  # BGRA
-                        boxes = pixel_boxes(regions, width, height)
+                        boxes = pixel_boxes(needed_regions(config, width / height) or regions,
+                                            width, height)
                     for box in boxes:
                         grab_into(sct, (rect[0], rect[1]), box, canvas)
                     frame = canvas[..., 2::-1]  # RGB view, no copy

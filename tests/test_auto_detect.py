@@ -23,6 +23,7 @@ from src.detection.matchers import (  # noqa: E402
     SoulsPresetMatcher,
     TemplateMatcher,
     build_matcher,
+    pixel_boxes,
     resize_area,
 )
 from src.utils.constants import (  # noqa: E402
@@ -204,6 +205,55 @@ def test_text_found_off_the_saved_spot_is_colour_checked_too() -> None:
 def test_odd_frames_never_raise(frame) -> None:
     template = DeathTemplate.from_frame(_draw_death_text(_gameplay_frame(1)), TEXT_REGION)
     assert not TemplateMatcher(template).match(frame)[0]
+
+
+def _centred_text(width: int, height: int, color=(170, 25, 25), seed: int = 1) -> np.ndarray:
+    """
+    Death text as games draw it on any screen shape: designed for 1280x720, kept in
+    proportion, scaled to fit and centred (wider screens: same height, narrower: same width).
+    """
+    frame = _gameplay_frame(seed, height, width)
+    scale = min(width / 1280, height / 720)
+
+    def x(v):
+        return round(width / 2 + (v - 640) * scale)
+
+    def y(v):
+        return round(height / 2 + (v - 360) * scale)
+
+    frame[y(310):y(410), :] //= 4  # dark banner, full width
+    for i in range(8):
+        frame[y(335):y(385), x(400 + i * 62):x(400 + i * 62 + 40)] = color
+    return frame
+
+
+_CENTRED_REGION = (380 / 1280, 320 / 720, 520 / 1280, 80 / 720)
+
+
+@pytest.mark.parametrize("size", [(2560, 1080), (3440, 1440), (960, 720), (1280, 800),
+                                  (1920, 1080)])
+def test_a_screenshot_from_another_screen_shape_still_counts(size) -> None:
+    """Taught on a 16:9 screenshot, played on 21:9, 4:3, 16:10 (and 16:9 at another size)."""
+    template = DeathTemplate.from_frame(_centred_text(1280, 720), _CENTRED_REGION)
+    matcher = TemplateMatcher(template)
+    width, height = size
+    assert matcher.match(_centred_text(width, height, seed=2))[0]
+    assert not matcher.match(_centred_text(width, height, color=(225, 225, 225), seed=2))[0]
+    assert not matcher.match(_gameplay_frame(3, height, width))[0]
+
+
+def test_the_watcher_captures_where_another_screen_shape_puts_the_text() -> None:
+    template = DeathTemplate.from_frame(_centred_text(1280, 720), _CENTRED_REGION)
+    stored = DeathTemplate.from_storage(template.region_json(), template.patch_bytes())
+    assert stored.aspect == pytest.approx(16 / 9, abs=0.001)
+    matcher = TemplateMatcher(stored)
+    assert matcher.regions() == matcher.regions(16 / 9)  # same shape: nothing extra
+    frame = _centred_text(2560, 1080, seed=2)
+    boxes = pixel_boxes(matcher.regions(2560 / 1080), 2560, 1080)
+    captured = np.zeros_like(frame)
+    for left, top, right, bottom in boxes:
+        captured[top:bottom, left:right] = frame[top:bottom, left:right]
+    assert matcher.match(captured)[0]  # what the watcher grabs is enough
 
 
 def test_a_template_taught_before_colours_were_kept_still_matches() -> None:

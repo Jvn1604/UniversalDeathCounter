@@ -73,8 +73,11 @@ class Matcher(Protocol):
         """Return ``(is_death_screen, score)`` for an RGB frame."""
         ...
 
-    def regions(self) -> list[Region]:
-        """The parts of the frame :meth:`match` reads (the watcher captures only these)."""
+    def regions(self, aspect: float | None = None) -> list[Region]:
+        """
+        The parts of the frame :meth:`match` reads (the watcher captures only these),
+        on a frame of this shape (width / height) if known.
+        """
         ...
 
 
@@ -255,6 +258,7 @@ class DeathTemplate:
     region: Region
     patch: np.ndarray  # float32 grayscale, shape == template_shape(...)
     ink: Ink | None = None  # the text's colour; None: taught before colours were kept
+    aspect: float | None = None  # width / height of the screenshot; None: taught before that
 
     @classmethod
     def from_frame(cls, frame: np.ndarray, region: Region) -> DeathTemplate:
@@ -272,11 +276,13 @@ class DeathTemplate:
             raise ValueError(
                 "The selected area is almost a flat color. Select the death text itself."
             )
-        return cls(region=region, patch=patch, ink=_ink_color(pixels))
+        aspect = frame.shape[1] / frame.shape[0]
+        return cls(region=region, patch=patch, ink=_ink_color(pixels), aspect=aspect)
 
     def region_json(self) -> str:
-        """Serialize the region for storage."""
-        return json.dumps([round(v, 6) for v in self.region])
+        """Serialize the region for storage (+ the screenshot's width / height)."""
+        values = [*self.region, *([self.aspect] if self.aspect else [])]
+        return json.dumps([round(v, 6) for v in values])
 
     def patch_bytes(self) -> bytes:
         """Serialize as ``<height><width>`` header + uint8 pixels (+ 3 bytes of text colour)."""
@@ -293,7 +299,13 @@ class DeathTemplate:
         Raises:
             ValueError: If the bytes aren't a stored screen.
         """
-        x, y, w, h = (float(v) for v in json.loads(region_json))
+        values = [float(v) for v in json.loads(region_json)]
+        if len(values) not in (4, 5):
+            raise ValueError("Not a stored screen.")
+        x, y, w, h = values[:4]
+        aspect = values[4] if len(values) == 5 else None
+        if aspect is not None and not 0.2 <= aspect <= 10.0:  # NaN fails too
+            raise ValueError("Not a stored screen.")
         if len(patch_bytes) < 4:
             raise ValueError("Not a stored screen.")
         height, width = struct.unpack_from("<HH", patch_bytes)
@@ -308,7 +320,7 @@ class DeathTemplate:
         pixels = np.frombuffer(patch_bytes, dtype=np.uint8, count=height * width, offset=4)
         patch = pixels.reshape(height, width).astype(np.float32)
         ink = tuple(b / 255 for b in extra) if extra else None
-        return cls(region=(x, y, w, h), patch=patch, ink=ink)
+        return cls(region=(x, y, w, h), patch=patch, ink=ink, aspect=aspect)
 
 
 # A death screen taught from an uploaded screenshot is often framed a little
@@ -344,10 +356,24 @@ def _ncc_map(image: np.ndarray, template: np.ndarray, step: int = 1) -> np.ndarr
     return np.nan_to_num(scores).astype(np.float32)
 
 
+def _fitted(region: Region, taught: float, live: float) -> Region:
+    """
+    Where ``region`` of a ``taught``-shaped screenshot (width / height) lands on a
+    ``live``-shaped screen when the game keeps its UI in proportion, scaled to fit
+    and centred: on a wider screen the same height, on a narrower one the same width.
+    """
+    x, y, w, h = region
+    sx, sy = (taught / live, 1.0) if live > taught else (1.0, live / taught)
+    center_x, center_y = 0.5 + (x + w / 2 - 0.5) * sx, 0.5 + (y + h / 2 - 0.5) * sy
+    return center_x - w * sx / 2, center_y - h * sy / 2, w * sx, h * sy
+
+
 class TemplateMatcher:
     """
     Compares the calibrated region of each frame with the reference patch,
     and, when that misses, a little around it and at slightly other sizes.
+    On a screen of another shape than the screenshot (21:9 vs 16:9), it also
+    looks where games that keep their UI in proportion put the text.
     """
 
     def __init__(
@@ -358,34 +384,54 @@ class TemplateMatcher:
         self._shifted = threshold + SHIFTED_MATCH_THRESHOLD - TEMPLATE_MATCH_THRESHOLD
         height, width = template.patch.shape
         self._half = resize_area(template.patch, max(height // 2, 4), max(width // 2, 4))
-        # What's captured: the region plus the room the search needs.
-        x, y, w, h = template.region
+
+    def _spots(self, aspect: float | None) -> list[Region]:
+        """Where the text can be on a frame of this shape (width / height)."""
+        taught, region = self._template.aspect, self._template.region
+        if aspect is None or taught is None or abs(aspect / taught - 1) < 0.02:
+            return [region]
+        return [region, _fitted(region, taught, aspect)]
+
+    def _search_area(self, region: Region) -> Region:
+        """``region`` plus the room the search needs: what's captured."""
+        height, width = self._template.patch.shape
+        x, y, w, h = region
         grow = SEARCH_MARGIN / width * w + w * (max(SEARCH_SCALES) - 1) / 2
         grow_y = SEARCH_MARGIN / height * h + h * (max(SEARCH_SCALES) - 1) / 2
         left, top = max(x - grow, 0.0), max(y - grow_y, 0.0)
         right, bottom = min(x + w + grow, 1.0), min(y + h + grow_y, 1.0)
-        self._search_region: Region = (left, top, right - left, bottom - top)
+        return left, top, right - left, bottom - top
 
     def match(self, frame: np.ndarray) -> tuple[bool, float]:
+        frame_h, frame_w = frame.shape[:2]
+        best = 0.0
+        for region in self._spots(frame_w / frame_h if frame_h else None):
+            matched, score = self._match_at(frame, region)
+            if matched:
+                return True, score
+            best = max(best, score)
+        return False, best
+
+    def _match_at(self, frame: np.ndarray, region: Region) -> tuple[bool, float]:
         height, width = self._template.patch.shape
-        patch = shrink_gray(crop_region(frame, self._template.region), height, width)
+        patch = shrink_gray(crop_region(frame, region), height, width)
         if float(patch.std()) < _MIN_PATCH_STD:
             return False, 0.0  # black/loading screen: nothing to compare
         score = normalized_correlation(patch, self._template.patch)
         if score < self._threshold:
-            shifted = self._search(frame)
+            shifted = self._search(frame, region)
             if shifted < self._shifted:
                 return False, max(score, shifted)
             score = shifted
         ink = self._template.ink  # checked only once the shape matched: no cost otherwise
         if ink is None:
             return True, score
-        return _same_ink(ink, _ink_color(crop_region(frame, self._template.region))), score
+        return _same_ink(ink, _ink_color(crop_region(frame, region))), score
 
-    def _search(self, frame: np.ndarray) -> float:
-        """Best score around the saved spot: coarse at half size, then exact where it peaks."""
+    def _search(self, frame: np.ndarray, region: Region) -> float:
+        """Best score around ``region``: coarse at half size, then exact where it peaks."""
         frame_h, frame_w = frame.shape[:2]
-        x, y, w, h = self._template.region
+        x, y, w, h = region
         th, tw = self._template.patch.shape
         best = 0.0
         for scale in SEARCH_SCALES:
@@ -425,8 +471,8 @@ class TemplateMatcher:
                 break
         return best
 
-    def regions(self) -> list[Region]:
-        return [self._search_region]
+    def regions(self, aspect: float | None = None) -> list[Region]:
+        return [self._search_area(region) for region in self._spots(aspect)]
 
 
 # ----------------------------------------------------------------
@@ -467,7 +513,7 @@ class SoulsPresetMatcher:
         )
         return matched, band
 
-    def regions(self) -> list[Region]:
+    def regions(self, aspect: float | None = None) -> list[Region]:
         return [self._BAND, *self._EDGES]
 
 
@@ -587,7 +633,7 @@ class HealthBarMatcher:
         )
         return matched, fill
 
-    def regions(self) -> list[Region]:
+    def regions(self, aspect: float | None = None) -> list[Region]:
         return [self._bar.region]
 
 
@@ -651,8 +697,8 @@ class AnyMatcher:
             best = max(best, score)
         return False, best
 
-    def regions(self) -> list[Region]:
-        return [region for matcher in self._matchers for region in matcher.regions()]
+    def regions(self, aspect: float | None = None) -> list[Region]:
+        return [region for matcher in self._matchers for region in matcher.regions(aspect)]
 
 
 OPTION_MATCH_THRESHOLD = "match_threshold"  # per game: how alike a death screen must be

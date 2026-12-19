@@ -239,3 +239,30 @@ def test_a_taught_screen_counts_only_its_colour_through_the_app(fake_game, tmp_p
         assert deaths == [game]
     finally:
         db.close()
+
+
+def test_a_16_9_screenshot_counts_on_a_21_9_game_window(fake_game, monkeypatch) -> None:
+    """The watcher captures where a wider screen puts the text, not only the saved spot."""
+    from PySide6.QtCore import Qt
+
+    taught = (np.random.default_rng(3).random((360, 640, 3)) * 40 + 30).astype(np.uint8)
+    taught[144:198, 448:528] = (200, 30, 30)  # off-centre text, 16:9 screenshot
+    taught[144:198, 528:608] = 10
+    template = DeathTemplate.from_frame(taught, (0.70, 0.40, 0.25, 0.15))
+    matcher = TemplateMatcher(DeathTemplate.from_storage(template.region_json(),
+                                                         template.patch_bytes()))
+
+    wide = (50, 100, 840, 360)  # 21:9 game window: UI kept in proportion, centred
+    monkeypatch.setattr(dw, "window_client_rect", lambda hwnd: wide)
+    screen = _screen(death=False)
+    game = screen[100:460, 50:890]
+    game[144:198, 548:628, :3] = (30, 30, 200)  # BGR: the same red text, 100 px further in
+    game[144:198, 628:708, :3] = 10
+    watcher = dw.DeathWatcher(cooldown_seconds=0.0)
+    deaths: list[int] = []
+    watcher.death_detected.connect(deaths.append, Qt.ConnectionType.DirectConnection)
+    watcher.configure(dw.WatchConfig(game_id=5, exe_path="game.exe", matcher=matcher))
+    fake_game.screen = screen
+    _run(watcher, fake_game, 0.4, min_grabs=15)
+    assert deaths == [5]
+    assert len(set(fake_game.sizes)) > 1  # still region captures, not whole frames

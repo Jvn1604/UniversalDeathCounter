@@ -7,6 +7,10 @@ newest first. Downloads are on the
 ## [Unreleased]
 
 ### Fixed
+- **A screenshot from another screen shape now counts deaths.** A death screen
+  taught on a 16:9 screenshot missed every death on a 21:9 ultrawide (and the
+  other way round). The app now keeps the screenshot's shape and also looks where
+  games put the text on a wider or narrower screen. Teach older screens again to get it.
 - **One death screen no longer counts twice.** A single odd frame on a long
   "Continue?" screen made it count again once the cooldown ended.
 - **The text-colour check stays on for a tight selection.** When the death text
