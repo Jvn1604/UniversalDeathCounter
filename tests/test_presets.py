@@ -17,7 +17,7 @@ from src.database.database import SCREEN_DEATH, SCREEN_VICTORY, Database  # noqa
 from src.utils import presets  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-PATCH = (4).to_bytes(2, "little") + (6).to_bytes(2, "little") + bytes(range(24))
+PATCH = (8).to_bytes(2, "little") + (96).to_bytes(2, "little") + bytes(range(256)) * 3
 
 
 @pytest.fixture()
@@ -71,6 +71,15 @@ def test_a_setup_travels_without_anything_personal(database, tmp_path) -> None:
     lambda p: p["screens"][0].update(region=[0, 0, 5, 1]),
     lambda p: p["screens"][0].update(patch=base64.b64encode(b"\x09\x00\x09\x00xx").decode()),
     lambda p: p["screens"][0].update(patch=base64.b64encode(PATCH + b"xx").decode()),
+    lambda p: p["screens"][0].update(patch=base64.b64encode(b"\x00\x00\x00\x00").decode()),
+    lambda p: p["screens"][0].update(  # 1000 x 1000: every frame ~25x slower
+        patch=base64.b64encode(b"\xe8\x03\xe8\x03" + bytes(1_000_000)).decode()),
+    lambda p: p["screens"][0].update(region=["NaN", 0, 0.5, 0.5]),
+    lambda p: p["screens"][0].update(region=[10**400, 0, 0.5, 0.5]),
+    lambda p: p["options"].update(health_region=["inf", 0, 0.1, 0.1], health_color=[1, 2, 3],
+                                  health_full=0.5),
+    lambda p: p["options"].update(health_region=[0, 0, 0.1, 0.1], health_color=[99999, 0, 0],
+                                  health_full=0.5),
     lambda p: p.update(screens=p["screens"] * 50),
 ])
 def test_damaged_or_unsafe_setups_are_refused(database, change) -> None:

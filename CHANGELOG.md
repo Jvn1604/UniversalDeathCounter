@@ -7,6 +7,10 @@ newest first. Downloads are on the
 ## [Unreleased]
 
 ### Fixed
+- **One death screen no longer counts twice.** A single odd frame on a long
+  "Continue?" screen made it count again once the cooldown ended.
+- **The text-colour check stays on for a tight selection.** When the death text
+  filled most of the box you drew, the check quietly switched off.
 - **A death screen taught from a screenshot now checks the text colour too.** The
   same text in another colour no longer counts: in Sekiro, the white 死 you can
   still resurrect from isn't counted, only the red one of a real death. Screens
@@ -24,6 +28,10 @@ newest first. Downloads are on the
   the default, like any other unreadable value.
 
 ### Security
+- **A shared setup file or a damaged database can't break auto-detect.** Saved
+  screens of sizes the app never makes are refused (they could stop detection for
+  a game, make every frame ~25x slower or capture the whole screen), a damaged one
+  is skipped instead of stopping the others, and broken health-bar values are ignored.
 - **Updates are checked against GitHub's checksum** before they install, not only
   their size, and a download bigger than the release says is stopped at once.
 - **The OBS page answers only OBS on this PC.** A website can no longer read your
@@ -32,6 +40,9 @@ newest first. Downloads are on the
   a malformed request no longer holds it up.
 
 ### Changed
+- **Death-screen matching is 2-7x faster** (e.g. 1440p: 10 ms to 1 ms a frame
+  during play, 26 ms to 4 ms on a death screen), and the health-bar check ~2.5x,
+  with the same results. Captured screen areas are no longer re-ordered per pixel.
 - **Lighter while you play.** The Timer page stops refreshing while the window
   is minimized or in the tray, and game artwork is kept at screen size (Steam's
   is 4K wide) for the selected game only, saving about 16 MB per game you open.

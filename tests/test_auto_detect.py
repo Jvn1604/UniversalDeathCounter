@@ -4,6 +4,7 @@ per-game detection config storage."""
 from __future__ import annotations
 
 import json
+import struct
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from src.detection.matchers import (  # noqa: E402
     AnyMatcher,
     DeathDebouncer,
     DeathTemplate,
+    HealthBar,
     SoulsPresetMatcher,
     TemplateMatcher,
     build_matcher,
@@ -138,6 +140,72 @@ def test_bytes_that_arent_a_stored_screen_are_refused(cut) -> None:
         DeathTemplate.from_storage(good.region_json(), data)
 
 
+@pytest.mark.parametrize("height, width", [(0, 0), (1, 1), (8, 6), (200, 96)])
+def test_screen_sizes_the_app_never_makes_are_refused(height, width) -> None:
+    data = struct.pack("<HH", height, width) + bytes(height * width)
+    with pytest.raises(ValueError):
+        DeathTemplate.from_storage(json.dumps(list(TEXT_REGION)), data)
+
+
+def test_a_damaged_saved_screen_is_skipped_not_fatal() -> None:
+    good = DeathTemplate.from_frame(_draw_death_text(_gameplay_frame(1)), TEXT_REGION)
+    damaged = (json.dumps(list(TEXT_REGION)), struct.pack("<HH", 0, 0))
+    matcher = build_matcher(DETECTION_MODE_TEMPLATE,
+                            [damaged, (good.region_json(), good.patch_bytes())])
+    assert matcher is not None and matcher.match(_draw_death_text(_gameplay_frame(2)))[0]
+    assert build_matcher(DETECTION_MODE_TEMPLATE, [damaged]) is None
+    huge = (json.dumps([10**400, 0.1, 0.1, 0.1]), good.patch_bytes())
+    assert build_matcher(DETECTION_MODE_TEMPLATE, [huge]) is None
+
+
+@pytest.mark.parametrize("options", [
+    {"health_region": [float("nan"), 0, 0.1, 0.1]},
+    {"health_region": [float("inf"), 0, 0.1, 0.1]},
+    {"health_region": [0, 0, 0, 0.1]},
+    {"health_color": [99999, 0, 0]},
+    {"health_full": 0},
+])
+def test_a_broken_health_bar_setting_is_ignored(options) -> None:
+    good = {"health_region": [0.1, 0.9, 0.3, 0.02], "health_color": [200, 30, 30],
+            "health_full": 0.9}
+    assert HealthBar.from_options(good) is not None
+    assert HealthBar.from_options({**good, **options}) is None
+
+
+def test_a_tight_selection_still_keeps_the_text_colour() -> None:
+    """Bold text filling most of the selected box: the colour check stays on."""
+    def screen(color) -> np.ndarray:
+        frame = np.full((360, 640, 3), 15, dtype=np.uint8)
+        box = (slice(162, 198), slice(192, 448))  # TEXT_REGION
+        frame[box] = color
+        frame[box][:, ::10] = 15  # thin gaps between bold strokes: ~90% text
+        return frame
+
+    template = DeathTemplate.from_frame(screen((200, 25, 25)), TEXT_REGION)
+    assert template.ink is not None
+    matcher = TemplateMatcher(template)
+    assert matcher.match(screen((200, 25, 25)))[0]
+    assert not matcher.match(screen((225, 225, 225)))[0]
+
+
+def test_text_found_off_the_saved_spot_is_colour_checked_too() -> None:
+    template = DeathTemplate.from_frame(_draw_death_text(_gameplay_frame(1)), TEXT_REGION)
+    matcher = TemplateMatcher(template)
+    shift = lambda frame: np.roll(frame, 20, axis=1)  # noqa: E731
+    assert matcher.match(shift(_draw_death_text(_gameplay_frame(2))))[0]
+    assert not matcher.match(shift(_draw_death_text(_gameplay_frame(2), color=(225, 225, 225))))[0]
+
+
+@pytest.mark.parametrize("frame", [
+    np.zeros((1, 1, 3), dtype=np.uint8),
+    np.zeros((2, 2, 4), dtype=np.uint8),
+    np.full((360, 640, 4), 200, dtype=np.uint8),
+])
+def test_odd_frames_never_raise(frame) -> None:
+    template = DeathTemplate.from_frame(_draw_death_text(_gameplay_frame(1)), TEXT_REGION)
+    assert not TemplateMatcher(template).match(frame)[0]
+
+
 def test_a_template_taught_before_colours_were_kept_still_matches() -> None:
     red = DeathTemplate.from_frame(_draw_death_text(_gameplay_frame(1)), TEXT_REGION)
     old = DeathTemplate.from_storage(red.region_json(), red.patch_bytes()[:-3])
@@ -184,6 +252,13 @@ def test_debouncer_needs_consecutive_frames() -> None:
 def test_debouncer_counts_a_long_death_screen_once() -> None:
     debouncer = DeathDebouncer(required_frames=2, cooldown_seconds=1)
     fired = [debouncer.update(True, t * 0.2) for t in range(50)]
+    assert fired.count(True) == 1
+
+
+def test_one_odd_frame_on_a_long_death_screen_does_not_count_twice() -> None:
+    """A 12 s "Continue?" screen at 5 fps with one frame that didn't match."""
+    debouncer = DeathDebouncer(required_frames=3, cooldown_seconds=8)
+    fired = [debouncer.update(i != 10, i * 0.2) for i in range(60)]
     assert fired.count(True) == 1
 
 

@@ -45,7 +45,7 @@ def test_the_games_threshold_reaches_its_screens() -> None:
     assert match_threshold({OPTION_MATCH_THRESHOLD: 0.7}) == 0.7
     assert match_threshold({OPTION_MATCH_THRESHOLD: 0.1}) == 0.60  # kept sensible
     assert match_threshold({OPTION_MATCH_THRESHOLD: "x"}) == TEMPLATE_MATCH_THRESHOLD
-    patch = b"\x01\x00\x02\x00\x00\xff"
+    patch = (8).to_bytes(2, "little") + (96).to_bytes(2, "little") + bytes(range(256)) * 3
     matcher = build_matcher("template", [("[0, 0, 1, 1]", patch)], {OPTION_MATCH_THRESHOLD: 0.7})
     assert matcher._threshold == 0.7 and matcher._shifted == pytest.approx(0.72)
 

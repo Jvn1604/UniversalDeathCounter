@@ -421,11 +421,11 @@ class DeathWatcher(QObject):
                 else:
                     height, width = rect[3], rect[2]
                     if canvas is None or canvas.shape[:2] != (height, width):
-                        canvas = np.zeros((height, width, 3), dtype=np.uint8)
+                        canvas = np.zeros((height, width, 4), dtype=np.uint8)  # BGRA
                         boxes = pixel_boxes(regions, width, height)
                     for box in boxes:
                         grab_into(sct, (rect[0], rect[1]), box, canvas)
-                    frame = canvas
+                    frame = canvas[..., 2::-1]  # RGB view, no copy
             black_for = now - black_since if black_since is not None else 0.0
 
             if black_for >= _BLACK_SECONDS and config.obs_source:

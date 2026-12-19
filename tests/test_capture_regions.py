@@ -195,3 +195,47 @@ def test_a_refused_capture_pauses_detection_instead_of_stopping_it(fake_game, mo
     watcher._stop_event.set()
     thread.join(2)
     assert refusals["left"] == 0 and deaths == [7]
+
+
+def _sekiro_screen(color_bgr: tuple[int, int, int]) -> np.ndarray:
+    """The desktop with the game showing its death text in one colour (BGRA)."""
+    screen = _screen(death=False)
+    x, y, w, h = WINDOW
+    crop = crop_region(screen[y : y + h, x : x + w], REGION)
+    crop[:, : crop.shape[1] // 2, :3] = color_bgr
+    crop[:, crop.shape[1] // 2 :, :3] = 10
+    return screen
+
+
+def test_a_taught_screen_counts_only_its_colour_through_the_app(fake_game, tmp_path) -> None:
+    """Taught, saved and loaded as the app does; then watched: white 死 no, red 死 once."""
+    from PySide6.QtCore import Qt
+
+    from src.database.database import Database
+    from src.detection.setup import DetectionSetup
+    from src.utils.constants import DETECTION_MODE_TEMPLATE
+
+    db = Database(tmp_path / "t.db")
+    try:
+        game = db.create_game("Sekiro")
+        db.set_game_detection(game, r"C:\Games\sekiro.exe", DETECTION_MODE_TEMPLATE)
+        x, y, w, h = WINDOW
+        red = _sekiro_screen((25, 25, 200))
+        taught = np.ascontiguousarray(red[y : y + h, x : x + w, 2::-1])  # BGRA -> RGB
+        DetectionSetup(db, game).save_death_screen(DeathTemplate.from_frame(taught, REGION))
+
+        watch = DetectionSetup(db, game).watch()  # read back from the database
+        assert watch.screen is not None and watch.screen.matcher is not None
+        watcher = dw.DeathWatcher(cooldown_seconds=watch.cooldown)
+        deaths: list[int] = []
+        watcher.death_detected.connect(deaths.append, Qt.ConnectionType.DirectConnection)
+        watcher.configure(watch.screen)
+
+        fake_game.screen = _sekiro_screen((230, 230, 230))  # can still resurrect
+        _run(watcher, fake_game, 0.4, min_grabs=15)
+        assert deaths == []
+        fake_game.screen = red  # a real death, shown for a while
+        _run(watcher, fake_game, 0.6, min_grabs=25)
+        assert deaths == [game]
+    finally:
+        db.close()

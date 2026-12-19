@@ -37,6 +37,9 @@ from src.utils.constants import (
     DETECTION_MODE_SOULS,
     DETECTION_MODE_TEMPLATE,
 )
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 # Reference patches are normalized to this width (height keeps aspect).
 TEMPLATE_WIDTH: int = 96
@@ -127,6 +130,11 @@ def to_gray(frame: np.ndarray) -> np.ndarray:
     return rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587 + rgb[..., 2] * 0.114
 
 
+def _channel_max(pixels: np.ndarray) -> np.ndarray:
+    """Largest of the first 3 channels: ~13x faster than ``.max(axis=-1)`` over 3 values."""
+    return np.maximum(np.maximum(pixels[..., 0], pixels[..., 1]), pixels[..., 2])
+
+
 def to_value(frame: np.ndarray) -> np.ndarray:
     """
     An RGB uint8 frame as float32 brightest-channel values, for comparing screens.
@@ -135,7 +143,7 @@ def to_value(frame: np.ndarray) -> np.ndarray:
     mark on gray ground is about as dark as the ground in luminance): death
     screens drawn over a changing scene still match.
     """
-    return frame[..., :3].max(axis=2).astype(np.float32)
+    return _channel_max(frame).astype(np.float32)
 
 
 def resize_area(image: np.ndarray, height: int, width: int) -> np.ndarray:
@@ -222,12 +230,14 @@ def _ink_color(pixels: np.ndarray) -> Ink | None:
     rgb = pixels[::step, ::step, :3].reshape(-1, 3).astype(np.float32)
     if rgb.size == 0:
         return None
-    value = rgb.max(axis=1)
-    median, top = float(np.median(value)), float(value.max())
-    if top - median < 4 * _MIN_PATCH_STD:
-        return None
-    ink = rgb[value >= median + 0.6 * (top - median)]
-    share = (ink / ink.sum(axis=1, keepdims=True)).mean(axis=0)
+    value = _channel_max(rgb)
+    base, top = float(np.median(value)), float(value.max())
+    if top - base < 4 * _MIN_PATCH_STD:  # text fills most of a tight box: compare to the ground
+        base = float(np.percentile(value, 10))
+        if top - base < 4 * _MIN_PATCH_STD:
+            return None
+    ink = rgb[value >= base + 0.6 * (top - base)]
+    share = (ink / (ink[:, 0] + ink[:, 1] + ink[:, 2])[:, None]).mean(axis=0)
     return (float(share[0]), float(share[1]), float(share[2]))
 
 
@@ -288,7 +298,12 @@ class DeathTemplate:
             raise ValueError("Not a stored screen.")
         height, width = struct.unpack_from("<HH", patch_bytes)
         extra = patch_bytes[4 + height * width:]
-        if len(patch_bytes) - 4 - height * width not in (0, 3):  # 3: the text colour
+        # Only sizes from_frame makes: a shared file or damaged database can't make
+        # every frame slow, capture the whole screen, or stop detection (0 width).
+        if (len(patch_bytes) - 4 - height * width not in (0, 3)  # 3: the text colour
+                or width != TEMPLATE_WIDTH
+                or not _MIN_TEMPLATE_HEIGHT <= height <= _MAX_TEMPLATE_HEIGHT
+                or not all(0.0 <= v <= 1.0 for v in (x, y, w, h)) or w <= 0 or h <= 0):
             raise ValueError("Not a stored screen.")
         pixels = np.frombuffer(patch_bytes, dtype=np.uint8, count=height * width, offset=4)
         patch = pixels.reshape(height, width).astype(np.float32)
@@ -470,7 +485,7 @@ def color_fraction(pixels: np.ndarray, color: tuple[int, int, int]) -> float:
     if pixels.size == 0:
         return 0.0
     diff = np.abs(pixels[..., :3].astype(np.int16) - np.array(color, dtype=np.int16))
-    return float((diff.max(axis=-1) <= _BAR_COLOR_TOLERANCE).mean())
+    return float((_channel_max(diff) <= _BAR_COLOR_TOLERANCE).mean())
 
 
 @dataclass(slots=True)
@@ -527,7 +542,11 @@ class HealthBar:
             x, y, w, h = (float(v) for v in options["health_region"])  # type: ignore[union-attr]
             r, g, b = (int(v) for v in options["health_color"])  # type: ignore[union-attr]
             full = float(options["health_full"])  # type: ignore[arg-type]
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+        # NaN fails every comparison, so it's refused too.
+        if (not all(0.0 <= v <= 1.0 for v in (x, y, w, h)) or w <= 0 or h <= 0
+                or not all(0 <= c <= 255 for c in (r, g, b)) or not 0.0 < full <= 1.0):
             return None
         return cls(region=(x, y, w, h), color=(r, g, b), full_fraction=full)
 
@@ -595,12 +614,23 @@ def is_loading_frame(frame: np.ndarray) -> bool:
     )
 
 
+def _template_matchers(
+    templates: Iterable[tuple[str, bytes]], threshold: float
+) -> list[Matcher]:
+    """Matchers for the stored screens; a damaged one is skipped, not fatal."""
+    matchers: list[Matcher] = []
+    for region, patch in templates:
+        try:
+            matchers.append(TemplateMatcher(DeathTemplate.from_storage(region, bytes(patch)),
+                                            threshold))
+        except (TypeError, ValueError, OverflowError, struct.error):
+            logger.warning("Skipped a damaged saved screen")
+    return matchers
+
+
 def build_screen_matcher(templates: Iterable[tuple[str, bytes]]) -> Matcher | None:
     """Any of several saved screens (e.g. pause / loading screens), or None."""
-    matchers: list[Matcher] = [
-        TemplateMatcher(DeathTemplate.from_storage(region, bytes(patch)))
-        for region, patch in templates
-    ]
+    matchers = _template_matchers(templates, TEMPLATE_MATCH_THRESHOLD)
     if not matchers:
         return None
     return matchers[0] if len(matchers) == 1 else AnyMatcher(matchers)
@@ -658,10 +688,7 @@ def build_matcher(
             # First, so AnyMatcher feeds it every frame and its state stays current.
             matchers.append(HealthBarMatcher(bar))
     threshold = match_threshold(options or {})
-    matchers += [
-        TemplateMatcher(DeathTemplate.from_storage(region, bytes(patch)), threshold)
-        for region, patch in templates
-    ]
+    matchers += _template_matchers(templates, threshold)
     if mode == DETECTION_MODE_SOULS:
         matchers.append(SoulsPresetMatcher())
     if not matchers:
@@ -678,20 +705,23 @@ class DeathDebouncer:
 
     A death fires once the death screen has been visible for
     ``required_frames`` consecutive frames. It then latches until the
-    screen goes away, and a cooldown blocks re-triggering on fade
-    flicker, so each death screen counts exactly once.
+    screen has been gone as many frames (one odd frame on a long "Continue?"
+    screen isn't the screen going away), and a cooldown blocks re-triggering
+    on fade flicker, so each death screen counts exactly once.
     """
 
     def __init__(self, required_frames: int = 3, cooldown_seconds: float = 8.0) -> None:
         self.required_frames = required_frames
         self.cooldown_seconds = cooldown_seconds
         self._streak = 0
+        self._misses = 0
         self._latched = False
         self._last_fired: float | None = None
 
     def reset(self) -> None:
         """Forget all state (e.g. when switching games)."""
         self._streak = 0
+        self._misses = 0
         self._latched = False
         self._last_fired = None
 
@@ -699,8 +729,11 @@ class DeathDebouncer:
         """Feed one frame's result; return True exactly when a death should be counted."""
         if not matched:
             self._streak = 0
-            self._latched = False
+            self._misses += 1
+            if self._misses >= self.required_frames:
+                self._latched = False
             return False
+        self._misses = 0
         self._streak += 1
         if self._latched or self._streak < self.required_frames:
             return False

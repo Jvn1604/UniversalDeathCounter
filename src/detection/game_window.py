@@ -551,9 +551,9 @@ def grab_rect(sct: mss.base.MSSBase, rect: Rect) -> np.ndarray:
     return _rgb(shot, width, height)
 
 
-def _rgb(shot, width: int, height: int) -> np.ndarray:
+def _bgra(shot, width: int, height: int) -> np.ndarray:
     """
-    RGB view of a BGRA capture, ``height`` x ``width``.
+    A BGRA capture as ``height`` x ``width`` pixels.
 
     On a Retina Mac the capture has 2 pixels per point; every other one is
     kept, so frames are in points everywhere (and templates keep matching).
@@ -562,7 +562,12 @@ def _rgb(shot, width: int, height: int) -> np.ndarray:
     rows, columns = pixels.shape[:2]
     if rows != height or columns != width:
         pixels = pixels[:: max(1, rows // height), :: max(1, columns // width)][:height, :width]
-    return pixels[..., 2::-1]
+    return pixels
+
+
+def _rgb(shot, width: int, height: int) -> np.ndarray:
+    """RGB view of a BGRA capture, ``height`` x ``width`` (see :func:`_bgra`)."""
+    return _bgra(shot, width, height)[..., 2::-1]
 
 
 def grab_into(
@@ -574,13 +579,14 @@ def grab_into(
     """
     Capture only ``box`` (``left, top, right, bottom`` in frame pixels) of a
     frame whose top-left is at screen point ``origin``, into the same spot
-    of ``canvas``. Much cheaper than a full capture when matchers only read
-    a small part of the screen.
+    of ``canvas`` (BGRA, like the capture: a plain copy, no per-pixel reorder).
+    Much cheaper than a full capture when matchers only read a small part of
+    the screen.
     """
     left, top, right, bottom = box
     area = {"left": origin[0] + left, "top": origin[1] + top}
     shot = sct.grab({**area, "width": right - left, "height": bottom - top})
-    canvas[top:bottom, left:right] = _rgb(shot, right - left, bottom - top)
+    canvas[top:bottom, left:right] = _bgra(shot, right - left, bottom - top)
 
 
 def display_rect(sct: mss.base.MSSBase, display: int) -> Rect:
