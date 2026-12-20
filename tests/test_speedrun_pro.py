@@ -264,17 +264,15 @@ def test_loading_frame_heuristic() -> None:
 
 
 def test_watcher_reports_activity_only_when_asked() -> None:
-    from src.detection.death_watcher import ACTIVITY_LOADING, DeathWatcher, WatchConfig
+    from src.detection.death_watcher import WatchConfig
+    from src.detection.screen_watch import STARTING, ScreenWatch
 
-    watcher = DeathWatcher()
-    seen: list[tuple[int, str]] = []
-    watcher.activity_changed.connect(lambda gid, activity: seen.append((gid, activity)))
-    quiet = WatchConfig(game_id=1, exe_path="game.exe", matcher=None)
-    watcher._report(quiet, ACTIVITY_LOADING)
-    loud = WatchConfig(game_id=1, exe_path="game.exe", matcher=None, watch_activity=True)
-    watcher._report(loud, ACTIVITY_LOADING)
-    watcher._report(loud, ACTIVITY_LOADING)  # unchanged: not repeated
-    assert seen == [(1, ACTIVITY_LOADING)]
+    quiet = ScreenWatch(WatchConfig(game_id=1, exe_path="game.exe", matcher=None), 8.0)
+    assert quiet.missing(STARTING, 0.0).activity is None
+    loud = ScreenWatch(WatchConfig(game_id=1, exe_path="game.exe", matcher=None,
+                                   watch_activity=True), 8.0)
+    assert loud.missing(STARTING, 0.0).activity is not None
+    assert loud.missing(STARTING, 1.0).activity is None  # unchanged: not repeated
 
 
 # ----------------------------------------------------------------
@@ -369,7 +367,7 @@ def _start(window, name="Game", splits=SPLITS) -> int:
 
 
 def test_activity_pauses_game_time_and_crash_pauses_timer(window) -> None:
-    from src.detection.death_watcher import (
+    from src.utils.constants import (
         ACTIVITY_BACKGROUND,
         ACTIVITY_CLOSED,
         ACTIVITY_LOADING,

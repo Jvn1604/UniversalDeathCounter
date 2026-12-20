@@ -20,7 +20,6 @@ from typing import Any
 
 from src.core.settings import Settings
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
-from src.detection.death_watcher import WatchConfig
 from src.detection.log_watcher import LogWatchConfig, compile_death_pattern
 from src.detection.matchers import (
     OPTION_MATCH_THRESHOLD,
@@ -33,6 +32,7 @@ from src.detection.matchers import (
 from src.detection.obs_client import DEFAULT_HOST as OBS_DEFAULT_HOST
 from src.detection.obs_client import DEFAULT_PORT as OBS_DEFAULT_PORT
 from src.detection.save_watcher import SaveCount
+from src.detection.screen_watch import WatchConfig
 from src.utils.constants import (
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,

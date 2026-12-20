@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.detection import death_watcher as dw  # noqa: E402
+from src.detection import screen_watch  # noqa: E402
 from src.detection.matchers import (  # noqa: E402
     AnyMatcher,
     DeathTemplate,
@@ -95,7 +96,7 @@ def fake_game(monkeypatch):
     monkeypatch.setattr(dw, "window_client_rect", lambda hwnd: WINDOW)
     monkeypatch.setattr(dw, "is_not_responding", lambda hwnd: False)
     monkeypatch.setattr(dw, "is_foreground", lambda hwnd: True)
-    monkeypatch.setattr(dw, "FRAMES_PER_SECOND", 50.0)  # a fast test
+    monkeypatch.setattr(screen_watch, "FRAMES_PER_SECOND", 50.0)  # a fast test
     return _FakeCapture()
 
 

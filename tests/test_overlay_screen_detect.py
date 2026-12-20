@@ -21,6 +21,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from src.core.counter_manager import CounterSnapshot  # noqa: E402
 from src.core.settings import Settings
 from src.detection import death_watcher as dw  # noqa: E402
+from src.detection import screen_watch  # noqa: E402
 from src.detection.matchers import DeathTemplate, TemplateMatcher  # noqa: E402
 
 REGION = (0.30, 0.40, 0.40, 0.15)
@@ -123,7 +124,7 @@ def test_a_whole_display_is_watched_without_the_exe(monkeypatch) -> None:
         raise AssertionError("no .exe lookups when watching a display")
 
     monkeypatch.setattr(dw, "find_process_ids", no_exe)
-    monkeypatch.setattr(dw, "FRAMES_PER_SECOND", 50.0)
+    monkeypatch.setattr(screen_watch, "FRAMES_PER_SECOND", 50.0)
     screen = _FakeScreen()
     reference = _FakeScreen()
     reference.show_death()

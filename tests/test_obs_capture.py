@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.detection import death_watcher as dw  # noqa: E402
+from src.detection import screen_watch  # noqa: E402
 from src.detection.matchers import DeathTemplate, TemplateMatcher  # noqa: E402
 from src.detection.obs_client import ObsClient, ObsError  # noqa: E402
 from src.utils.constants import OPTION_OBS_SOURCE, OPTION_WINDOW_TITLE  # noqa: E402
@@ -217,7 +218,7 @@ def test_tells_the_player_what_is_wrong(obs) -> None:
 def test_watcher_counts_a_death_seen_through_obs(obs, monkeypatch) -> None:
     from PySide6.QtCore import Qt
 
-    monkeypatch.setattr(dw, "FRAMES_PER_SECOND", 20.0)
+    monkeypatch.setattr(screen_watch, "FRAMES_PER_SECOND", 20.0)
     matcher = TemplateMatcher(DeathTemplate.from_frame(_picture(True), REGION))
     watcher = dw.DeathWatcher(cooldown_seconds=0.0)
     deaths: list[int] = []

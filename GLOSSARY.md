@@ -35,6 +35,16 @@ screen watcher, `LogWatchConfig` for the log watcher), built by
 `DetectionSetup.watch()` from the detection setup and the app's state
 (paused, capture available, selected boss, speedrun running).
 
+**Screen watch**
+What one watch config's screen watching decides, look by look (`ScreenWatch`,
+`src/detection/screen_watch.py`). The screen watcher's thread tells it what it
+saw and when: a frame (whole, or only the captured areas) or why there was
+none (no window yet, not responding, minimized, an OBS error). It answers with
+what happened: a death, a boss victory, the score, a near miss, what the game
+is doing, the status line, a request to try another capture when the picture
+stays black, and how long to wait before looking again. A new one per watch
+config. Finding windows, capturing and storing recent frames stay with the thread.
+
 **Session**
 One sitting with a game. Coming back within 16 hours (a restart, a crash, a
 night's sleep) carries the same session on; after a longer break a new one
