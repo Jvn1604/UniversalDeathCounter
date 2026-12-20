@@ -73,6 +73,11 @@ class Database:
         self._connection = sqlite3.connect(str(self._db_path), check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
+        # Each save is one short append, not a journal file written, synced and
+        # deleted. A crash can lose the last moment, never the file. Places that
+        # can't do WAL (some network drives) just keep the old journal.
+        self._connection.execute("PRAGMA journal_mode = WAL")
+        self._connection.execute("PRAGMA synchronous = NORMAL")
         # Settings are read all the time (every death, every look change) and
         # only change through set_setting: kept in memory after the first read.
         self._settings_cache: dict[str, str] | None = None

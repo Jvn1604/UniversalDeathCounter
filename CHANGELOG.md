@@ -56,6 +56,9 @@ newest first. Downloads are on the
 - **Watching several parts of the screen costs less.** Each screen grab has a
   fixed cost, so areas are now grabbed together when that's quicker: the Souls
   preset takes about 16.5 ms a look instead of about 20 ms at 1440p.
+- **Every count is saved faster.** The database now adds each change to a small
+  log beside it instead of rewriting a journal: about 2 ms to under 0.1 ms per
+  death on an SSD, and much less waiting on a hard drive.
 - **Screen detection rests while nothing is happening.** After 2 seconds with no
   death or victory screen in sight it looks 2.5 times a second instead of 5, and
   goes back to full speed the moment one appears: about a third less CPU during play.
