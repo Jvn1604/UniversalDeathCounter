@@ -36,6 +36,7 @@ from PySide6.QtGui import (
     QTransform,
 )
 
+from src.core.settings import Settings
 from src.ui.skulls import draw_skull, skull_shape, tier_colors
 from src.utils.constants import (
     SETTING_OVERLAY_DESIGN_ACCENT,
@@ -91,13 +92,13 @@ class DesignStyle:
         return [self.font] if self.font else default
 
 
-def style_from_settings(settings: dict[str, str]) -> DesignStyle:
-    """The player's design touches from the settings table."""
+def style_from_settings(settings: Settings) -> DesignStyle:
+    """The player's design touches from the settings."""
     return DesignStyle(
-        accent=settings.get(SETTING_OVERLAY_DESIGN_ACCENT, ""),
-        number=settings.get(SETTING_OVERLAY_DESIGN_NUMBER, ""),
-        word=settings.get(SETTING_OVERLAY_DESIGN_WORD, ""),
-        font=settings.get(SETTING_OVERLAY_DESIGN_FONT, ""),
+        accent=settings.get(SETTING_OVERLAY_DESIGN_ACCENT),
+        number=settings.get(SETTING_OVERLAY_DESIGN_NUMBER),
+        word=settings.get(SETTING_OVERLAY_DESIGN_WORD),
+        font=settings.get(SETTING_OVERLAY_DESIGN_FONT),
     )
 
 

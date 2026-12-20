@@ -24,14 +24,14 @@ from __future__ import annotations
 import base64
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from src.core.speedrun import RunRecord
-from src.utils.constants import DATABASE_PATH, DEFAULT_SETTINGS
+from src.utils.constants import DATABASE_PATH
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -73,13 +73,19 @@ class Database:
         self._connection = sqlite3.connect(str(self._db_path), check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
+        # Each save is one short append, not a journal file written, synced and
+        # deleted. A crash can lose the last moment, never the file. Places that
+        # can't do WAL (some network drives) just keep the old journal.
+        self._connection.execute("PRAGMA journal_mode = WAL")
+        self._connection.execute("PRAGMA synchronous = NORMAL")
         # Settings are read all the time (every death, every look change) and
         # only change through set_setting: kept in memory after the first read.
         self._settings_cache: dict[str, str] | None = None
+        # Told the id of a game whose detection setup changed (DetectionSetup announces).
+        self.detection_listeners: list[Callable[[int], None]] = []
         self._create_schema()
         self._migrate_schema()
         self._create_indexes()
-        self._seed_default_settings()
         logger.info("Database initialized at %s", self._db_path)
 
     @property
@@ -277,15 +283,6 @@ class Database:
             ):
                 cursor.execute(statement)
 
-    def _seed_default_settings(self) -> None:
-        """Insert default settings for any keys not already present."""
-        with self._cursor() as cursor:
-            for key, value in DEFAULT_SETTINGS.items():
-                cursor.execute(
-                    "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
-                    (key, value),
-                )
-
     # ----------------------------------------------------------------
     # Low-level helpers
     # ----------------------------------------------------------------
@@ -377,6 +374,11 @@ class Database:
         with self._cursor() as cursor:
             cursor.execute("SELECT * FROM game_detection WHERE game_id = ?", (game_id,))
             return cursor.fetchone()
+
+    def detection_changed(self, game_id: int) -> None:
+        """Tell the listeners a game's detection setup changed (after it is stored)."""
+        for listener in list(self.detection_listeners):
+            listener(game_id)
 
     def set_game_detection(self, game_id: int, exe_path: str | None, mode: str) -> None:
         """
@@ -1039,8 +1041,9 @@ class Database:
                 self._settings_cache = {row["key"]: row["value"] for row in cursor.fetchall()}
         return self._settings_cache
 
+    # Settings are stored text: only src/core/settings.py reads and writes them.
     def get_setting(self, key: str, default: str = "") -> str:
-        """Return a setting's value, or ``default`` if not set (from memory)."""
+        """Return a setting's stored text, or ``default`` if not set (from memory)."""
         return self._settings().get(key, default)
 
     def set_setting(self, key: str, value: Any) -> None:

@@ -230,6 +230,23 @@ def test_download_checks_source_size_and_cancel(tmp_path, monkeypatch) -> None:
         updater.download_installer(GOOD_URL, tmp_path / "c.exe", len(payload), cancelled=stop)
 
 
+
+def test_download_checks_the_releases_checksum(tmp_path, monkeypatch) -> None:
+    import hashlib
+
+    payload = b"MZ" + bytes([1]) * 500
+    monkeypatch.setattr(
+        updater.urllib.request, "urlopen", lambda url, timeout: _FakeResponse(payload)
+    )
+    good = hashlib.sha256(payload).hexdigest()
+    assert updater.download_installer(GOOD_URL, tmp_path / "a.exe", len(payload), sha256=good)
+    with pytest.raises(updater.UpdateError):  # same size, different file: not installed
+        updater.download_installer(GOOD_URL, tmp_path / "b.exe", len(payload), sha256="0" * 64)
+    assert not (tmp_path / "b.exe").exists() and not (tmp_path / "b.part").exists()
+    with pytest.raises(updater.UpdateError):  # bigger than the release says: stops early
+        updater.download_installer(GOOD_URL, tmp_path / "c.exe", 10)
+
+
 def test_installed_copy_detection_and_silent_launch(tmp_path, monkeypatch) -> None:
     exe = tmp_path / "UniversalDeathCounter.exe"
     assert not updater.is_installed_copy(exe)
@@ -311,12 +328,14 @@ def test_update_check_falls_back_to_the_release_page(monkeypatch) -> None:
 
     monkeypatch.setattr(update_checker.urllib.request, "urlopen", fake_urlopen)
     checker = update_checker.UpdateChecker()
+    checker.installer_sha256 = "a" * 64  # an earlier check's (another release's) checksum
     found: list[tuple[str, str]] = []
     checker.update_available.connect(lambda v, u: found.append((v, u)))
     checker._check()
     assert found == [("v99.0.0", page)]
     assert checker.installer_url == GOOD_URL.replace("v9.9.9", "v99.0.0")
     assert checker.installer_size == 4242
+    assert checker.installer_sha256 == ""  # not kept: it would reject the new installer
 
 
 def test_update_check_reports_current_and_failure(monkeypatch) -> None:

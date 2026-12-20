@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.detection import death_watcher as dw  # noqa: E402
+from src.detection import screen_watch  # noqa: E402
 from src.detection.matchers import (  # noqa: E402
     AnyMatcher,
     DeathTemplate,
@@ -70,11 +71,17 @@ def test_pixel_box_covers_every_crop_exactly() -> None:
             assert crop_region(frame, region).min() == 1  # nothing outside the box is read
 
 
-def test_far_apart_regions_are_captured_separately() -> None:
+def test_regions_are_grabbed_in_the_least_time() -> None:
     souls = SoulsPresetMatcher().regions()
-    boxes = pixel_boxes(souls, 2560, 1440)
-    assert len(boxes) == 3  # middle band, top and bottom strips: not the whole height
+    # Band plus top and bottom strips: one 2.2 MP grab beats three (16.5 ms vs ~20 ms).
+    assert pixel_boxes(souls, 2560, 1440) == [pixel_box(souls, 2560, 1440)]
     assert pixel_boxes([REGION], 2560, 1440) == [pixel_box([REGION], 2560, 1440)]
+    corners = [(0.0, 0.0, 0.05, 0.05), (0.95, 0.95, 0.05, 0.05)]
+    assert len(pixel_boxes(corners, 2560, 1440)) == 2  # tiny, opposite corners: one each
+    near = [(0.70, 0.85, 0.10, 0.05), (0.82, 0.85, 0.10, 0.05), (0.0, 0.0, 0.05, 0.05)]
+    boxes = pixel_boxes(near, 2560, 1440)  # the two side by side merge, the corner doesn't
+    assert len(boxes) == 2 and pixel_box(near[:2], 2560, 1440) in boxes
+    assert pixel_boxes([], 2560, 1440) == [(0, 0, 2560, 1440)]
 
 
 def test_matchers_report_what_they_read() -> None:
@@ -95,7 +102,7 @@ def fake_game(monkeypatch):
     monkeypatch.setattr(dw, "window_client_rect", lambda hwnd: WINDOW)
     monkeypatch.setattr(dw, "is_not_responding", lambda hwnd: False)
     monkeypatch.setattr(dw, "is_foreground", lambda hwnd: True)
-    monkeypatch.setattr(dw, "FRAMES_PER_SECOND", 50.0)  # a fast test
+    monkeypatch.setattr(screen_watch, "FRAMES_PER_SECOND", 50.0)  # a fast test
     return _FakeCapture()
 
 
@@ -195,3 +202,74 @@ def test_a_refused_capture_pauses_detection_instead_of_stopping_it(fake_game, mo
     watcher._stop_event.set()
     thread.join(2)
     assert refusals["left"] == 0 and deaths == [7]
+
+
+def _sekiro_screen(color_bgr: tuple[int, int, int]) -> np.ndarray:
+    """The desktop with the game showing its death text in one colour (BGRA)."""
+    screen = _screen(death=False)
+    x, y, w, h = WINDOW
+    crop = crop_region(screen[y : y + h, x : x + w], REGION)
+    crop[:, : crop.shape[1] // 2, :3] = color_bgr
+    crop[:, crop.shape[1] // 2 :, :3] = 10
+    return screen
+
+
+def test_a_taught_screen_counts_only_its_colour_through_the_app(fake_game, tmp_path) -> None:
+    """Taught, saved and loaded as the app does; then watched: white 死 no, red 死 once."""
+    from PySide6.QtCore import Qt
+
+    from src.database.database import Database
+    from src.detection.setup import DetectionSetup
+    from src.utils.constants import DETECTION_MODE_TEMPLATE
+
+    db = Database(tmp_path / "t.db")
+    try:
+        game = db.create_game("Sekiro")
+        db.set_game_detection(game, r"C:\Games\sekiro.exe", DETECTION_MODE_TEMPLATE)
+        x, y, w, h = WINDOW
+        red = _sekiro_screen((25, 25, 200))
+        taught = np.ascontiguousarray(red[y : y + h, x : x + w, 2::-1])  # BGRA -> RGB
+        DetectionSetup(db, game).teach(DeathTemplate.from_frame(taught, REGION))
+
+        watch = DetectionSetup(db, game).watch()  # read back from the database
+        assert watch.screen is not None and watch.screen.matcher is not None
+        watcher = dw.DeathWatcher(cooldown_seconds=watch.cooldown)
+        deaths: list[int] = []
+        watcher.death_detected.connect(deaths.append, Qt.ConnectionType.DirectConnection)
+        watcher.configure(watch.screen)
+
+        fake_game.screen = _sekiro_screen((230, 230, 230))  # can still resurrect
+        _run(watcher, fake_game, 0.4, min_grabs=15)
+        assert deaths == []
+        fake_game.screen = red  # a real death, shown for a while
+        _run(watcher, fake_game, 0.6, min_grabs=25)
+        assert deaths == [game]
+    finally:
+        db.close()
+
+
+def test_a_16_9_screenshot_counts_on_a_21_9_game_window(fake_game, monkeypatch) -> None:
+    """The watcher captures where a wider screen puts the text, not only the saved spot."""
+    from PySide6.QtCore import Qt
+
+    taught = (np.random.default_rng(3).random((360, 640, 3)) * 40 + 30).astype(np.uint8)
+    taught[144:198, 448:528] = (200, 30, 30)  # off-centre text, 16:9 screenshot
+    taught[144:198, 528:608] = 10
+    template = DeathTemplate.from_frame(taught, (0.70, 0.40, 0.25, 0.15))
+    matcher = TemplateMatcher(DeathTemplate.from_storage(template.region_json(),
+                                                         template.patch_bytes()))
+
+    wide = (50, 100, 840, 360)  # 21:9 game window: UI kept in proportion, centred
+    monkeypatch.setattr(dw, "window_client_rect", lambda hwnd: wide)
+    screen = _screen(death=False)
+    game = screen[100:460, 50:890]
+    game[144:198, 548:628, :3] = (30, 30, 200)  # BGR: the same red text, 100 px further in
+    game[144:198, 628:708, :3] = 10
+    watcher = dw.DeathWatcher(cooldown_seconds=0.0)
+    deaths: list[int] = []
+    watcher.death_detected.connect(deaths.append, Qt.ConnectionType.DirectConnection)
+    watcher.configure(dw.WatchConfig(game_id=5, exe_path="game.exe", matcher=matcher))
+    fake_game.screen = screen
+    _run(watcher, fake_game, 0.4, min_grabs=15)
+    assert deaths == [5]
+    assert len(set(fake_game.sizes)) > 1  # still region captures, not whole frames

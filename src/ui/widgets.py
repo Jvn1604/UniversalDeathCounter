@@ -237,12 +237,6 @@ class ActionButton(QPushButton):
     def text(self) -> str:  # noqa: D102 - the label, not QPushButton's (empty) text
         return self._label.text()
 
-    def set_label(self, text: str, icon_name: str = "") -> None:
-        self._label.setText(text)
-        if icon_name and icon_name != self._icon_name:
-            self._icon_name = icon_name
-            self.refresh_icon()
-
     def key_text(self) -> str:
         return self._key.text()
 

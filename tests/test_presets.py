@@ -17,7 +17,7 @@ from src.database.database import SCREEN_DEATH, SCREEN_VICTORY, Database  # noqa
 from src.utils import presets  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-PATCH = (4).to_bytes(2, "little") + (6).to_bytes(2, "little") + bytes(range(24))
+PATCH = (8).to_bytes(2, "little") + (96).to_bytes(2, "little") + bytes(range(256)) * 3
 
 
 @pytest.fixture()
@@ -33,7 +33,8 @@ def _game_with_setup(db: Database) -> int:
     db.update_detection_options(game, log_path=r"C:\Users\someone\log.txt", window_title="LOP",
                                 obs_source="Elgato", screen_display=2)
     db.add_death_template(game, json.dumps([0.3, 0.4, 0.4, 0.1]), PATCH, SCREEN_DEATH)
-    db.add_death_template(game, json.dumps([0.2, 0.1, 0.6, 0.2]), PATCH, SCREEN_VICTORY)
+    inked = PATCH + bytes((200, 30, 25))  # a screen taught with its text colour
+    db.add_death_template(game, json.dumps([0.2, 0.1, 0.6, 0.2]), inked, SCREEN_VICTORY)
     for boss in ("Parade Master", "Scrapped Watchman"):
         db.create_boss(game, boss)
     return game
@@ -64,11 +65,31 @@ def test_a_setup_travels_without_anything_personal(database, tmp_path) -> None:
         other.close()
 
 
+def test_a_log_pattern_is_never_shared(database) -> None:
+    """A crafted regular expression could freeze the log watcher of whoever imports it."""
+    game = _game_with_setup(database)
+    database.update_detection_options(game, log_pattern=r"^(\w|\w)*!$")
+    assert "log_pattern" not in presets.export_preset(database, game)["options"]
+    preset = presets.export_preset(database, game)
+    preset["options"]["log_pattern"] = r"^(\w|\w)*!$"
+    assert "log_pattern" not in presets.parse_preset(json.dumps(preset).encode())["options"]
+
+
 @pytest.mark.parametrize("change", [
     lambda p: p.update(format=99),
     lambda p: p.update(mode="hack"),
     lambda p: p["screens"][0].update(region=[0, 0, 5, 1]),
     lambda p: p["screens"][0].update(patch=base64.b64encode(b"\x09\x00\x09\x00xx").decode()),
+    lambda p: p["screens"][0].update(patch=base64.b64encode(PATCH + b"xx").decode()),
+    lambda p: p["screens"][0].update(patch=base64.b64encode(b"\x00\x00\x00\x00").decode()),
+    lambda p: p["screens"][0].update(  # 1000 x 1000: every frame ~25x slower
+        patch=base64.b64encode(b"\xe8\x03\xe8\x03" + bytes(1_000_000)).decode()),
+    lambda p: p["screens"][0].update(region=["NaN", 0, 0.5, 0.5]),
+    lambda p: p["screens"][0].update(region=[10**400, 0, 0.5, 0.5]),
+    lambda p: p["options"].update(health_region=["inf", 0, 0.1, 0.1], health_color=[1, 2, 3],
+                                  health_full=0.5),
+    lambda p: p["options"].update(health_region=[0, 0, 0.1, 0.1], health_color=[99999, 0, 0],
+                                  health_full=0.5),
     lambda p: p.update(screens=p["screens"] * 50),
 ])
 def test_damaged_or_unsafe_setups_are_refused(database, change) -> None:

@@ -14,8 +14,8 @@ import os
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QImage, QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.core.settings import Settings
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
 from src.detection.game_window import capture_hint, detection_available, list_displays
 from src.detection.log_watcher import compile_death_pattern, scan_log
@@ -58,6 +59,9 @@ from src.utils.constants import (
 from src.utils.logger import get_logger
 from src.utils.platform_info import program_file_filter
 
+if TYPE_CHECKING:
+    import numpy as np
+
 logger = get_logger(__name__)
 
 _MODE_LABELS: tuple[tuple[str, str], ...] = (
@@ -75,6 +79,7 @@ _MAX_PREVIEW = QSize(1100, 650)
 # ----------------------------------------------------------------
 def frame_to_qimage(frame: np.ndarray) -> QImage:
     """Convert an ``(H, W, 3)`` RGB uint8 array to a QImage (deep copy)."""
+    import numpy as np
     height, width = frame.shape[:2]
     data = np.ascontiguousarray(frame[..., :3])
     return QImage(data.data, width, height, width * 3, QImage.Format.Format_RGB888).copy()
@@ -82,6 +87,7 @@ def frame_to_qimage(frame: np.ndarray) -> QImage:
 
 def qimage_to_frame(image: QImage) -> np.ndarray:
     """Convert any QImage to an ``(H, W, 3)`` RGB uint8 array."""
+    import numpy as np
     rgb = image.convertToFormat(QImage.Format.Format_RGB888)
     width, height, stride = rgb.width(), rgb.height(), rgb.bytesPerLine()
     buffer = np.frombuffer(rgb.constBits(), dtype=np.uint8, count=stride * height)
@@ -402,6 +408,7 @@ class AutoDetectWindow(QDialog):
     ) -> None:
         super().__init__(parent)
         self._database = database
+        self._prefs = Settings(database)
         self._game_id = game_id
         self._setup = DetectionSetup(database, game_id)
         self._recent_frames = recent_frames
@@ -496,7 +503,7 @@ class AutoDetectWindow(QDialog):
             self._calibration_label, screenshot_button, self._clear_button, stretch_after=0
         )
         form.addRow("Death screens", self._screens_row)
-        hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
+        hotkey = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
         self._screens_hint = self._hint(
             f"Press {hotkey} in-game while the death screen is showing, or after a death "
             "click Capture Screen on the Detection page and pick the frame (or load a "
@@ -518,7 +525,7 @@ class AutoDetectWindow(QDialog):
             self._health_label, self._health_frame_button, health_file_button, stretch_after=0
         )
         form.addRow("Health bar", self._health_row)
-        increment = self._database.get_setting(SETTING_HOTKEY_INCREMENT, "f9").upper()
+        increment = self._prefs.get(SETTING_HOTKEY_INCREMENT).upper()
         self._health_hint = self._hint(
             f"At full health, press {hotkey} in-game and box the health bar. A death counts "
             "when the bar empties after your health was below about 60%, so opening a menu "
@@ -689,7 +696,7 @@ class AutoDetectWindow(QDialog):
         dialog = PauseScreenDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.template is None:
             return
-        self._setup.add_screen(dialog.template, SCREEN_PAUSE)
+        self._setup.teach(dialog.template, SCREEN_PAUSE)
         self._update_pause_label()
 
     def _pause_from_recent_frame(self) -> None:
@@ -728,7 +735,7 @@ class AutoDetectWindow(QDialog):
         dialog = VictoryScreenDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.template is None:
             return
-        self._setup.add_screen(dialog.template, SCREEN_VICTORY)
+        self._setup.teach(dialog.template, SCREEN_VICTORY)
         self._update_victory_label()
 
     def _clear_victory_screens(self) -> None:
@@ -789,16 +796,16 @@ class AutoDetectWindow(QDialog):
         dialog = CalibrationDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.template is None:
             return
-        self._setup.add_screen(dialog.template)
+        self._setup.teach(dialog.template)  # turns detection on if it was off
         if self._mode_combo.currentData() == DETECTION_MODE_OFF:
-            self._mode_combo.setCurrentIndex(self._mode_combo.findData(DETECTION_MODE_TEMPLATE))
+            self._mode_combo.setCurrentIndex(self._mode_combo.findData(self._setup.mode))
         self._update_calibration_label()
 
     def _mark_health_bar(self, frame: np.ndarray) -> None:
         dialog = HealthBarDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.health_bar is None:
             return
-        self._setup.set_options(**dialog.health_bar.to_options())
+        self._setup.mark_health_bar(dialog.health_bar)
         self._update_health_label()
 
     def _health_from_recent_frame(self) -> None:
@@ -893,7 +900,7 @@ class AutoDetectWindow(QDialog):
         self._setup.set_options(
             **{OPTION_SCREEN_DISPLAY: self._display_combo.currentData() if on_display else None}
         )
-        hotkey = self._database.get_setting(SETTING_HOTKEY_CALIBRATE, "f8").upper()
+        hotkey = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
         if mode == DETECTION_MODE_TEMPLATE and not self._has_template():
             QMessageBox.information(self, "Teach It Your Death Screen", first_death_hint(hotkey))
         if mode == DETECTION_MODE_HEALTH and self._health_bar() is None:
@@ -904,5 +911,5 @@ class AutoDetectWindow(QDialog):
                 "Deaths are counted from then on.",
             )
         self._setup.set(exe_path, mode)
-        self._database.set_setting(SETTING_DETECTION_COOLDOWN, self._cooldown_spin.value())
+        self._prefs.set(SETTING_DETECTION_COOLDOWN, self._cooldown_spin.value())
         self.accept()

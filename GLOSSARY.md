@@ -7,6 +7,8 @@ them with these meanings.
 How one game's deaths are noticed: its detection method, what to watch, its
 options and its saved screens. Owned by `DetectionSetup` (`src/detection/setup.py`);
 nothing else reads or writes the stored rows.
+Every change is announced ("game X's setup changed"); when X is the current
+game, the window re-points the watchers, so no caller has to remember to.
 
 **Detection method** (*mode* in the database)
 The way auto-detect decides a death happened: a learned death screen
@@ -29,11 +31,26 @@ A small picture the app compares live frames against. Kinds: **death
 screen** (counts a death), **boss victory screen** (marks the boss
 defeated), **pause/loading screen** (stops the speedrun's game time).
 
+**Teach**
+Save a screen of one kind from a frame (`DetectionSetup.teach`), or mark the
+health bar (`mark_health_bar`). Teaching a death screen also turns detection on
+if it was off, at once, wherever it is taught.
+
 **Watch config**
 What the watchers are handed for the current game (`WatchConfig` for the
 screen watcher, `LogWatchConfig` for the log watcher), built by
 `DetectionSetup.watch()` from the detection setup and the app's state
 (paused, capture available, selected boss, speedrun running).
+
+**Screen watch**
+What one watch config's screen watching decides, look by look (`ScreenWatch`,
+`src/detection/screen_watch.py`). The screen watcher's thread tells it what it
+saw and when: a frame (whole, or only the captured areas) or why there was
+none (no window yet, not responding, minimized, an OBS error). It answers with
+what happened: a death, a boss victory, the score, a near miss, what the game
+is doing, the status line, a request to try another capture when the picture
+stays black, and how long to wait before looking again. A new one per watch
+config. Finding windows, capturing and storing recent frames stay with the thread.
 
 **Session**
 One sitting with a game. Coming back within 16 hours (a restart, a crash, a
@@ -73,3 +90,50 @@ opens at start, giving a new game its own profile, creating and deleting
 profiles, opening one's database and services, its artwork folder, and which
 other profile owns a running game's .exe. `ProfileManager` is only the list of
 names and files.
+
+**Setting**
+One choice the player keeps (a key, a colour, a feature switch, where a window
+was), with a kind (on/off, number with a range, text, colour, choice) and a
+default. Every setting is listed once in the table in `src/core/settings.py`;
+`Settings` is the only code that reads or writes the stored text. A setting
+that was never saved, or holds something unreadable, is its default; only
+what the player saved is stored, so Undo, Reset and copying settings to
+another profile work on what's stored.
+
+**Action**
+What a key, a controller combo or a phone button does: +1 death, Undo, Next
+Boss, timer Split... An action is live only while its feature is on (the death
+counter's with the death counter, the timer's with the timer). `Controls`
+(`src/core/controls.py`) decides which actions are live and which keys and
+combos to listen for; the keyboard, controller and phone all ask it first.
+
+**Run**
+One speedrun attempt of a game, from Start to Reset or the last split. The
+current run is kept when the player picks another game mid-run, and stored as
+an attempt when it ends. While it's going it's auto-saved, so after a crash the
+app offers it back (Resume, Save as Attempt, Discard). `CurrentRun`
+(`src/core/current_run.py`) owns it: loading, auto-save, crash recovery,
+auto-pause from what the game is doing, timer actions and the boss-kill split.
+The window only asks the player and shows the changes.
+
+**Overlay look**
+What the overlay shows and how, as plain values: the count and its caption,
+game, boss, stats, which parts are shown, colours, font, card, padding, and
+the skull or drawn design. `OverlayLook` (`src/overlay/look.py`) is built from
+the Settings and a Snapshot. The overlay window shows it, and the stream page
+(OBS Browser Source) is sent the same look, so the two can't drift apart.
+
+**Overlay state**
+Whether the overlay is on, behind the other windows, or off. On: shown in
+front, with the player's Always on Top and Click-Through. Behind: still shown,
+so OBS keeps capturing it, but under every window, never on top, letting
+clicks through, whatever the player chose. Off: hidden. It's saved per
+profile. `OverlayState` (`src/overlay/state.py`) owns it and what each state
+forces on the window.
+
+**Game launch**
+A game's .exe starting or stopping, seen every few seconds. While the current
+game runs nothing moves it. Otherwise another profile's game takes the app to
+that profile, a game of this profile that just started gets selected and its
+session starts or continues, and the current game stopping ends its session.
+`decide_launch` (`src/core/game_launch.py`) decides; the window applies it.

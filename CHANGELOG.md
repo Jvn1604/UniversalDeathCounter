@@ -6,6 +6,81 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+## [3.0.5] - 2026-12-20
+
+### Fixed
+- **A screen taught in Set Up Detection counts straight away.** It used to wait
+  until the window was closed, and a death screen taught there from a file now
+  turns detection on the same way the hotkey and Capture Screen do.
+- **Boss victories are detected when watching a whole display or OBS.** A saved
+  victory screen was only watched for in a game's own window, so console games
+  and games watched on a display never marked a boss defeated.
+- **A screenshot from another screen shape now counts deaths.** A death screen
+  taught on a 16:9 screenshot missed every death on a 21:9 ultrawide (and the
+  other way round). The app now keeps the screenshot's shape and also looks where
+  games put the text on a wider or narrower screen. Teach older screens again to get it.
+- **One death screen no longer counts twice.** A single odd frame on a long
+  "Continue?" screen made it count again once the cooldown ended.
+- **The text-colour check stays on for a tight selection.** When the death text
+  filled most of the box you drew, the check quietly switched off.
+- **A death screen taught from a screenshot now checks the text colour too.** The
+  same text in another colour no longer counts: in Sekiro, the white 死 you can
+  still resurrect from isn't counted, only the red one of a real death. Screens
+  taught before this update still match by shape only: teach them again to get it.
+- **One odd saved setting could stop Settings from opening.** Every setting now
+  has one type, default and range: an unreadable value uses the default, and a
+  number out of range is pulled back in.
+- **Settings that were never saved now use one default everywhere.** Before,
+  some places assumed a different default for the same setting after an Undo.
+- **The phone remote could count deaths with the death counter switched off.**
+  Its buttons now follow the same feature switches as the keys and controller.
+- **A finished speedrun was lost when you continued an older attempt** from Run
+  History before resetting. It's now saved first.
+- **A number setting saved as "inf" stopped that window opening.** It now uses
+  the default, like any other unreadable value.
+
+### Security
+- **Shared setup files no longer carry a log pattern.** A crafted one could
+  freeze log detection for whoever imported it. After importing a log-based setup,
+  type the death text in Set Up Detection.
+- **A shared setup file or a damaged database can't break auto-detect.** Saved
+  screens of sizes the app never makes are refused (they could stop detection for
+  a game, make every frame ~25x slower or capture the whole screen), a damaged one
+  is skipped instead of stopping the others, and broken health-bar values are ignored.
+- **Updates are checked against GitHub's checksum** before they install, not only
+  their size, and a download bigger than the release says is stopped at once.
+- **The OBS page answers only OBS on this PC.** A website can no longer read your
+  count through it by pointing its own name at your computer.
+- **The phone remote drops connections that send nothing** after 5 seconds, and
+  a malformed request no longer holds it up.
+
+### Changed
+- **Watching several parts of the screen costs less.** Each screen grab has a
+  fixed cost, so areas are now grabbed together when that's quicker: the Souls
+  preset takes about 16.5 ms a look instead of about 20 ms at 1440p.
+- **Every count is saved faster.** The database now adds each change to a small
+  log beside it instead of rewriting a journal: about 2 ms to under 0.1 ms per
+  death on an SSD, and much less waiting on a hard drive.
+- **About 11 MB less memory while watching at 1440p or 4K.** The last few
+  seconds kept for Capture Screen are stored at about the detail a 1080p screen
+  gives, as they already were at 1080p.
+- **Screen detection rests while nothing is happening.** After 2 seconds with no
+  death or victory screen in sight it looks 2.5 times a second instead of 5, and
+  goes back to full speed the moment one appears: about a third less CPU during play.
+- **Death-screen matching is 2-7x faster** (e.g. 1440p: 10 ms to 1 ms a frame
+  during play, 26 ms to 4 ms on a death screen), and the health-bar check ~2.5x,
+  with the same results. Captured screen areas are no longer re-ordered per pixel.
+- **Lighter while you play.** The Timer page stops refreshing while the window
+  is minimized or in the tray, and game artwork is kept at screen size (Steam's
+  is 4K wide) for the selected game only, saving about 16 MB per game you open.
+- **Smaller download:** unused icons and build-only images are no longer bundled.
+- **About 4.5 MB smaller install.** The Statistics charts are now drawn by the app
+  itself and follow your theme's colors, so the Qt Charts and OpenGL libraries
+  are no longer bundled.
+- **Faster, lighter start.** The image-math library now loads only when screen or
+  save-file detection is used, so the app opens about 65 ms faster and uses about
+  12 MB less memory if you count deaths by hand or from game logs.
+
 ## [3.0.1] - 2026-12-08
 
 ### Added
@@ -279,7 +354,8 @@ newest first. Downloads are on the
 - **Automatic death detection** from the screen, controller support, and the
   DUDC name.
 
-[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.5...HEAD
+[3.0.5]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.1...v3.0.5
 [3.0.1]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.20.0...v3.0.0
 [2.20.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.19.0...v2.20.0

@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.detection import death_watcher as dw  # noqa: E402
+from src.detection import screen_watch  # noqa: E402
 from src.detection.matchers import DeathTemplate, TemplateMatcher  # noqa: E402
 from src.detection.obs_client import ObsClient, ObsError  # noqa: E402
 from src.utils.constants import OPTION_OBS_SOURCE, OPTION_WINDOW_TITLE  # noqa: E402
@@ -217,7 +218,7 @@ def test_tells_the_player_what_is_wrong(obs) -> None:
 def test_watcher_counts_a_death_seen_through_obs(obs, monkeypatch) -> None:
     from PySide6.QtCore import Qt
 
-    monkeypatch.setattr(dw, "FRAMES_PER_SECOND", 20.0)
+    monkeypatch.setattr(screen_watch, "FRAMES_PER_SECOND", 20.0)
     matcher = TemplateMatcher(DeathTemplate.from_frame(_picture(True), REGION))
     watcher = dw.DeathWatcher(cooldown_seconds=0.0)
     deaths: list[int] = []
@@ -272,14 +273,14 @@ def test_console_page_uses_an_obs_source(obs, tmp_path, monkeypatch) -> None:
         options = db.get_detection_options(game)
         assert options[OPTION_OBS_SOURCE] == "Elgato HD60 X"
         assert OPTION_WINDOW_TITLE not in options
-        config = window._death_watcher._config
+        config = window._death_watcher.config
         assert config is not None and config.obs_source == "Elgato HD60 X"
         assert config.obs_port == obs.port and config.obs_password == "hunter2"
         assert "reads <b>Elgato HD60 X</b> from OBS" in window._console_source.text()
 
         window._stop_console_window()
         assert OPTION_OBS_SOURCE not in db.get_detection_options(game)
-        assert window._death_watcher._config is None
+        assert window._death_watcher.config is None
     finally:
         window._quit_app()
         QApplication.instance().processEvents()

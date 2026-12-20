@@ -28,15 +28,19 @@ import json
 import struct
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Protocol
-
-import numpy as np
+from typing import TYPE_CHECKING, Protocol
 
 from src.utils.constants import (
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_SOULS,
     DETECTION_MODE_TEMPLATE,
 )
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+if TYPE_CHECKING:
+    import numpy as np
 
 # Reference patches are normalized to this width (height keeps aspect).
 TEMPLATE_WIDTH: int = 96
@@ -70,8 +74,11 @@ class Matcher(Protocol):
         """Return ``(is_death_screen, score)`` for an RGB frame."""
         ...
 
-    def regions(self) -> list[Region]:
-        """The parts of the frame :meth:`match` reads (the watcher captures only these)."""
+    def regions(self, aspect: float | None = None) -> list[Region]:
+        """
+        The parts of the frame :meth:`match` reads (the watcher captures only these),
+        on a frame of this shape (width / height) if known.
+        """
         ...
 
 
@@ -105,17 +112,32 @@ def _area(box: tuple[int, int, int, int]) -> int:
     return (box[2] - box[0]) * (box[3] - box[1])
 
 
+# What one more grab costs, in pixels: on Windows a grab of any size takes about
+# 5.5 ms, and each extra megapixel about 4.4 ms more (measured at 2560x1440).
+# shortcut: measured on one PC, re-measure if grabs get a different backend.
+_GRAB_COST_PIXELS = 1_250_000
+
+
 def pixel_boxes(regions: list[Region], width: int, height: int) -> list[tuple[int, int, int, int]]:
     """
-    Boxes to capture so every region is covered: one box around all of them,
-    or one per region when that's clearly less screen (regions far apart,
-    like the Souls preset's middle band and top/bottom edges).
+    Boxes to capture so every region is covered, in the least capture time: a
+    box per region, merged while one bigger grab is cheaper than two (each grab
+    costs about as much as 1.25 megapixels on top of its size).
     """
-    separate = [pixel_box([region], width, height) for region in regions]
-    union = pixel_box(regions, width, height)
-    if len(separate) > 1 and sum(_area(b) for b in separate) < 0.8 * _area(union):
-        return separate
-    return [union]
+    boxes = [pixel_box([region], width, height) for region in regions]
+    while len(boxes) > 1:
+        best: tuple[int, int, int, tuple[int, int, int, int]] | None = None
+        for i, first in enumerate(boxes):
+            for j in range(i + 1, len(boxes)):
+                merged = _union([first, boxes[j]])
+                saving = _area(first) + _area(boxes[j]) + _GRAB_COST_PIXELS - _area(merged)
+                if saving > 0 and (best is None or saving > best[0]):
+                    best = (saving, i, j, merged)
+        if best is None:
+            break
+        _saving, i, j, merged = best
+        boxes = [box for k, box in enumerate(boxes) if k not in (i, j)] + [merged]
+    return boxes or [pixel_box([], width, height)]
 
 
 # ----------------------------------------------------------------
@@ -123,8 +145,15 @@ def pixel_boxes(regions: list[Region], width: int, height: int) -> list[tuple[in
 # ----------------------------------------------------------------
 def to_gray(frame: np.ndarray) -> np.ndarray:
     """Convert an RGB uint8 frame to float32 luminance."""
+    import numpy as np
     rgb = frame[..., :3].astype(np.float32)
     return rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587 + rgb[..., 2] * 0.114
+
+
+def _channel_max(pixels: np.ndarray) -> np.ndarray:
+    """Largest of the first 3 channels: ~13x faster than ``.max(axis=-1)`` over 3 values."""
+    import numpy as np
+    return np.maximum(np.maximum(pixels[..., 0], pixels[..., 1]), pixels[..., 2])
 
 
 def to_value(frame: np.ndarray) -> np.ndarray:
@@ -135,7 +164,8 @@ def to_value(frame: np.ndarray) -> np.ndarray:
     mark on gray ground is about as dark as the ground in luminance): death
     screens drawn over a changing scene still match.
     """
-    return frame[..., :3].max(axis=2).astype(np.float32)
+    import numpy as np
+    return _channel_max(frame).astype(np.float32)
 
 
 def resize_area(image: np.ndarray, height: int, width: int) -> np.ndarray:
@@ -145,6 +175,7 @@ def resize_area(image: np.ndarray, height: int, width: int) -> np.ndarray:
     Uses an integral image so it stays fast for large crops. Upscaling
     falls back to nearest-neighbor sampling of the same cells.
     """
+    import numpy as np
     src_h, src_w = image.shape
     integral = np.zeros((src_h + 1, src_w + 1), dtype=np.float64)
     integral[1:, 1:] = image.astype(np.float64).cumsum(0).cumsum(1)
@@ -198,12 +229,45 @@ def template_shape(crop_height: int, crop_width: int) -> tuple[int, int]:
 
 def normalized_correlation(a: np.ndarray, b: np.ndarray) -> float:
     """Zero-mean normalized cross-correlation of two same-shape patches, in [-1, 1]."""
+    import numpy as np
     a = a.astype(np.float32) - a.mean()
     b = b.astype(np.float32) - b.mean()
     denominator = float(np.sqrt((a * a).sum() * (b * b).sum()))
     if denominator == 0.0:
         return 0.0
     return float((a * b).sum() / denominator)
+
+
+# A taught death screen only counts when its text is the same colour too: Sekiro
+# shows the same 死 in white while you can still resurrect and in red on a real death.
+_INK_TOLERANCE: float = 0.12  # max difference of each colour share (0-1)
+
+Ink = tuple[float, float, float]
+
+
+def _ink_color(pixels: np.ndarray) -> Ink | None:
+    """
+    Colour of the brightest marks in ``pixels`` (the text), as the red, green and
+    blue shares of their brightness: a fade-in keeps it. None if nothing stands out.
+    """
+    import numpy as np
+    step = max(1, int((pixels.shape[0] * pixels.shape[1] / 40_000) ** 0.5))
+    rgb = pixels[::step, ::step, :3].reshape(-1, 3).astype(np.float32)
+    if rgb.size == 0:
+        return None
+    value = _channel_max(rgb)
+    base, top = float(np.median(value)), float(value.max())
+    if top - base < 4 * _MIN_PATCH_STD:  # text fills most of a tight box: compare to the ground
+        base = float(np.percentile(value, 10))
+        if top - base < 4 * _MIN_PATCH_STD:
+            return None
+    ink = rgb[value >= base + 0.6 * (top - base)]
+    share = (ink / (ink[:, 0] + ink[:, 1] + ink[:, 2])[:, None]).mean(axis=0)
+    return (float(share[0]), float(share[1]), float(share[2]))
+
+
+def _same_ink(a: Ink, b: Ink | None) -> bool:
+    return b is not None and max(abs(x - y) for x, y in zip(a, b, strict=True)) <= _INK_TOLERANCE
 
 
 # ----------------------------------------------------------------
@@ -215,6 +279,8 @@ class DeathTemplate:
 
     region: Region
     patch: np.ndarray  # float32 grayscale, shape == template_shape(...)
+    ink: Ink | None = None  # the text's colour; None: taught before colours were kept
+    aspect: float | None = None  # width / height of the screenshot; None: taught before that
 
     @classmethod
     def from_frame(cls, frame: np.ndarray, region: Region) -> DeathTemplate:
@@ -224,33 +290,61 @@ class DeathTemplate:
         Raises:
             ValueError: If the selected area is blank (no detail to match on).
         """
-        crop = to_value(crop_region(frame, region))
+        pixels = crop_region(frame, region)
+        crop = to_value(pixels)
         height, width = template_shape(*crop.shape)
         patch = resize_area(crop, height, width)
         if float(patch.std()) < _MIN_PATCH_STD:
             raise ValueError(
                 "The selected area is almost a flat color. Select the death text itself."
             )
-        return cls(region=region, patch=patch)
+        aspect = frame.shape[1] / frame.shape[0]
+        return cls(region=region, patch=patch, ink=_ink_color(pixels), aspect=aspect)
 
     def region_json(self) -> str:
-        """Serialize the region for storage."""
-        return json.dumps([round(v, 6) for v in self.region])
+        """Serialize the region for storage (+ the screenshot's width / height)."""
+        values = [*self.region, *([self.aspect] if self.aspect else [])]
+        return json.dumps([round(v, 6) for v in values])
 
     def patch_bytes(self) -> bytes:
-        """Serialize the patch as ``<height><width>`` header + uint8 pixels."""
+        """Serialize as ``<height><width>`` header + uint8 pixels (+ 3 bytes of text colour)."""
+        import numpy as np
         height, width = self.patch.shape
         pixels = np.clip(np.round(self.patch), 0, 255).astype(np.uint8)
-        return struct.pack("<HH", height, width) + pixels.tobytes()
+        ink = bytes(round(v * 255) for v in self.ink) if self.ink else b""
+        return struct.pack("<HH", height, width) + pixels.tobytes() + ink
 
     @classmethod
     def from_storage(cls, region_json: str, patch_bytes: bytes) -> DeathTemplate:
-        """Inverse of :meth:`region_json` / :meth:`patch_bytes`."""
-        x, y, w, h = (float(v) for v in json.loads(region_json))
+        """
+        Inverse of :meth:`region_json` / :meth:`patch_bytes`.
+
+        Raises:
+            ValueError: If the bytes aren't a stored screen.
+        """
+        import numpy as np
+        values = [float(v) for v in json.loads(region_json)]
+        if len(values) not in (4, 5):
+            raise ValueError("Not a stored screen.")
+        x, y, w, h = values[:4]
+        aspect = values[4] if len(values) == 5 else None
+        if aspect is not None and not 0.2 <= aspect <= 10.0:  # NaN fails too
+            raise ValueError("Not a stored screen.")
+        if len(patch_bytes) < 4:
+            raise ValueError("Not a stored screen.")
         height, width = struct.unpack_from("<HH", patch_bytes)
-        pixels = np.frombuffer(patch_bytes, dtype=np.uint8, offset=4)
+        extra = patch_bytes[4 + height * width:]
+        # Only sizes from_frame makes: a shared file or damaged database can't make
+        # every frame slow, capture the whole screen, or stop detection (0 width).
+        if (len(patch_bytes) - 4 - height * width not in (0, 3)  # 3: the text colour
+                or width != TEMPLATE_WIDTH
+                or not _MIN_TEMPLATE_HEIGHT <= height <= _MAX_TEMPLATE_HEIGHT
+                or not all(0.0 <= v <= 1.0 for v in (x, y, w, h)) or w <= 0 or h <= 0):
+            raise ValueError("Not a stored screen.")
+        pixels = np.frombuffer(patch_bytes, dtype=np.uint8, count=height * width, offset=4)
         patch = pixels.reshape(height, width).astype(np.float32)
-        return cls(region=(x, y, w, h), patch=patch)
+        ink = tuple(b / 255 for b in extra) if extra else None
+        return cls(region=(x, y, w, h), patch=patch, ink=ink, aspect=aspect)
 
 
 # A death screen taught from an uploaded screenshot is often framed a little
@@ -267,6 +361,7 @@ SHIFTED_MATCH_THRESHOLD: float = 0.82
 
 def _ncc_map(image: np.ndarray, template: np.ndarray, step: int = 1) -> np.ndarray:
     """Normalized correlation of ``template`` at every ``step``-th spot of ``image``."""
+    import numpy as np
     th, tw = template.shape
     if image.shape[0] < th or image.shape[1] < tw:
         return np.zeros((0, 0), dtype=np.float32)
@@ -286,10 +381,24 @@ def _ncc_map(image: np.ndarray, template: np.ndarray, step: int = 1) -> np.ndarr
     return np.nan_to_num(scores).astype(np.float32)
 
 
+def _fitted(region: Region, taught: float, live: float) -> Region:
+    """
+    Where ``region`` of a ``taught``-shaped screenshot (width / height) lands on a
+    ``live``-shaped screen when the game keeps its UI in proportion, scaled to fit
+    and centred: on a wider screen the same height, on a narrower one the same width.
+    """
+    x, y, w, h = region
+    sx, sy = (taught / live, 1.0) if live > taught else (1.0, live / taught)
+    center_x, center_y = 0.5 + (x + w / 2 - 0.5) * sx, 0.5 + (y + h / 2 - 0.5) * sy
+    return center_x - w * sx / 2, center_y - h * sy / 2, w * sx, h * sy
+
+
 class TemplateMatcher:
     """
     Compares the calibrated region of each frame with the reference patch,
     and, when that misses, a little around it and at slightly other sizes.
+    On a screen of another shape than the screenshot (21:9 vs 16:9), it also
+    looks where games that keep their UI in proportion put the text.
     """
 
     def __init__(
@@ -300,31 +409,55 @@ class TemplateMatcher:
         self._shifted = threshold + SHIFTED_MATCH_THRESHOLD - TEMPLATE_MATCH_THRESHOLD
         height, width = template.patch.shape
         self._half = resize_area(template.patch, max(height // 2, 4), max(width // 2, 4))
-        # What's captured: the region plus the room the search needs.
-        x, y, w, h = template.region
+
+    def _spots(self, aspect: float | None) -> list[Region]:
+        """Where the text can be on a frame of this shape (width / height)."""
+        taught, region = self._template.aspect, self._template.region
+        if aspect is None or taught is None or abs(aspect / taught - 1) < 0.02:
+            return [region]
+        return [region, _fitted(region, taught, aspect)]
+
+    def _search_area(self, region: Region) -> Region:
+        """``region`` plus the room the search needs: what's captured."""
+        height, width = self._template.patch.shape
+        x, y, w, h = region
         grow = SEARCH_MARGIN / width * w + w * (max(SEARCH_SCALES) - 1) / 2
         grow_y = SEARCH_MARGIN / height * h + h * (max(SEARCH_SCALES) - 1) / 2
         left, top = max(x - grow, 0.0), max(y - grow_y, 0.0)
         right, bottom = min(x + w + grow, 1.0), min(y + h + grow_y, 1.0)
-        self._search_region: Region = (left, top, right - left, bottom - top)
+        return left, top, right - left, bottom - top
 
     def match(self, frame: np.ndarray) -> tuple[bool, float]:
+        frame_h, frame_w = frame.shape[:2]
+        best = 0.0
+        for region in self._spots(frame_w / frame_h if frame_h else None):
+            matched, score = self._match_at(frame, region)
+            if matched:
+                return True, score
+            best = max(best, score)
+        return False, best
+
+    def _match_at(self, frame: np.ndarray, region: Region) -> tuple[bool, float]:
         height, width = self._template.patch.shape
-        patch = shrink_gray(crop_region(frame, self._template.region), height, width)
+        patch = shrink_gray(crop_region(frame, region), height, width)
         if float(patch.std()) < _MIN_PATCH_STD:
             return False, 0.0  # black/loading screen: nothing to compare
         score = normalized_correlation(patch, self._template.patch)
-        if score >= self._threshold:
+        if score < self._threshold:
+            shifted = self._search(frame, region)
+            if shifted < self._shifted:
+                return False, max(score, shifted)
+            score = shifted
+        ink = self._template.ink  # checked only once the shape matched: no cost otherwise
+        if ink is None:
             return True, score
-        shifted = self._search(frame)
-        if shifted >= self._shifted:
-            return True, shifted
-        return False, max(score, shifted)
+        return _same_ink(ink, _ink_color(crop_region(frame, region))), score
 
-    def _search(self, frame: np.ndarray) -> float:
-        """Best score around the saved spot: coarse at half size, then exact where it peaks."""
+    def _search(self, frame: np.ndarray, region: Region) -> float:
+        """Best score around ``region``: coarse at half size, then exact where it peaks."""
+        import numpy as np
         frame_h, frame_w = frame.shape[:2]
-        x, y, w, h = self._template.region
+        x, y, w, h = region
         th, tw = self._template.patch.shape
         best = 0.0
         for scale in SEARCH_SCALES:
@@ -364,8 +497,8 @@ class TemplateMatcher:
                 break
         return best
 
-    def regions(self) -> list[Region]:
-        return [self._search_region]
+    def regions(self, aspect: float | None = None) -> list[Region]:
+        return [self._search_area(region) for region in self._spots(aspect)]
 
 
 # ----------------------------------------------------------------
@@ -391,6 +524,7 @@ class SoulsPresetMatcher:
 
     @staticmethod
     def _red_fraction(pixels: np.ndarray) -> float:
+        import numpy as np
         rgb = pixels[::2, ::2, :3].astype(np.int16)  # half-res is plenty here
         red, green, blue = rgb[..., 0], rgb[..., 1], rgb[..., 2]
         mask = (red >= 90) & (red * 10 >= green * 18) & (red * 10 >= blue * 18)
@@ -406,7 +540,7 @@ class SoulsPresetMatcher:
         )
         return matched, band
 
-    def regions(self) -> list[Region]:
+    def regions(self, aspect: float | None = None) -> list[Region]:
         return [self._BAND, *self._EDGES]
 
 
@@ -421,10 +555,11 @@ _MIN_BAR_COVERAGE: float = 0.25
 
 def color_fraction(pixels: np.ndarray, color: tuple[int, int, int]) -> float:
     """Share of ``pixels`` (``(H, W, 3)`` RGB) within tolerance of ``color``."""
+    import numpy as np
     if pixels.size == 0:
         return 0.0
     diff = np.abs(pixels[..., :3].astype(np.int16) - np.array(color, dtype=np.int16))
-    return float((diff.max(axis=-1) <= _BAR_COLOR_TOLERANCE).mean())
+    return float((_channel_max(diff) <= _BAR_COLOR_TOLERANCE).mean())
 
 
 @dataclass(slots=True)
@@ -446,6 +581,7 @@ class HealthBar:
         Raises:
             ValueError: If the box doesn't contain a clear bar.
         """
+        import numpy as np
         crop = crop_region(frame, region)[..., :3].astype(np.int16)
         pixels = crop.reshape(-1, 3)
         salience = (pixels.max(axis=1) - pixels.min(axis=1)) + pixels.max(axis=1) // 2
@@ -481,7 +617,11 @@ class HealthBar:
             x, y, w, h = (float(v) for v in options["health_region"])  # type: ignore[union-attr]
             r, g, b = (int(v) for v in options["health_color"])  # type: ignore[union-attr]
             full = float(options["health_full"])  # type: ignore[arg-type]
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+        # NaN fails every comparison, so it's refused too.
+        if (not all(0.0 <= v <= 1.0 for v in (x, y, w, h)) or w <= 0 or h <= 0
+                or not all(0 <= c <= 255 for c in (r, g, b)) or not 0.0 < full <= 1.0):
             return None
         return cls(region=(x, y, w, h), color=(r, g, b), full_fraction=full)
 
@@ -522,7 +662,7 @@ class HealthBarMatcher:
         )
         return matched, fill
 
-    def regions(self) -> list[Region]:
+    def regions(self, aspect: float | None = None) -> list[Region]:
         return [self._bar.region]
 
 
@@ -540,6 +680,7 @@ def is_loading_frame(frame: np.ndarray) -> bool:
     That's what most loading screens and fade-to-black transitions look
     like. Checked on a 1-in-8 sample of pixels, so it costs next to nothing.
     """
+    import numpy as np
     gray = to_gray(frame[::8, ::8])
     if gray.size == 0:
         return False
@@ -549,12 +690,23 @@ def is_loading_frame(frame: np.ndarray) -> bool:
     )
 
 
+def _template_matchers(
+    templates: Iterable[tuple[str, bytes]], threshold: float
+) -> list[Matcher]:
+    """Matchers for the stored screens; a damaged one is skipped, not fatal."""
+    matchers: list[Matcher] = []
+    for region, patch in templates:
+        try:
+            matchers.append(TemplateMatcher(DeathTemplate.from_storage(region, bytes(patch)),
+                                            threshold))
+        except (TypeError, ValueError, OverflowError, struct.error):
+            logger.warning("Skipped a damaged saved screen")
+    return matchers
+
+
 def build_screen_matcher(templates: Iterable[tuple[str, bytes]]) -> Matcher | None:
     """Any of several saved screens (e.g. pause / loading screens), or None."""
-    matchers: list[Matcher] = [
-        TemplateMatcher(DeathTemplate.from_storage(region, bytes(patch)))
-        for region, patch in templates
-    ]
+    matchers = _template_matchers(templates, TEMPLATE_MATCH_THRESHOLD)
     if not matchers:
         return None
     return matchers[0] if len(matchers) == 1 else AnyMatcher(matchers)
@@ -575,8 +727,8 @@ class AnyMatcher:
             best = max(best, score)
         return False, best
 
-    def regions(self) -> list[Region]:
-        return [region for matcher in self._matchers for region in matcher.regions()]
+    def regions(self, aspect: float | None = None) -> list[Region]:
+        return [region for matcher in self._matchers for region in matcher.regions(aspect)]
 
 
 OPTION_MATCH_THRESHOLD = "match_threshold"  # per game: how alike a death screen must be
@@ -612,10 +764,7 @@ def build_matcher(
             # First, so AnyMatcher feeds it every frame and its state stays current.
             matchers.append(HealthBarMatcher(bar))
     threshold = match_threshold(options or {})
-    matchers += [
-        TemplateMatcher(DeathTemplate.from_storage(region, bytes(patch)), threshold)
-        for region, patch in templates
-    ]
+    matchers += _template_matchers(templates, threshold)
     if mode == DETECTION_MODE_SOULS:
         matchers.append(SoulsPresetMatcher())
     if not matchers:
@@ -632,20 +781,23 @@ class DeathDebouncer:
 
     A death fires once the death screen has been visible for
     ``required_frames`` consecutive frames. It then latches until the
-    screen goes away, and a cooldown blocks re-triggering on fade
-    flicker, so each death screen counts exactly once.
+    screen has been gone as many frames (one odd frame on a long "Continue?"
+    screen isn't the screen going away), and a cooldown blocks re-triggering
+    on fade flicker, so each death screen counts exactly once.
     """
 
     def __init__(self, required_frames: int = 3, cooldown_seconds: float = 8.0) -> None:
         self.required_frames = required_frames
         self.cooldown_seconds = cooldown_seconds
         self._streak = 0
+        self._misses = 0
         self._latched = False
         self._last_fired: float | None = None
 
     def reset(self) -> None:
         """Forget all state (e.g. when switching games)."""
         self._streak = 0
+        self._misses = 0
         self._latched = False
         self._last_fired = None
 
@@ -653,8 +805,11 @@ class DeathDebouncer:
         """Feed one frame's result; return True exactly when a death should be counted."""
         if not matched:
             self._streak = 0
-            self._latched = False
+            self._misses += 1
+            if self._misses >= self.required_frames:
+                self._latched = False
             return False
+        self._misses = 0
         self._streak += 1
         if self._latched or self._streak < self.required_frames:
             return False

@@ -18,7 +18,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.detection import death_watcher as dw  # noqa: E402
-from src.detection import dxgi_capture  # noqa: E402
+from src.detection import (
+    dxgi_capture,  # noqa: E402
+    screen_watch,  # noqa: E402
+)
 from src.detection.matchers import DeathTemplate, TemplateMatcher  # noqa: E402
 from src.utils.platform_info import IS_WINDOWS  # noqa: E402
 
@@ -76,9 +79,9 @@ def _watch(capture, seconds: float, watcher) -> None:
 def _watcher(monkeypatch):
     from PySide6.QtCore import Qt
 
-    monkeypatch.setattr(dw, "FRAMES_PER_SECOND", 50.0)
+    monkeypatch.setattr(screen_watch, "FRAMES_PER_SECOND", 50.0)
     monkeypatch.setattr(dw, "_FULL_FRAME_INTERVAL_MATCHING", 0.05)
-    monkeypatch.setattr(dw, "_DUPLICATION_AFTER_SECONDS", 0.05)
+    monkeypatch.setattr(screen_watch, "DUPLICATION_AFTER_SECONDS", 0.05)
     frame = np.ascontiguousarray(_screen(death=True)[..., 2::-1])
     matcher = TemplateMatcher(DeathTemplate.from_frame(frame, REGION))
     watcher = dw.DeathWatcher(cooldown_seconds=0.0)
@@ -110,7 +113,7 @@ def test_without_desktop_duplication_the_black_hint_still_shows(monkeypatch) -> 
         raise dxgi_capture.DuplicationError("not here")
 
     monkeypatch.setattr(dxgi_capture, "DesktopDuplicator", unavailable)
-    monkeypatch.setattr(dw, "_BLACK_SECONDS", 0.2)
+    monkeypatch.setattr(screen_watch, "BLACK_SECONDS", 0.2)
     watcher, deaths, statuses = _watcher(monkeypatch)
     capture = dxgi_capture.FallbackCapture(_BlackScreen())
     _watch(capture, 0.6, watcher)

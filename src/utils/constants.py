@@ -22,7 +22,7 @@ APP_BRAND: str = "DePhantom"  # big header text; APP_SUBTITLE goes underneath
 APP_SUBTITLE: str = "Universal Death Counter (DUDC)"
 # APP_ORG (below), the exe name and the data folder intentionally keep the
 # old internal name, so existing installs upgrade in place and keep data.
-APP_VERSION: str = "3.0.1"
+APP_VERSION: str = "3.0.5"
 APP_ORG: str = "UniversalDeathCounter"
 
 # GitHub repository ("owner/repo") used by the update checker. Edit this
@@ -355,65 +355,15 @@ DETECTION_MODE_HEALTH: str = "health"  # calibrated health bar emptying
 DETECTION_MODE_LOG: str = "log"  # death lines appended to a game log file
 
 # --------------------------------------------------------------------------
-# Default settings values
-# --------------------------------------------------------------------------
-DEFAULT_SETTINGS: dict[str, str] = {
-    SETTING_THEME: "dark",
-    SETTING_OVERLAY_FONT_SIZE: "24",
-    SETTING_OVERLAY_OPACITY: "0.85",
-    SETTING_OVERLAY_ALWAYS_ON_TOP: "true",
-    SETTING_HOTKEY_INCREMENT: DEFAULT_HOTKEY_INCREMENT,
-    SETTING_HOTKEY_DECREMENT: DEFAULT_HOTKEY_DECREMENT,
-    SETTING_HOTKEY_UNDO: DEFAULT_HOTKEY_UNDO,
-    SETTING_HOTKEY_TOGGLE_OVERLAY: DEFAULT_HOTKEY_TOGGLE_OVERLAY,
-    SETTING_LAST_GAME_ID: "",
-    SETTING_LAST_BOSS_ID: "",
-    SETTING_OVERLAY_GEOMETRY: "",
-    SETTING_OVERLAY_BG_MODE: "dark",
-    SETTING_OVERLAY_TEXT_COLOR: "#ff4d4d",
-    SETTING_OVERLAY_COUNTER_SOURCE: DEFAULT_COUNTER_SOURCE,
-    SETTING_OVERLAY_SHOW_GAME: "true",
-    SETTING_OVERLAY_SHOW_BOSS: "true",
-    SETTING_OVERLAY_SHOW_STATS: "true",
-    SETTING_OVERLAY_SHOW_SKULL: "true",
-    SETTING_OVERLAY_SHOW_CAPTION: "true",
-    SETTING_OVERLAY_COUNT_LABEL: "DEATH",
-    SETTING_OVERLAY_ALIGN: "left",
-    SETTING_OVERLAY_BORDER: "true",
-    SETTING_OVERLAY_CLICK_THROUGH: "false",
-    SETTING_OVERLAY_SEPARATOR: "-",
-    SETTING_OVERLAY_WORD_COLOR: "",
-    SETTING_OVERLAY_WORD_AFTER: "false",
-    SETTING_OVERLAY_WORD_SIZE: "100",
-    SETTING_OVERLAY_NUMBER_BOLD: "true",
-    SETTING_OVERLAY_LETTER_SPACING: "0",
-    SETTING_OVERLAY_PADDING: "16",
-    SETTING_OVERLAY_SKULL_SIZE: "150",
-    SETTING_STREAM_OVERLAY: "false",
-    SETTING_GAME_ARTWORK: "false",
-    SETTING_DEATHS_TXT_ENABLED: "false",
-    SETTING_DEATHS_TXT_PATH: "",  # empty = SAVES_DIR/deaths.txt
-    SETTING_DEATHS_TXT_TEMPLATE: "{game} - {boss}: {deaths}",
-    SETTING_MINIMIZE_TO_TRAY: "false",
-    SETTING_CONFIRM_CLOSE: "true",
-    SETTING_CHECK_UPDATES: "true",
-    SETTING_HOTKEY_CALIBRATE: DEFAULT_HOTKEY_CALIBRATE,
-    SETTING_HOTKEY_PAUSE_DETECTION: DEFAULT_HOTKEY_PAUSE_DETECTION,
-    SETTING_DETECTION_COOLDOWN: "8",
-    SETTING_BOSS_DETECTION: "true",
-    SETTING_BOSS_AUTO_ADVANCE: "true",
-    SETTING_BOSS_AUTO_SPLIT: "true",
-    SETTING_TIMER_METHOD: "real",
-    SETTING_TIMER_COMPARISON: "pb",
-    SETTING_TIMER_DIGITS: "2",
-    SETTING_TIMER_PAUSE_ON_CLOSE: "true",
-    SETTING_TIMER_PAUSE_NOT_RESPONDING: "true",
-    SETTING_TIMER_PAUSE_LOADING: "true",
-    SETTING_TIMER_PAUSE_SCREENS: "true",
-    SETTING_TIMER_PAUSE_BACKGROUND: "false",
-}
-
-# --------------------------------------------------------------------------
 # UI styling
 # --------------------------------------------------------------------------
 ACCENT_COLOR: str = "#ff4d4d"
+
+# What the game is doing (the screen watcher reports it), for the speedrun timer's auto-pause.
+ACTIVITY_WAITING = "waiting"  # not started yet
+ACTIVITY_PLAYING = "playing"
+ACTIVITY_LOADING = "loading"  # black / near-black screen, or no window yet
+ACTIVITY_PAUSE_SCREEN = "pause_screen"  # one of the saved pause screens
+ACTIVITY_NOT_RESPONDING = "not_responding"
+ACTIVITY_BACKGROUND = "background"  # minimized or another window in front
+ACTIVITY_CLOSED = "closed"  # was running, process gone (quit or crash)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 
+from src.core.settings import Settings
 from src.overlay.designs import DesignStyle, paint_design, render_png, style_from_settings
 from src.utils.constants import (
     SETTING_OVERLAY_DESIGN,
@@ -27,14 +28,14 @@ def _draw(design: str, style: DesignStyle) -> QImage:
 
 
 def test_style_from_settings_reads_every_touch() -> None:
-    style = style_from_settings({
+    style = style_from_settings(Settings({
         SETTING_OVERLAY_DESIGN_ACCENT: "#2f7bff",
         SETTING_OVERLAY_DESIGN_NUMBER: "#ffd400",
         SETTING_OVERLAY_DESIGN_WORD: "#00ff00",
         SETTING_OVERLAY_DESIGN_FONT: "Arial",
-    })
+    }))
     assert style == DesignStyle("#2f7bff", "#ffd400", "#00ff00", "Arial")
-    assert style_from_settings({}) == DesignStyle()
+    assert style_from_settings(Settings({})) == DesignStyle()
 
 
 def test_empty_or_bad_colour_falls_back_to_the_designs_own() -> None:
@@ -63,11 +64,11 @@ def test_overlay_draws_the_design_once_per_change() -> None:
 
     overlay = OverlayWindow()
     overlay.resize(380, 200)
-    overlay.apply_display_settings({SETTING_OVERLAY_DESIGN: "seal"})
+    overlay.apply_display_settings(Settings({SETTING_OVERLAY_DESIGN: "seal"}))
     first = overlay._design_pixmap()
     assert overlay._design_pixmap() is first  # just copied on the next repaint
-    overlay.apply_display_settings({SETTING_OVERLAY_DESIGN: "seal",
-                                    SETTING_OVERLAY_DESIGN_ACCENT: "#2f7bff"})
+    overlay.apply_display_settings(Settings({SETTING_OVERLAY_DESIGN: "seal",
+                                    SETTING_OVERLAY_DESIGN_ACCENT: "#2f7bff"}))
     assert overlay.design_style.accent == "#2f7bff"
     assert overlay._design_pixmap() is not first
     overlay.deleteLater()
@@ -93,16 +94,16 @@ def test_a_design_follows_number_size_and_opacity() -> None:
 
     overlay = OverlayWindow()
     settings = {"overlay_design": "seal", "overlay_font_size": "24", "overlay_opacity": "1.0"}
-    overlay.apply_display_settings(settings)
+    overlay.apply_display_settings(Settings(settings))
     assert (overlay.width(), overlay.height()) == design_size("seal", 24)
-    overlay.apply_display_settings({**settings, "overlay_font_size": "48"})
+    overlay.apply_display_settings(Settings({**settings, "overlay_font_size": "48"}))
     assert overlay.width() == design_size("seal", 48)[0] > design_size("seal", 24)[0]
     overlay.resize(500, 160)  # dragged by hand: kept while Number size stays
-    overlay.apply_display_settings({**settings, "overlay_font_size": "48"})
+    overlay.apply_display_settings(Settings({**settings, "overlay_font_size": "48"}))
     assert overlay.width() == 500
     solid = overlay._design_pixmap().toImage()
-    overlay.apply_display_settings(
-        {**settings, "overlay_font_size": "48", "overlay_opacity": "0.3"})
+    overlay.apply_display_settings(Settings(
+        {**settings, "overlay_font_size": "48", "overlay_opacity": "0.3"}))
     faded = overlay._design_pixmap().toImage()
     point = (solid.width() // 2, solid.height() // 2)
     assert faded.pixelColor(*point).alpha() < solid.pixelColor(*point).alpha()

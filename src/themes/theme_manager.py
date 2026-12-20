@@ -258,10 +258,6 @@ def active_theme(theme_name: str) -> str:
     return theme_name if is_installed(theme_name) else "dark"
 
 
-# Kept for importers: each theme's window color.
-THEME_BASE_COLORS: dict[str, str] = {name: info.base for name, info in THEMES.items()}
-
-
 def customize_stylesheet(
     stylesheet: str,
     theme_name: str,

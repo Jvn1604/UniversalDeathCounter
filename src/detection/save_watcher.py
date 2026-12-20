@@ -17,6 +17,7 @@ import zlib
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from src.core.settings import SAVE_DEATHS, Settings
 from src.database.database import Database
 from src.detection.save_deaths import (
     DEATHS_TO_LEARN,
@@ -25,7 +26,6 @@ from src.detection.save_deaths import (
     SaveReadError,
     read_save,
 )
-from src.utils.constants import SETTING_SAVE_DEATHS_PREFIX
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -63,14 +63,14 @@ class SaveCount:
     def __init__(self, database: Database, game_id: int) -> None:
         self._db = database
         self.game_id = game_id
-        self._key = f"{SETTING_SAVE_DEATHS_PREFIX}{game_id}"
 
     @property
     def config(self) -> dict:
-        return load_config(self._db.get_setting(self._key, ""))
+        return load_config(Settings(self._db).get(SAVE_DEATHS, self.game_id))
 
     def _write(self, config: dict) -> None:
-        self._db.set_setting(self._key, json.dumps(config) if config.get("path") else "")
+        Settings(self._db).set(
+            SAVE_DEATHS, json.dumps(config) if config.get("path") else "", self.game_id)
 
     @property
     def path(self) -> str:

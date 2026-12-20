@@ -14,20 +14,22 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from src.core.session_manager import SessionManager
+from src.core.settings import Settings
 from src.database.database import Database
 from src.detection.save_watcher import SaveCount
-from src.utils.constants import DEFAULT_COUNTER_SOURCE
+from src.utils.constants import DEFAULT_COUNTER_SOURCE, SETTING_LAST_BOSS_ID, SETTING_LAST_GAME_ID
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# The big number's caption, by the "Big number shows" setting (the counter source).
+# The big number's caption, by the "Big number shows" setting (the counter source):
+# (in the app, short on the overlay and mini window).
 COUNTER_CAPTIONS = {
-    "session": "DEATHS THIS SESSION",
-    "boss": "DEATHS ON THIS BOSS",
-    "total": "ALL-TIME DEATHS",
-    "run": "DEATHS THIS RUN",
-    "save": "IN-GAME DEATHS (SAVE FILE)",
+    "session": ("DEATHS THIS SESSION", "THIS SESSION"),
+    "boss": ("DEATHS ON THIS BOSS", "THIS BOSS"),
+    "total": ("ALL-TIME DEATHS", "ALL-TIME"),
+    "run": ("DEATHS THIS RUN", "THIS RUN"),
+    "save": ("IN-GAME DEATHS (SAVE FILE)", "IN-GAME"),
 }
 
 
@@ -54,11 +56,12 @@ class CounterSnapshot:
             "save": self.save_deaths,
         }.get(source, self.session_deaths)
 
-    def caption_for(self, source: str) -> str:
-        """The big number's caption for a counter source."""
-        if source == "save" and self.save_cycle_only:
+    def caption_for(self, source: str, short: bool = False) -> str:
+        """The big number's caption for a counter source (``short``: overlay, mini window)."""
+        if source == "save" and self.save_cycle_only and not short:
             return "IN-GAME DEATHS THIS CYCLE"
-        return COUNTER_CAPTIONS.get(source, COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE])
+        full, brief = COUNTER_CAPTIONS.get(source, COUNTER_CAPTIONS[DEFAULT_COUNTER_SOURCE])
+        return brief if short else full
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +109,7 @@ class CounterManager:
         self._current_boss_name = None
         if game_id is not None:
             self._session_manager.ensure_session(game_id)
-            self._database.set_setting("last_game_id", game_id)
+            Settings(self._database).set(SETTING_LAST_GAME_ID, game_id)
         logger.info("Current game set to '%s' (id=%s)", game_name, game_id)
 
     def set_current_boss(self, boss_id: int | None, boss_name: str | None) -> None:
@@ -114,7 +117,7 @@ class CounterManager:
         self._current_boss_id = boss_id
         self._current_boss_name = boss_name
         if boss_id is not None:
-            self._database.set_setting("last_boss_id", boss_id)
+            Settings(self._database).set(SETTING_LAST_BOSS_ID, boss_id)
         logger.info("Current boss set to '%s' (id=%s)", boss_name, boss_id)
 
     # ----------------------------------------------------------------

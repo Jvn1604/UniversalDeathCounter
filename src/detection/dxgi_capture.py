@@ -20,11 +20,13 @@ from __future__ import annotations
 import ctypes
 import time
 from ctypes import wintypes
-
-import numpy as np
+from typing import TYPE_CHECKING
 
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_WINDOWS
+
+if TYPE_CHECKING:
+    import numpy as np
 
 logger = get_logger(__name__)
 
@@ -226,6 +228,7 @@ class _Display:
 
     def grab(self, left: int, top: int, width: int, height: int) -> np.ndarray | None:
         """BGRA pixels of a rectangle in this display's own coordinates (None: no frame yet)."""
+        import numpy as np
         self._update()
         if not self._have_frame:
             return None
@@ -327,6 +330,7 @@ class DesktopDuplicator:
         BGRA pixels of ``rect`` (desktop coordinates) from the display it's on,
         cut to that display. None if there's no picture yet.
         """
+        import numpy as np
         left, top, width, height = rect
         center_x, center_y = left + width // 2, top + height // 2
         for display in self._displays:

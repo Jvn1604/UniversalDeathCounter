@@ -155,6 +155,8 @@ class ProfileManager:
             db_file = self._saves_dir / relative
             try:
                 db_file.unlink(missing_ok=True)
+                for side in ("-wal", "-shm"):  # SQLite's WAL files beside it
+                    db_file.with_name(db_file.name + side).unlink(missing_ok=True)
             except OSError:
                 logger.exception("Could not delete profile database %s", db_file)
         logger.info("Deleted profile '%s'", name)

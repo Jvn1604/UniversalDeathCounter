@@ -25,6 +25,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
+from src.detection.matchers import DeathTemplate, HealthBar
 from src.detection.setup import DetectionSetup
 from src.utils.constants import APP_VERSION, GITHUB_REPO
 from src.utils.logger import get_logger
@@ -40,9 +41,9 @@ _MAX_INDEX_BYTES = 512 * 1024
 _MAX_SCREENS = 40
 _MODES = ("template", "souls", "health", "log")
 _KINDS = (SCREEN_DEATH, SCREEN_VICTORY, SCREEN_PAUSE)
-# Options that mean the same on every PC.
-_SHARED_OPTIONS = ("health_region", "health_color", "health_full", "log_pattern",
-                   "window_title")
+# Options that mean the same on every PC. Not the log pattern: it's a regular
+# expression, and a crafted one can freeze the log watcher (catastrophic backtracking).
+_SHARED_OPTIONS = ("health_region", "health_color", "health_full", "window_title")
 
 
 class PresetError(ValueError):
@@ -113,15 +114,14 @@ def parse_preset(data: bytes) -> dict[str, Any]:
         try:
             region = [float(v) for v in screen["region"]]
             patch = base64.b64decode(screen["patch"], validate=True)
-        except (KeyError, TypeError, ValueError) as exc:
+            DeathTemplate.from_storage(json.dumps(region), patch)  # format and sizes: matchers'
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise PresetError("The setup file is damaged.") from exc
-        height, width = (int.from_bytes(patch[i:i + 2], "little") for i in (0, 2))
-        if (screen.get("kind") not in _KINDS or len(region) != 4
-                or not all(0.0 <= v <= 1.0 for v in region)
-                or len(patch) != 4 + height * width):
+        if screen.get("kind") not in _KINDS:
             raise PresetError("The setup file is damaged.")
     options = preset.get("options", {})
-    if not isinstance(options, dict):
+    if not isinstance(options, dict) or (
+            "health_region" in options and HealthBar.from_options(options) is None):
         raise PresetError("The setup file is damaged.")
     preset["options"] = {key: options[key] for key in _SHARED_OPTIONS if key in options}
     preset["bosses"] = [str(b)[:120] for b in preset.get("bosses", []) if str(b).strip()][:200]

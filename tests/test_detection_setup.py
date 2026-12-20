@@ -12,8 +12,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.database.database import SCREEN_PAUSE, SCREEN_VICTORY, Database  # noqa: E402
-from src.detection.matchers import DeathTemplate  # noqa: E402
-from src.detection.obs_client import DEFAULT_PORT  # noqa: E402
+from src.detection.matchers import DeathTemplate, HealthBar  # noqa: E402
+from src.detection.obs_client import DEFAULT_PORT, ObsError  # noqa: E402
 from src.detection.setup import (  # noqa: E402
     DEATH_HEALTH,
     DEATH_KEYS,
@@ -136,6 +136,15 @@ def test_a_speedrun_watches_pauses_even_with_detection_off(db, game) -> None:
     assert screen is not None and screen.watch_activity and screen.pause_matcher is not None
 
 
+def test_a_speedrun_watches_only_with_a_source_and_capture(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    setup.set(None, "off")
+    assert setup.watch(timer_watch=True).screen is None  # nothing to watch
+    setup.watch_display(1)
+    assert setup.watch(timer_watch=True, can_capture=False).screen is None
+    assert setup.watch(timer_watch=True, paused=True).screen.watch_activity
+
+
 def test_the_victory_screen_is_watched_only_for_an_undefeated_boss(db, game) -> None:
     db.set_game_detection(game, EXE, DETECTION_MODE_TEMPLATE)
     boss = db.create_boss(game, "Margit")
@@ -187,10 +196,27 @@ def test_teaching_a_death_screen_turns_detection_on(db, game) -> None:
     setup = DetectionSetup(db, game)
     setup.set(EXE, "off")
     frame = (np.random.default_rng(2).random((270, 480, 3)) * 255).astype("uint8")
-    setup.save_death_screen(DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2)))
+    setup.teach(DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2)))
     assert setup.screen_count() == 1 and setup.mode == DETECTION_MODE_TEMPLATE
     setup.clear_screens()
     assert setup.screen_count() == 0
+
+
+def test_teaching_a_victory_or_pause_screen_leaves_detection_off(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    setup.set(EXE, "off")
+    frame = (np.random.default_rng(3).random((270, 480, 3)) * 255).astype("uint8")
+    for kind in (SCREEN_VICTORY, SCREEN_PAUSE):
+        setup.teach(DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2)), kind)
+        assert setup.screen_count(kind) == 1
+    assert setup.mode == "off" and setup.screen_count() == 0
+
+
+def test_marking_the_health_bar_is_kept(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    bar = HealthBar(region=(0.1, 0.9, 0.3, 0.02), color=(200, 30, 30), full_fraction=0.9)
+    setup.mark_health_bar(bar)
+    assert HealthBar.from_options(setup.options) == bar
 
 
 def test_the_guides_choices_round_trip(db, game) -> None:
@@ -210,3 +236,87 @@ def test_the_threshold_saves_only_a_real_change(db, game) -> None:
     setup.set(EXE, DETECTION_MODE_TEMPLATE)
     assert setup.set_threshold(0.7) and setup.threshold == pytest.approx(0.7)
     assert not setup.set_threshold(0.701)
+
+
+# ---------------------------------------------------------------- announcing changes
+def test_every_write_announces_once_and_reads_never(db, game) -> None:
+    heard: list[int] = []
+    db.detection_listeners.append(heard.append)
+    setup = DetectionSetup(db, game)
+    frame = (np.random.default_rng(4).random((270, 480, 3)) * 255).astype("uint8")
+    template = DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2))
+    bar = HealthBar(region=(0.1, 0.9, 0.3, 0.02), color=(200, 30, 30), full_fraction=0.9)
+    writes = [
+        lambda: setup.set(EXE, "off"),
+        lambda: setup.set_mode(DETECTION_MODE_TEMPLATE),
+        lambda: setup.set_options(log_path="x.log"),
+        lambda: setup.set_exe(EXE),
+        lambda: setup.add_game_exe(EXE, souls_preset=False),
+        lambda: setup.set_threshold(0.7),
+        lambda: setup.teach(template),  # saves, and may turn detection on: once
+        lambda: setup.mark_health_bar(bar),
+        lambda: setup.add_stored_screen(template.region_json(), template.patch_bytes()),
+        lambda: setup.clear_screens(),
+        lambda: setup.apply_method(DEATH_SCREEN),
+        lambda: setup.watch_display(2),  # two writes inside: one announcement
+        lambda: setup.watch_game_window(),
+        lambda: setup.watch_console_window(EXE, "PS Remote Play"),
+        lambda: setup.watch_obs("Elgato"),
+        lambda: setup.stop_console(),
+    ]
+    for write in writes:
+        heard.clear()
+        write()
+        assert heard == [game]
+    heard.clear()
+    setup.set_threshold(0.7)  # unchanged: nothing to tell
+    reads = (setup.mode, setup.exe_path, setup.options, setup.has_source, setup.screens(),
+             setup.screen_count(), setup.watch(), setup.cooldown())
+    assert reads and heard == []
+
+
+def test_a_new_setup_is_told_about_too(db, game) -> None:
+    """Setups are made fresh everywhere: the database's listeners hear them all."""
+    heard: list[int] = []
+    db.detection_listeners.append(heard.append)
+    DetectionSetup(db, game).set_mode(DETECTION_MODE_SOULS)
+    DetectionSetup(db, game).set_mode(DETECTION_MODE_TEMPLATE)
+    assert heard == [game, game]
+
+
+class _FakeObs:
+    def __init__(self, *_settings, fail: bool = False) -> None:
+        self.fail, self.closed = fail, False
+
+    def screenshot(self, source: str):
+        if self.fail:
+            raise ObsError("OBS isn't running")
+        return np.full((9, 16, 3), 7, dtype=np.uint8)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_a_picture_is_taken_through_obs(db, game, monkeypatch) -> None:
+    import src.detection.setup as setup_module
+
+    monkeypatch.setattr(setup_module, "detection_available", lambda: True)
+    clients: list[_FakeObs] = []
+    monkeypatch.setattr(setup_module, "ObsClient",
+                        lambda *a: clients.append(_FakeObs(*a)) or clients[-1])
+    setup = DetectionSetup(db, game)
+    setup.watch_obs("Capture Card")
+    assert setup.capture_frame().shape == (9, 16, 3)
+    clients.clear()
+    monkeypatch.setattr(setup_module, "ObsClient",
+                        lambda *a: clients.append(_FakeObs(fail=True)) or clients[-1])
+    with pytest.raises(ObsError):
+        setup.capture_frame()
+    assert clients[-1].closed
+
+
+def test_no_picture_where_capture_cant_run(db, game, monkeypatch) -> None:
+    import src.detection.setup as setup_module
+
+    monkeypatch.setattr(setup_module, "detection_available", lambda: False)
+    assert DetectionSetup(db, game).capture_frame() is None

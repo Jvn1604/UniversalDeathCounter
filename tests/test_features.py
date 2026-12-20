@@ -70,7 +70,9 @@ def test_switching_the_timer_off_frees_its_keys(window) -> None:
     keys = window._registered_bindings()
     assert all(value == "" for action, value in keys.items() if action.startswith("timer_"))
     assert keys["increment_key"]  # the counter keys stay
-    assert all(value == "" for action, value in window._pad_bindings().items()
+    from src.core.controls import Controls
+
+    assert all(value == "" for action, value in Controls(window._prefs).pads().items()
                if action.startswith("timer_"))
     assert window._database.get_setting(SETTING_OVERLAY_COUNTER_SOURCE) == "total"
     window._timer_action("split")
@@ -171,3 +173,16 @@ def test_counter_and_timer_cant_both_be_off(window) -> None:
     checks[SETTING_FEATURE_COUNTER].setChecked(False)
     assert checks[SETTING_FEATURE_TIMER].isChecked()  # turned back on
     window._settings.reload()
+
+
+def test_the_phone_cant_count_with_the_death_counter_off(window) -> None:
+    from src.utils.constants import SETTING_FEATURE_COUNTER
+
+    game_id = window._database.create_game("Elden Ring")
+    window._reload_games(game_id)
+    _switch(window, SETTING_FEATURE_COUNTER, False)
+    window._on_phone_action("increment")  # a phone button, like a key
+    assert window._database.get_total_deaths(game_id) == 0
+    _switch(window, SETTING_FEATURE_COUNTER, True)
+    window._on_phone_action("increment")
+    assert window._database.get_total_deaths(game_id) == 1

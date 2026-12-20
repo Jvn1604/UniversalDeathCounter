@@ -56,7 +56,7 @@ def test_overlay_settings_change_the_count(window) -> None:
     window._database.set_setting("overlay_separator", ":")
     window._database.set_setting("overlay_word_color", "#33ccff")
     window._database.set_setting("overlay_word_after", "false")
-    window._apply_appearance(window._database.get_all_settings())
+    window._apply_appearance(window._prefs)
     window._on_increment()
     assert window._overlay.count_text() == "DEATH: 1"
     assert "#33ccff" in window._overlay._death_label.text()
@@ -88,16 +88,17 @@ def test_save_shows_a_toast_with_undo(window) -> None:
 
     window._show_page(_PAGE_SETTINGS)
     settings = window._settings
-    db = window._database
-    assert db.get_setting("confirm_close") == "true"
+    prefs = window._prefs
+    assert prefs.get("confirm_close") is True  # the default: nothing stored yet
     settings._confirm_close_check.setChecked(False)
     settings._save()
-    assert db.get_setting("confirm_close") == "false"
+    assert prefs.get("confirm_close") is False
     toast = window._toast
     assert toast.isVisibleTo(window) and "saved" in toast._text.text()
     assert toast.action.text().startswith("Undo (5")
     toast.action.click()  # Undo
-    assert db.get_setting("confirm_close") == "true"
+    assert prefs.get("confirm_close") is True  # first saved by that Save: back to default
+    assert "confirm_close" not in prefs.stored()
     assert settings._confirm_close_check.isChecked()
     assert not settings.has_changes()
 
@@ -263,3 +264,34 @@ def test_a_save_file_held_for_a_moment_is_written_anyway(tmp_path, monkeypatch) 
     monkeypatch.setattr(save_files.time, "sleep", lambda s: None)
     save_files.write_save(tmp_path / "a.json", {"games": []})
     assert save_files.read_save(tmp_path / "a.json") == {"games": []} and len(calls) == 3
+
+
+def test_the_stream_page_answers_only_this_pc() -> None:
+    import urllib.error
+
+    from PySide6.QtWidgets import QApplication
+
+    from src.utils.stream_overlay import StreamOverlay
+
+    QApplication.instance() or QApplication([])
+    overlay = StreamOverlay()
+    try:
+        overlay.start()
+        overlay.set_state({"active": True, "number": 3})
+        with urllib.request.urlopen(overlay.url() + "state", timeout=5) as response:
+            assert json.loads(response.read())["number"] == 3
+        port = overlay.url().rsplit(":", 1)[1].strip("/")
+        local = urllib.request.Request(f"http://127.0.0.1:{port}/state",
+                                       headers={"Host": f"localhost:{port}"})
+        with urllib.request.urlopen(local, timeout=5) as response:
+            assert response.status == 200
+        # A web page whose name was pointed at 127.0.0.1 (DNS rebinding) can't read it.
+        rebound = urllib.request.Request(overlay.url() + "state",
+                                         headers={"Host": "evil.example"})
+        try:
+            urllib.request.urlopen(rebound, timeout=5)
+            raise AssertionError("served a foreign Host")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 403
+    finally:
+        overlay.stop()

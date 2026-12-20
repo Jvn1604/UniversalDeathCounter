@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from html import escape
 
+from src.core.settings import Settings
 from src.utils.constants import (
     ACCENT_COLOR,
     SETTING_OVERLAY_COUNT_LABEL,
@@ -34,13 +35,6 @@ SEPARATORS: tuple[tuple[str, str], ...] = (
 )
 
 
-def _int(settings: dict[str, str], key: str, default: int, low: int, high: int) -> int:
-    try:
-        return min(max(int(settings.get(key, default)), low), high)
-    except (TypeError, ValueError):
-        return default
-
-
 @dataclass(frozen=True)
 class CountStyle:
     word: str = "DEATH"
@@ -53,16 +47,16 @@ class CountStyle:
     letter_spacing: int = 0  # px
 
     @classmethod
-    def from_settings(cls, settings: dict[str, str]) -> CountStyle:
+    def from_settings(cls, settings: Settings) -> CountStyle:
         return cls(
-            word=settings.get(SETTING_OVERLAY_COUNT_LABEL, "DEATH").strip(),
-            separator=settings.get(SETTING_OVERLAY_SEPARATOR, "-").strip(),
-            word_after=settings.get(SETTING_OVERLAY_WORD_AFTER, "false") == "true",
-            word_color=settings.get(SETTING_OVERLAY_WORD_COLOR, ""),
-            number_color=settings.get(SETTING_OVERLAY_TEXT_COLOR, ACCENT_COLOR) or ACCENT_COLOR,
-            word_size=_int(settings, SETTING_OVERLAY_WORD_SIZE, 100, 30, 200),
-            bold=settings.get(SETTING_OVERLAY_NUMBER_BOLD, "true") == "true",
-            letter_spacing=_int(settings, SETTING_OVERLAY_LETTER_SPACING, 0, -4, 20),
+            word=settings.get(SETTING_OVERLAY_COUNT_LABEL).strip(),
+            separator=settings.get(SETTING_OVERLAY_SEPARATOR).strip(),
+            word_after=settings.get(SETTING_OVERLAY_WORD_AFTER),
+            word_color=settings.get(SETTING_OVERLAY_WORD_COLOR),
+            number_color=settings.get(SETTING_OVERLAY_TEXT_COLOR),
+            word_size=settings.get(SETTING_OVERLAY_WORD_SIZE),
+            bold=settings.get(SETTING_OVERLAY_NUMBER_BOLD),
+            letter_spacing=settings.get(SETTING_OVERLAY_LETTER_SPACING),
         )
 
     def _parts(self, number: int) -> list[tuple[str, str]]:

@@ -110,3 +110,15 @@ def test_boss_death_totals_ordering(db: Database) -> None:
     totals = db.get_boss_death_totals(game_id)
     assert totals[0]["name"] == "Owl"
     assert totals[0]["total"] == 2
+
+
+def test_saves_append_to_a_wal_and_survive_reopening(tmp_path) -> None:
+    path = tmp_path / "death_counter.db"
+    first = Database(path)
+    assert first._connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    game = first.create_game("Sekiro")
+    first.close()
+    assert not path.with_name(path.name + "-wal").exists()  # folded back in on close
+    second = Database(path)
+    assert second.get_game(game)["name"] == "Sekiro"
+    second.close()

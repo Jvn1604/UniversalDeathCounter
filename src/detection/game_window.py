@@ -27,11 +27,13 @@ import plistlib
 import struct
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
-
-import numpy as np
+from typing import TYPE_CHECKING
 
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_LINUX, IS_MAC, IS_WINDOWS, is_wayland
+
+if TYPE_CHECKING:
+    import numpy as np
 
 logger = get_logger(__name__)
 
@@ -538,6 +540,11 @@ def desktop_clip(sct: mss.base.MSSBase, rect: Rect) -> Rect:
     return clipped or rect
 
 
+def is_black(frame: np.ndarray) -> bool:
+    """Whether a captured frame is (all but) black: a blocked or exclusive-fullscreen capture."""
+    return int(frame[::4, ::4].max()) < 8
+
+
 def grab_rect(sct: mss.base.MSSBase, rect: Rect) -> np.ndarray:
     """
     Capture a screen rectangle as an ``(H, W, 3)`` RGB uint8 array.
@@ -551,18 +558,24 @@ def grab_rect(sct: mss.base.MSSBase, rect: Rect) -> np.ndarray:
     return _rgb(shot, width, height)
 
 
-def _rgb(shot, width: int, height: int) -> np.ndarray:
+def _bgra(shot, width: int, height: int) -> np.ndarray:
     """
-    RGB view of a BGRA capture, ``height`` x ``width``.
+    A BGRA capture as ``height`` x ``width`` pixels.
 
     On a Retina Mac the capture has 2 pixels per point; every other one is
     kept, so frames are in points everywhere (and templates keep matching).
     """
+    import numpy as np
     pixels = np.asarray(shot)
     rows, columns = pixels.shape[:2]
     if rows != height or columns != width:
         pixels = pixels[:: max(1, rows // height), :: max(1, columns // width)][:height, :width]
-    return pixels[..., 2::-1]
+    return pixels
+
+
+def _rgb(shot, width: int, height: int) -> np.ndarray:
+    """RGB view of a BGRA capture, ``height`` x ``width`` (see :func:`_bgra`)."""
+    return _bgra(shot, width, height)[..., 2::-1]
 
 
 def grab_into(
@@ -574,13 +587,14 @@ def grab_into(
     """
     Capture only ``box`` (``left, top, right, bottom`` in frame pixels) of a
     frame whose top-left is at screen point ``origin``, into the same spot
-    of ``canvas``. Much cheaper than a full capture when matchers only read
-    a small part of the screen.
+    of ``canvas`` (BGRA, like the capture: a plain copy, no per-pixel reorder).
+    Much cheaper than a full capture when matchers only read a small part of
+    the screen.
     """
     left, top, right, bottom = box
     area = {"left": origin[0] + left, "top": origin[1] + top}
     shot = sct.grab({**area, "width": right - left, "height": bottom - top})
-    canvas[top:bottom, left:right] = _rgb(shot, right - left, bottom - top)
+    canvas[top:bottom, left:right] = _bgra(shot, right - left, bottom - top)
 
 
 def display_rect(sct: mss.base.MSSBase, display: int) -> Rect:
@@ -615,6 +629,7 @@ def capture_game_frame(
     picks one window of the program (console capture). Returns None if
     capture is unavailable.
     """
+    import numpy as np
     if not detection_available():
         return None
     with open_screen_capture() as sct:
@@ -630,7 +645,7 @@ def capture_game_frame(
                 monitor = monitor_at(sct.monitors[1:], x, y)
                 rect = monitor["left"], monitor["top"], monitor["width"], monitor["height"]
         frame = np.ascontiguousarray(grab_rect(sct, rect))
-        if IS_WINDOWS and int(frame[::4, ::4].max()) < 8:
+        if IS_WINDOWS and is_black(frame):
             # Black: perhaps an exclusive-fullscreen game. Desktop Duplication sees those.
             from src.detection.dxgi_capture import FallbackCapture
 

@@ -146,12 +146,48 @@ def test_victory_watching_follows_the_selected_boss(window) -> None:
     if detection_available():
         assert victory() is not None
         window._configure_detection()
-        assert window._death_watcher._config.victory_matcher is not None
+        assert window._death_watcher.config.victory_matcher is not None
     window._boss_combo.setCurrentIndex(0)  # no boss: nothing to watch for
     assert victory() is None
     window._boss_combo.setCurrentIndex(window._boss_combo.findData(margit))
     db.set_setting("boss_detection", "false")
     assert victory() is None
+
+
+def test_victory_is_watched_on_a_display_and_through_obs(window) -> None:
+    """Without an .exe (a whole display, a console through OBS) the banner still counts."""
+    from src.detection.setup import DetectionSetup
+
+    db = window._database
+    game_id, (margit, _, _) = _game_with_bosses(window)
+    db.add_death_template(game_id, *_template(pattern=1), SCREEN_VICTORY)
+    setup = DetectionSetup(db, game_id)
+    setup.set(None, setup.mode)  # a game with no .exe
+    setup.watch_display(2)
+    screen = setup.watch(boss_id=margit, can_capture=True).screen
+    assert screen is not None and screen.victory_matcher is not None
+    setup.watch_game_window()
+    setup.watch_obs("Elgato")
+    screen = setup.watch(boss_id=margit, can_capture=True).screen
+    assert not setup.exe_path and screen is not None and screen.victory_matcher is not None
+
+
+def test_teaching_re_points_the_watcher_by_itself(window) -> None:
+    """No caller re-points the watchers: the setup announces, the window follows."""
+    from src.detection.game_window import detection_available
+    from src.detection.setup import DetectionSetup
+
+    if not detection_available():
+        pytest.skip("no screen capture here")
+    game_id, _ = _game_with_bosses(window)
+    assert window._death_watcher.config is None  # detection off
+    template = DeathTemplate.from_frame(_frame(text_pattern=1), (0.3, 0.4, 0.4, 0.2))
+    DetectionSetup(window._database, game_id).teach(template)
+    assert window._death_watcher.config is not None
+    assert window._death_watcher.config.matcher is not None  # watching for the taught screen
+    other = window._database.create_game("Hollow Knight")
+    DetectionSetup(window._database, other).set_mode("off")  # another game: no change
+    assert window._death_watcher.config.matcher is not None
 
 
 def test_capture_dialog_switches_to_victory(window) -> None:

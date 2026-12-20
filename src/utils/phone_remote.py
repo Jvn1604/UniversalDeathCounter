@@ -131,6 +131,7 @@ class PhoneRemote(QObject):
 def _handler_for(remote: PhoneRemote) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         server_version = "DUDC"
+        timeout = 5  # a phone that opens a connection and says nothing doesn't keep a thread
 
         def log_message(self, *_args) -> None:  # noqa: D102 - keep the app log clean
             pass
@@ -166,7 +167,10 @@ def _handler_for(remote: PhoneRemote) -> type[BaseHTTPRequestHandler]:
             if not self._authorized() or urlparse(self.path).path != "/action":
                 self._send(HTTPStatus.FORBIDDEN, b"", "text/plain")
                 return
-            length = min(int(self.headers.get("Content-Length") or 0), 256)
+            try:
+                length = max(0, min(int(self.headers.get("Content-Length") or 0), 256))
+            except ValueError:
+                length = 0
             action = self.rfile.read(length).decode("utf-8", "replace").strip()
             if action not in ACTIONS:
                 self._send(HTTPStatus.BAD_REQUEST, b"", "text/plain")

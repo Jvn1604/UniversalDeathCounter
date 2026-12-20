@@ -144,9 +144,13 @@ def test_profile_create_switch_delete(tmp_path) -> None:
     pm2 = ProfileManager(saves_dir=tmp_path)
     assert pm2.active_profile == "Co-op Nights"
 
+    db_file = pm2.db_path("Co-op Nights")
+    for side in ("", "-wal", "-shm"):  # the database and SQLite's WAL files
+        db_file.with_name(db_file.name + side).write_bytes(b"")
     pm2.delete_profile("Co-op Nights")
     assert pm2.active_profile == DEFAULT_PROFILE_NAME
     assert "Co-op Nights" not in pm2.list_profiles()
+    assert not list(db_file.parent.glob(db_file.name + "*"))  # nothing left behind
 
 
 def test_profile_default_cannot_be_deleted(tmp_path) -> None:

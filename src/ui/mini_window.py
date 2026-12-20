@@ -13,16 +13,13 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from src.core.counter_manager import CounterSnapshot
+from src.core.counter_manager import COUNTER_CAPTIONS, CounterSnapshot
+from src.core.settings import Settings
 from src.overlay.capture_window import CaptureWindow
 from src.ui import icons
-from src.utils.constants import DEFAULT_COUNTER_SOURCE
+from src.utils.constants import SETTING_OVERLAY_COUNTER_SOURCE
 
 MINI_WINDOW_TITLE = "DUDC Mini"
-_CAPTIONS = {
-    "session": "THIS SESSION", "boss": "THIS BOSS", "total": "ALL-TIME", "run": "THIS RUN",
-    "save": "IN-GAME",
-}
 
 
 class MiniWindow(CaptureWindow):
@@ -58,7 +55,7 @@ class MiniWindow(CaptureWindow):
         numbers = QVBoxLayout()
         numbers.setSpacing(0)
         self._count = QLabel("0")
-        self._caption = QLabel(_CAPTIONS["session"])
+        self._caption = QLabel(COUNTER_CAPTIONS["session"][1])
         numbers.addWidget(self._count)
         numbers.addWidget(self._caption)
         body.addLayout(numbers, 1)
@@ -78,10 +75,10 @@ class MiniWindow(CaptureWindow):
         layout.addLayout(body)
         self._restyle()
 
-    def apply_display_settings(self, settings: dict[str, str]) -> None:
+    def apply_display_settings(self, settings: Settings) -> None:
         """Use the overlay's Appearance settings (background, font, colors)."""
         self.apply_style_settings(settings)
-        self._counter_source = settings.get("overlay_counter_source", DEFAULT_COUNTER_SOURCE)
+        self._counter_source = settings.get(SETTING_OVERLAY_COUNTER_SOURCE)
         self._restyle()
 
     def _restyle(self) -> None:
@@ -112,6 +109,6 @@ class MiniWindow(CaptureWindow):
 
     def update_counters(self, snapshot: CounterSnapshot) -> None:
         self._count.setText(str(snapshot.count_for(self._counter_source)))
-        self._caption.setText(_CAPTIONS.get(self._counter_source, _CAPTIONS["session"]))
+        self._caption.setText(snapshot.caption_for(self._counter_source, short=True))
         title = snapshot.boss_name or snapshot.game_name or "No game"
         self._title.setText(title if len(title) <= 28 else title[:27] + "…")
