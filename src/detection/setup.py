@@ -303,7 +303,8 @@ class DetectionSetup:
             paused: The player paused auto-detect.
             can_capture: Screen capture works on this PC.
             boss_id: The selected boss: its victory screen is watched for.
-            timer_watch: A speedrun is going: also watch loads, pauses, crashes.
+            timer_watch: A speedrun wants its auto-pause: also watch loads, pauses
+                and crashes, when there's a source and capture works (even paused).
         """
         mode = self.mode
         exe_path = self.exe_path
@@ -324,7 +325,7 @@ class DetectionSetup:
         else:
             screen = self._screen_config(mode, exe_path)
             ask_permission = bool(exe_path or self.screen_display)
-        if timer_watch:
+        if timer_watch and self.has_source and can_capture:
             if screen is None:
                 screen = WatchConfig(game_id=self.game_id, exe_path=exe_path, matcher=None,
                                      setup_hint="watching loads and pauses for the timer")

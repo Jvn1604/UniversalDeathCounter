@@ -136,6 +136,15 @@ def test_a_speedrun_watches_pauses_even_with_detection_off(db, game) -> None:
     assert screen is not None and screen.watch_activity and screen.pause_matcher is not None
 
 
+def test_a_speedrun_watches_only_with_a_source_and_capture(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    setup.set(None, "off")
+    assert setup.watch(timer_watch=True).screen is None  # nothing to watch
+    setup.watch_display(1)
+    assert setup.watch(timer_watch=True, can_capture=False).screen is None
+    assert setup.watch(timer_watch=True, paused=True).screen.watch_activity
+
+
 def test_the_victory_screen_is_watched_only_for_an_undefeated_boss(db, game) -> None:
     db.set_game_detection(game, EXE, DETECTION_MODE_TEMPLATE)
     boss = db.create_boss(game, "Margit")

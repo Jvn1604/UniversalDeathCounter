@@ -395,9 +395,8 @@ def test_watching_starts_with_the_run(window) -> None:
     game_id = db.create_game("Game")
     db.set_game_detection(game_id, "C:/Games/game.exe", "off")
     window._reload_games(select_game_id=game_id)
-    assert not window._timer_needs_watching(game_id)
+    assert window._death_watcher.config is None
     window._action_handlers["timer_split"]()
-    assert window._timer_needs_watching(game_id) == detection_available()
     if detection_available():
         config = window._death_watcher.config
         assert config is not None and config.watch_activity and config.matcher is None

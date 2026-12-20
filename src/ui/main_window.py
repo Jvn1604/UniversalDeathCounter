@@ -2770,7 +2770,7 @@ class MainWindow(QMainWindow):
                 paused=self._detection_paused,
                 can_capture=detection_available(),
                 boss_id=self._counter_manager.current_boss_id,
-                timer_watch=self._timer_needs_watching(game_id),
+                timer_watch=self._current_run.needs_watching(game_id),
             )
             if watch.ask_capture_permission:
                 request_capture_permission()  # macOS asks once for Screen Recording
@@ -4954,14 +4954,6 @@ class MainWindow(QMainWindow):
         """Save the attempt in progress (if any), e.g. before closing or switching."""
         self._current_run.end()
         self._timer_window.set_controller(None)
-
-    def _timer_needs_watching(self, game_id: int) -> bool:
-        """Whether a run in progress needs the game window watched for auto-pause."""
-        return (
-            self._current_run.needs_watching(game_id)
-            and self._detection(game_id).has_source
-            and detection_available()
-        )
 
     def _on_game_activity(self, game_id: int, activity: str) -> None:
         """Auto-pause the speedrun timer from what the game is doing."""
