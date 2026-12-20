@@ -66,6 +66,9 @@ newest first. Downloads are on the
   is minimized or in the tray, and game artwork is kept at screen size (Steam's
   is 4K wide) for the selected game only, saving about 16 MB per game you open.
 - **Smaller download:** unused icons and build-only images are no longer bundled.
+- **About 4.5 MB smaller install.** The Statistics charts are now drawn by the app
+  itself and follow your theme's colors, so the Qt Charts and OpenGL libraries
+  are no longer bundled.
 
 ## [3.0.1] - 2026-12-08
 
