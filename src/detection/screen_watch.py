@@ -29,6 +29,10 @@ from src.utils.constants import (  # what the game is doing (see constants.py)
 )
 
 FRAMES_PER_SECOND: float = 5.0
+# Nothing has matched for this long: look half as often (any match: full speed
+# again at once, so a death still needs its frames in a row, at most a look later).
+CALM_AFTER_SECONDS: float = 2.0
+CALM_SLOWDOWN: float = 2.0
 IDLE_POLL_SECONDS: float = 1.0
 PROCESS_POLL_SECONDS: float = 2.0
 # Without a death screen to match, frames are only kept for Capture Screen: this often.
@@ -134,6 +138,7 @@ class ScreenWatch:
         self._loading_frames = self._pause_frames = 0
         self._next_score = 0.0
         self._activity = ""
+        self._busy_until: float | None = None  # full speed until then
 
     def missing(self, why: str, now: float, detail: str = "") -> Look:
         """A look that found no frame, and why (``NOT_RUNNING``, ``STARTING``, …)."""
@@ -196,10 +201,19 @@ class ScreenWatch:
             if self._near_miss is not None:
                 look.near_miss = self._near_miss.update(matched, score)
             look.death = self._deaths.update(matched, now)
+        else:
+            matched = False
         if config.victory_matcher is not None:
-            look.victory = self._victories.update(config.victory_matcher.match(frame)[0], now)
+            victory_seen = config.victory_matcher.match(frame)[0]
+            look.victory = self._victories.update(victory_seen, now)
+            matched = matched or victory_seen
         if config.matcher is None and config.victory_matcher is None and not config.watch_activity:
             look.wait = RECENT_FRAME_INTERVAL  # nothing to match: frames for Capture Screen only
+            return look
+        if matched or self._busy_until is None:
+            self._busy_until = now + CALM_AFTER_SECONDS
+        if now >= self._busy_until and not config.watch_activity:  # loads are timed: stay quick
+            look.wait *= CALM_SLOWDOWN
         return look
 
     def _status(self, black_for: float) -> str:

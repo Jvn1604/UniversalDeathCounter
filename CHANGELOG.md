@@ -56,6 +56,9 @@ newest first. Downloads are on the
 - **Watching several parts of the screen costs less.** Each screen grab has a
   fixed cost, so areas are now grabbed together when that's quicker: the Souls
   preset takes about 16.5 ms a look instead of about 20 ms at 1440p.
+- **Screen detection rests while nothing is happening.** After 2 seconds with no
+  death or victory screen in sight it looks 2.5 times a second instead of 5, and
+  goes back to full speed the moment one appears: about a third less CPU during play.
 - **Death-screen matching is 2-7x faster** (e.g. 1440p: 10 ms to 1 ms a frame
   during play, 26 ms to 4 ms on a death screen), and the health-bar check ~2.5x,
   with the same results. Captured screen areas are no longer re-ordered per pixel.

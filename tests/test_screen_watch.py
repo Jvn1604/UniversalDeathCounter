@@ -207,3 +207,26 @@ def test_the_whole_story_of_one_death() -> None:
     watch.seen(GAME, 7.0)
     story.append(watch.missing(sw.NOT_RUNNING, 9.0).activity)
     assert story == [ACTIVITY_WAITING, ACTIVITY_PLAYING, ACTIVITY_CLOSED] and deaths == 1
+
+
+def test_it_looks_half_as_often_while_nothing_matches() -> None:
+    fast, calm = 1 / sw.FRAMES_PER_SECOND, sw.CALM_SLOWDOWN / sw.FRAMES_PER_SECOND
+    death, victory = Fake(), Fake()
+    watch = _watch(matcher=death, victory_matcher=victory)
+    assert watch.seen(GAME, 0.0).wait == pytest.approx(fast)  # just started: full speed
+    assert watch.seen(GAME, 1.9).wait == pytest.approx(fast)
+    assert watch.seen(GAME, 2.0).wait == pytest.approx(calm)  # 2 s of nothing
+    death.hit = True
+    assert watch.seen(GAME, 3.0).wait == pytest.approx(fast)  # a match: quick again at once
+    assert watch.seen(GAME, 3.2).wait == pytest.approx(fast)
+    assert watch.seen(GAME, 3.4).death  # the third frame in a row still counts
+    death.hit = False
+    assert watch.seen(GAME, 5.5).wait == pytest.approx(calm)
+    victory.hit = True
+    assert watch.seen(GAME, 6.0).wait == pytest.approx(fast)  # a victory banner too
+
+
+def test_the_speedrun_timer_keeps_full_speed() -> None:
+    watch = _watch(matcher=Fake(), watch_activity=True)
+    watch.seen(GAME, 0.0)
+    assert watch.seen(GAME, 10.0).wait == pytest.approx(1 / sw.FRAMES_PER_SECOND)
