@@ -100,7 +100,6 @@ from src.detection.death_watcher import (
     DeathWatcher,
 )
 from src.detection.game_window import (
-    capture_game_frame,
     detection_available,
     display_of_front_window,
     exe_display_name,
@@ -2927,26 +2926,17 @@ class MainWindow(QMainWindow):
         if game_id is None or not detection_available():
             return
         setup = self._detection(game_id)
-        exe_path = setup.exe_path
-        source = setup.obs_source
-        if source:
-            client = ObsClient(*obs_settings(self._database))
-            try:
-                frame = client.screenshot(source)
-            except ObsError as exc:
-                QMessageBox.warning(self, "Couldn't Read OBS", str(exc))
-                return
-            finally:
-                client.close()
-        else:
-            display = setup.screen_display
-            front = display_of_front_window() if display else None
-            if front is not None and front != display:
-                # Two monitors: watch the one the game is on, not the one picked before.
-                setup.set_options(**{OPTION_SCREEN_DISPLAY: front})
-                self._toast.say(f"Watching Display {front}, where your game is", icon="monitor")
-                display = front
-            frame = capture_game_frame(exe_path, setup.window_title, display)
+        display = setup.screen_display
+        front = display_of_front_window() if display and not setup.obs_source else None
+        if front is not None and front != display:
+            # Two monitors: watch the one the game is on, not the one picked before.
+            setup.set_options(**{OPTION_SCREEN_DISPLAY: front})
+            self._toast.say(f"Watching Display {front}, where your game is", icon="monitor")
+        try:
+            frame = setup.capture_frame()
+        except ObsError as exc:
+            QMessageBox.warning(self, "Couldn't Read OBS", str(exc))
+            return
         if frame is None:
             return
         self.show()

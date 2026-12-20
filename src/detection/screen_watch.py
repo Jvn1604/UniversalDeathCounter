@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from src.detection.game_window import is_black
 from src.detection.matchers import DeathDebouncer, Matcher, NearMissLog, is_loading_frame
 from src.utils.constants import (  # what the game is doing (see constants.py)
     ACTIVITY_BACKGROUND,
@@ -165,7 +166,7 @@ class ScreenWatch:
         config = self._config
         self._ever_seen = True
         if whole:  # only a whole frame tells whether the picture is black
-            if int(frame[::4, ::4].max()) >= 8:
+            if not is_black(frame):
                 self._black_since = None
             elif self._black_since is None:
                 self._black_since = now

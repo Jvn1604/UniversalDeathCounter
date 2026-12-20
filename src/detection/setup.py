@@ -20,8 +20,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+
 from src.core.settings import Settings
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
+from src.detection.game_window import capture_game_frame, detection_available
 from src.detection.log_watcher import LogWatchConfig, compile_death_pattern
 from src.detection.matchers import (
     OPTION_MATCH_THRESHOLD,
@@ -34,6 +37,7 @@ from src.detection.matchers import (
 )
 from src.detection.obs_client import DEFAULT_HOST as OBS_DEFAULT_HOST
 from src.detection.obs_client import DEFAULT_PORT as OBS_DEFAULT_PORT
+from src.detection.obs_client import ObsClient
 from src.detection.save_watcher import SaveCount
 from src.detection.screen_watch import WatchConfig
 from src.utils.constants import (
@@ -289,6 +293,25 @@ class DetectionSetup:
     # ---------------------------------------------------------------- building
     def obs_settings(self) -> tuple[str, int, str]:
         return obs_settings(self._db)
+
+    def capture_frame(self) -> np.ndarray | None:
+        """
+        One picture of what it watches, to teach a screen from: the OBS source,
+        the display, or the game's window (else the display under the mouse).
+        None if screen capture can't run here.
+
+        Raises:
+            ObsError: OBS couldn't give the picture.
+        """
+        if not detection_available():
+            return None
+        if self.obs_source:
+            client = ObsClient(*self.obs_settings())
+            try:
+                return client.screenshot(self.obs_source)
+            finally:
+                client.close()
+        return capture_game_frame(self.exe_path, self.window_title, self.screen_display)
 
     def cooldown(self) -> float:
         """Seconds between two counted deaths (app-wide)."""

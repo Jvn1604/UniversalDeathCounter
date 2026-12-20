@@ -538,6 +538,11 @@ def desktop_clip(sct: mss.base.MSSBase, rect: Rect) -> Rect:
     return clipped or rect
 
 
+def is_black(frame: np.ndarray) -> bool:
+    """Whether a captured frame is (all but) black: a blocked or exclusive-fullscreen capture."""
+    return int(frame[::4, ::4].max()) < 8
+
+
 def grab_rect(sct: mss.base.MSSBase, rect: Rect) -> np.ndarray:
     """
     Capture a screen rectangle as an ``(H, W, 3)`` RGB uint8 array.
@@ -636,7 +641,7 @@ def capture_game_frame(
                 monitor = monitor_at(sct.monitors[1:], x, y)
                 rect = monitor["left"], monitor["top"], monitor["width"], monitor["height"]
         frame = np.ascontiguousarray(grab_rect(sct, rect))
-        if IS_WINDOWS and int(frame[::4, ::4].max()) < 8:
+        if IS_WINDOWS and is_black(frame):
             # Black: perhaps an exclusive-fullscreen game. Desktop Duplication sees those.
             from src.detection.dxgi_capture import FallbackCapture
 

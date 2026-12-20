@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.database.database import SCREEN_PAUSE, SCREEN_VICTORY, Database  # noqa: E402
 from src.detection.matchers import DeathTemplate, HealthBar  # noqa: E402
-from src.detection.obs_client import DEFAULT_PORT  # noqa: E402
+from src.detection.obs_client import DEFAULT_PORT, ObsError  # noqa: E402
 from src.detection.setup import (  # noqa: E402
     DEATH_HEALTH,
     DEATH_KEYS,
@@ -282,3 +282,41 @@ def test_a_new_setup_is_told_about_too(db, game) -> None:
     DetectionSetup(db, game).set_mode(DETECTION_MODE_SOULS)
     DetectionSetup(db, game).set_mode(DETECTION_MODE_TEMPLATE)
     assert heard == [game, game]
+
+
+class _FakeObs:
+    def __init__(self, *_settings, fail: bool = False) -> None:
+        self.fail, self.closed = fail, False
+
+    def screenshot(self, source: str):
+        if self.fail:
+            raise ObsError("OBS isn't running")
+        return np.full((9, 16, 3), 7, dtype=np.uint8)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_a_picture_is_taken_through_obs(db, game, monkeypatch) -> None:
+    import src.detection.setup as setup_module
+
+    monkeypatch.setattr(setup_module, "detection_available", lambda: True)
+    clients: list[_FakeObs] = []
+    monkeypatch.setattr(setup_module, "ObsClient",
+                        lambda *a: clients.append(_FakeObs(*a)) or clients[-1])
+    setup = DetectionSetup(db, game)
+    setup.watch_obs("Capture Card")
+    assert setup.capture_frame().shape == (9, 16, 3)
+    clients.clear()
+    monkeypatch.setattr(setup_module, "ObsClient",
+                        lambda *a: clients.append(_FakeObs(fail=True)) or clients[-1])
+    with pytest.raises(ObsError):
+        setup.capture_frame()
+    assert clients[-1].closed
+
+
+def test_no_picture_where_capture_cant_run(db, game, monkeypatch) -> None:
+    import src.detection.setup as setup_module
+
+    monkeypatch.setattr(setup_module, "detection_available", lambda: False)
+    assert DetectionSetup(db, game).capture_frame() is None
