@@ -21,11 +21,14 @@ import os
 import socket
 import struct
 import threading
+from typing import TYPE_CHECKING
 
-import numpy as np
 from PySide6.QtGui import QImage
 
 from src.utils.logger import get_logger
+
+if TYPE_CHECKING:
+    import numpy as np
 
 logger = get_logger(__name__)
 
@@ -252,6 +255,7 @@ class ObsClient:
 
     def screenshot(self, source: str, width: int = SCREENSHOT_WIDTH) -> np.ndarray:
         """The source's current picture as an ``(H, W, 3)`` RGB array."""
+        import numpy as np
         data = self.request(
             "GetSourceScreenshot",
             {"sourceName": source, "imageFormat": "jpg", "imageWidth": width,

@@ -18,9 +18,7 @@ import dataclasses
 import functools
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
-
-import numpy as np
+from typing import TYPE_CHECKING, Any
 
 from src.core.settings import Settings
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
@@ -62,6 +60,9 @@ from src.utils.constants import (
 DEATH_SCREEN, DEATH_HEALTH, DEATH_LOG, DEATH_SAVE, DEATH_KEYS = (
     "screen", "health", "log", "save", "keys",
 )
+
+if TYPE_CHECKING:
+    import numpy as np
 
 
 def obs_settings(database: Database) -> tuple[str, int, str]:

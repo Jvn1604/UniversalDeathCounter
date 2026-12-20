@@ -69,6 +69,9 @@ newest first. Downloads are on the
 - **About 4.5 MB smaller install.** The Statistics charts are now drawn by the app
   itself and follow your theme's colors, so the Qt Charts and OpenGL libraries
   are no longer bundled.
+- **Faster, lighter start.** The image-math library now loads only when screen or
+  save-file detection is used, so the app opens about 65 ms faster and uses about
+  12 MB less memory if you count deaths by hand or from game logs.
 
 ## [3.0.1] - 2026-12-08
 

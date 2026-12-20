@@ -14,8 +14,8 @@ import os
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QImage, QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
@@ -59,6 +59,9 @@ from src.utils.constants import (
 from src.utils.logger import get_logger
 from src.utils.platform_info import program_file_filter
 
+if TYPE_CHECKING:
+    import numpy as np
+
 logger = get_logger(__name__)
 
 _MODE_LABELS: tuple[tuple[str, str], ...] = (
@@ -76,6 +79,7 @@ _MAX_PREVIEW = QSize(1100, 650)
 # ----------------------------------------------------------------
 def frame_to_qimage(frame: np.ndarray) -> QImage:
     """Convert an ``(H, W, 3)`` RGB uint8 array to a QImage (deep copy)."""
+    import numpy as np
     height, width = frame.shape[:2]
     data = np.ascontiguousarray(frame[..., :3])
     return QImage(data.data, width, height, width * 3, QImage.Format.Format_RGB888).copy()
@@ -83,6 +87,7 @@ def frame_to_qimage(frame: np.ndarray) -> QImage:
 
 def qimage_to_frame(image: QImage) -> np.ndarray:
     """Convert any QImage to an ``(H, W, 3)`` RGB uint8 array."""
+    import numpy as np
     rgb = image.convertToFormat(QImage.Format.Format_RGB888)
     width, height, stride = rgb.width(), rgb.height(), rgb.bytesPerLine()
     buffer = np.frombuffer(rgb.constBits(), dtype=np.uint8, count=stride * height)

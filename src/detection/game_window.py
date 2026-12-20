@@ -27,11 +27,13 @@ import plistlib
 import struct
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
-
-import numpy as np
+from typing import TYPE_CHECKING
 
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_LINUX, IS_MAC, IS_WINDOWS, is_wayland
+
+if TYPE_CHECKING:
+    import numpy as np
 
 logger = get_logger(__name__)
 
@@ -563,6 +565,7 @@ def _bgra(shot, width: int, height: int) -> np.ndarray:
     On a Retina Mac the capture has 2 pixels per point; every other one is
     kept, so frames are in points everywhere (and templates keep matching).
     """
+    import numpy as np
     pixels = np.asarray(shot)
     rows, columns = pixels.shape[:2]
     if rows != height or columns != width:
@@ -626,6 +629,7 @@ def capture_game_frame(
     picks one window of the program (console capture). Returns None if
     capture is unavailable.
     """
+    import numpy as np
     if not detection_available():
         return None
     with open_screen_capture() as sct:

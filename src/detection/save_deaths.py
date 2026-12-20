@@ -25,11 +25,13 @@ import struct
 import zlib
 from dataclasses import asdict, dataclass
 from pathlib import Path
-
-import numpy as np
+from typing import TYPE_CHECKING
 
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_WINDOWS
+
+if TYPE_CHECKING:
+    import numpy as np
 
 logger = get_logger(__name__)
 
@@ -214,6 +216,7 @@ def _aes_cbc_decrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
 
 def _u32(entry: bytes, phase: int) -> np.ndarray:
     """The little-endian 32-bit values starting at offsets ``phase``, ``phase + 4``, …"""
+    import numpy as np
     usable = (len(entry) - phase) // 4 * 4
     return np.frombuffer(entry, dtype="<u4", count=usable // 4, offset=phase).astype(np.int64)
 
@@ -349,6 +352,7 @@ class SaveLearner:
         return self.location
 
     def _observe_binary(self, entries: list[bytes], expected: int) -> None:
+        import numpy as np
         if self._candidates is None:
             reference = self._reference
             if expected <= 0:  # nothing to learn from yet: compare with this one next time

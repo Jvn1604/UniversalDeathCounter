@@ -13,8 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-
-import numpy as np
+from typing import TYPE_CHECKING
 
 from src.detection.game_window import is_black
 from src.detection.matchers import DeathDebouncer, Matcher, NearMissLog, is_loading_frame
@@ -27,6 +26,9 @@ from src.utils.constants import (  # what the game is doing (see constants.py)
     ACTIVITY_PLAYING,
     ACTIVITY_WAITING,
 )
+
+if TYPE_CHECKING:
+    import numpy as np
 
 FRAMES_PER_SECOND: float = 5.0
 # Nothing has matched for this long: look half as often (any match: full speed

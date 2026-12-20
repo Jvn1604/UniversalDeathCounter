@@ -14,8 +14,8 @@ import math
 import threading
 import time
 from collections import deque
+from typing import TYPE_CHECKING
 
-import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from src.detection.dxgi_capture import FallbackCapture
@@ -47,6 +47,9 @@ from src.detection.screen_watch import (
 )
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_WINDOWS
+
+if TYPE_CHECKING:
+    import numpy as np
 
 try:
     import mss
@@ -293,6 +296,8 @@ class DeathWatcher(QObject):
                     else:
                         height, width = rect[3], rect[2]
                         if canvas is None or canvas.shape[:2] != (height, width):
+                            import numpy as np  # only once a game is watched
+
                             canvas = np.zeros((height, width, 4), dtype=np.uint8)  # BGRA
                             boxes = pixel_boxes(needed_regions(config, width / height) or regions,
                                                 width, height)
