@@ -10,7 +10,6 @@ pattern as :mod:`src.hotkeys.hotkey_manager` and the update checker).
 
 from __future__ import annotations
 
-import math
 import threading
 import time
 from collections import deque
@@ -82,9 +81,11 @@ _FULL_FRAME_INTERVAL_MATCHING: float = 2.0
 
 
 # Recent frames kept for "missed a death?" captures: one per second, at most
-# this many, downscaled to at most this width to bound memory (~25 MB).
+# this many, downscaled to about this height to bound memory (~12 MB). A 1080p
+# frame halves to 540 tall; 1440p and 4K keep about that detail (games size their
+# text and bars by the screen's height), and a 720p window stays whole.
 RECENT_FRAME_COUNT: int = 8
-_RECENT_FRAME_MAX_WIDTH: int = 1280
+_RECENT_FRAME_HEIGHT: int = 540
 
 
 def needed_regions(config: WatchConfig, aspect: float | None = None) -> list[Region] | None:
@@ -308,7 +309,7 @@ class DeathWatcher(QObject):
             if frame is not None:
                 if whole and now >= next_recent:
                     next_recent = now + RECENT_FRAME_INTERVAL
-                    step = max(1, math.ceil(frame.shape[1] / _RECENT_FRAME_MAX_WIDTH))
+                    step = max(1, round(frame.shape[0] / _RECENT_FRAME_HEIGHT))
                     with self._lock:
                         self._recent_frames.append((now, frame[::step, ::step].copy()))
                 foreground = hwnd is None or not config.watch_activity or is_foreground(hwnd)

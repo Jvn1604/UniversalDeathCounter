@@ -59,6 +59,9 @@ newest first. Downloads are on the
 - **Every count is saved faster.** The database now adds each change to a small
   log beside it instead of rewriting a journal: about 2 ms to under 0.1 ms per
   death on an SSD, and much less waiting on a hard drive.
+- **About 11 MB less memory while watching at 1440p or 4K.** The last few
+  seconds kept for Capture Screen are stored at about the detail a 1080p screen
+  gives, as they already were at 1080p.
 - **Screen detection rests while nothing is happening.** After 2 seconds with no
   death or victory screen in sight it looks 2.5 times a second instead of 5, and
   goes back to full speed the moment one appears: about a third less CPU during play.
