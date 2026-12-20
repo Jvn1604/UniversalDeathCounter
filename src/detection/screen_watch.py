@@ -12,10 +12,9 @@ times and frames, without a thread or Qt.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-from src.detection.game_window import is_black
+from src.detection.game_window import file_name, is_black
 from src.detection.matchers import DeathDebouncer, Matcher, NearMissLog, is_loading_frame
 from src.utils.constants import (  # what the game is doing (see constants.py)
     ACTIVITY_BACKGROUND,
@@ -127,7 +126,7 @@ class ScreenWatch:
             config.obs_source
             or config.window_title
             or (f"Display {config.screen_display}" if config.screen_display else "")
-            or Path(config.exe_path or "").name
+            or file_name(config.exe_path or "")  # a Windows path splits on any OS
         )
         self._deaths = DeathDebouncer(config.required_frames, cooldown_seconds)
         # A victory banner shows for a few seconds; count it once.
