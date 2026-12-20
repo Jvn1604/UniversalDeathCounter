@@ -12,7 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.database.database import SCREEN_PAUSE, SCREEN_VICTORY, Database  # noqa: E402
-from src.detection.matchers import DeathTemplate  # noqa: E402
+from src.detection.matchers import DeathTemplate, HealthBar  # noqa: E402
 from src.detection.obs_client import DEFAULT_PORT  # noqa: E402
 from src.detection.setup import (  # noqa: E402
     DEATH_HEALTH,
@@ -187,10 +187,27 @@ def test_teaching_a_death_screen_turns_detection_on(db, game) -> None:
     setup = DetectionSetup(db, game)
     setup.set(EXE, "off")
     frame = (np.random.default_rng(2).random((270, 480, 3)) * 255).astype("uint8")
-    setup.save_death_screen(DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2)))
+    setup.teach(DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2)))
     assert setup.screen_count() == 1 and setup.mode == DETECTION_MODE_TEMPLATE
     setup.clear_screens()
     assert setup.screen_count() == 0
+
+
+def test_teaching_a_victory_or_pause_screen_leaves_detection_off(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    setup.set(EXE, "off")
+    frame = (np.random.default_rng(3).random((270, 480, 3)) * 255).astype("uint8")
+    for kind in (SCREEN_VICTORY, SCREEN_PAUSE):
+        setup.teach(DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2)), kind)
+        assert setup.screen_count(kind) == 1
+    assert setup.mode == "off" and setup.screen_count() == 0
+
+
+def test_marking_the_health_bar_is_kept(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    bar = HealthBar(region=(0.1, 0.9, 0.3, 0.02), color=(200, 30, 30), full_fraction=0.9)
+    setup.mark_health_bar(bar)
+    assert HealthBar.from_options(setup.options) == bar
 
 
 def test_the_guides_choices_round_trip(db, game) -> None:

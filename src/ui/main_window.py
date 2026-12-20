@@ -2890,7 +2890,7 @@ class MainWindow(QMainWindow):
     def _save_death_template(self, game_id: int, template: DeathTemplate) -> None:
         """Store a new death screen and turn detection on for the game if needed."""
         setup = self._detection(game_id)
-        setup.save_death_screen(template)
+        setup.teach(template)
         self._toast.say("Death screen saved: it counts deaths from now on", icon="camera")
         self._configure_detection()
         # Watching a display or an OBS source needs no .exe: don't ask for one.
@@ -2957,7 +2957,7 @@ class MainWindow(QMainWindow):
             bar_dialog = HealthBarDialog(frame, parent=self)
             accepted = bar_dialog.exec() == HealthBarDialog.DialogCode.Accepted
             if accepted and bar_dialog.health_bar is not None:
-                setup.set_options(**bar_dialog.health_bar.to_options())
+                setup.mark_health_bar(bar_dialog.health_bar)
                 self._configure_detection()
             return
         dialog = CalibrationDialog(frame, parent=self)
@@ -2974,7 +2974,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() != DeathScreenDialog.DialogCode.Accepted or dialog.template is None:
             return
         if dialog.kind == SCREEN_VICTORY:
-            self._detection(game_id).add_screen(dialog.template, SCREEN_VICTORY)
+            self._detection(game_id).teach(dialog.template, SCREEN_VICTORY)
             if dialog.count_death:
                 self._defeat_current_boss(detected=False)
             self._configure_detection()

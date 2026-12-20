@@ -24,6 +24,7 @@ from src.detection.log_watcher import LogWatchConfig, compile_death_pattern
 from src.detection.matchers import (
     OPTION_MATCH_THRESHOLD,
     DeathTemplate,
+    HealthBar,
     HealthBarMatcher,
     build_matcher,
     build_screen_matcher,
@@ -215,20 +216,23 @@ class DetectionSetup:
         self.set_options(**{OPTION_MATCH_THRESHOLD: value})
         return True
 
-    def add_screen(self, template: DeathTemplate, kind: str = SCREEN_DEATH) -> None:
-        """Save one more screen of a kind (death, boss victory, pause/loading)."""
+    def teach(self, template: DeathTemplate, kind: str = SCREEN_DEATH) -> None:
+        """
+        Save one more screen of a kind (death, boss victory, pause/loading). A death
+        screen means "count from this": detection turns on if it was off.
+        """
         self._db.add_death_template(self.game_id, template.region_json(),
                                     template.patch_bytes(), kind)
+        if kind == SCREEN_DEATH and self.mode == DETECTION_MODE_OFF:
+            self.set_mode(DETECTION_MODE_TEMPLATE)
+
+    def mark_health_bar(self, bar: HealthBar) -> None:
+        """Where the health bar is and its full colour, marked by the player."""
+        self.set_options(**bar.to_options())
 
     def add_stored_screen(self, region: str, picture: bytes, kind: str = SCREEN_DEATH) -> None:
         """Save a screen already in its stored form (a ready-made setup)."""
         self._db.add_death_template(self.game_id, region, picture, kind)
-
-    def save_death_screen(self, template: DeathTemplate) -> None:
-        """A newly taught death screen: saved, and detection turned on if it was off."""
-        self.add_screen(template)
-        if self.mode == DETECTION_MODE_OFF:
-            self.set_mode(DETECTION_MODE_TEMPLATE)
 
     def clear_screens(self, kind: str = SCREEN_DEATH) -> None:
         self._db.clear_death_templates(self.game_id, kind)

@@ -691,7 +691,7 @@ class AutoDetectWindow(QDialog):
         dialog = PauseScreenDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.template is None:
             return
-        self._setup.add_screen(dialog.template, SCREEN_PAUSE)
+        self._setup.teach(dialog.template, SCREEN_PAUSE)
         self._update_pause_label()
 
     def _pause_from_recent_frame(self) -> None:
@@ -730,7 +730,7 @@ class AutoDetectWindow(QDialog):
         dialog = VictoryScreenDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.template is None:
             return
-        self._setup.add_screen(dialog.template, SCREEN_VICTORY)
+        self._setup.teach(dialog.template, SCREEN_VICTORY)
         self._update_victory_label()
 
     def _clear_victory_screens(self) -> None:
@@ -791,16 +791,16 @@ class AutoDetectWindow(QDialog):
         dialog = CalibrationDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.template is None:
             return
-        self._setup.add_screen(dialog.template)
+        self._setup.teach(dialog.template)  # turns detection on if it was off
         if self._mode_combo.currentData() == DETECTION_MODE_OFF:
-            self._mode_combo.setCurrentIndex(self._mode_combo.findData(DETECTION_MODE_TEMPLATE))
+            self._mode_combo.setCurrentIndex(self._mode_combo.findData(self._setup.mode))
         self._update_calibration_label()
 
     def _mark_health_bar(self, frame: np.ndarray) -> None:
         dialog = HealthBarDialog(frame, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.health_bar is None:
             return
-        self._setup.set_options(**dialog.health_bar.to_options())
+        self._setup.mark_health_bar(dialog.health_bar)
         self._update_health_label()
 
     def _health_from_recent_frame(self) -> None:

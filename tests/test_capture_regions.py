@@ -223,7 +223,7 @@ def test_a_taught_screen_counts_only_its_colour_through_the_app(fake_game, tmp_p
         x, y, w, h = WINDOW
         red = _sekiro_screen((25, 25, 200))
         taught = np.ascontiguousarray(red[y : y + h, x : x + w, 2::-1])  # BGRA -> RGB
-        DetectionSetup(db, game).save_death_screen(DeathTemplate.from_frame(taught, REGION))
+        DetectionSetup(db, game).teach(DeathTemplate.from_frame(taught, REGION))
 
         watch = DetectionSetup(db, game).watch()  # read back from the database
         assert watch.screen is not None and watch.screen.matcher is not None
