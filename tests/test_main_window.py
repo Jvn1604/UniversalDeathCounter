@@ -118,7 +118,7 @@ def test_log_mode_saves_and_starts_the_log_watcher(window, tmp_path) -> None:
     window._configure_detection()
     config = window._log_watcher._config
     assert config is not None and config.game_id == game_id
-    assert window._death_watcher._config is None  # no screen capture in log mode
+    assert window._death_watcher.config is None  # no screen capture in log mode
     window._detection_paused = True
     window._configure_detection()
     assert window._log_watcher._config is None

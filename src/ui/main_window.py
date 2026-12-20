@@ -1503,8 +1503,7 @@ class MainWindow(QMainWindow):
         game_id = self._counter_manager.current_game_id
         if game_id is None:
             return
-        if self._detection(game_id).set_threshold(self._threshold_slider.value() / 100):
-            self._configure_detection()
+        self._detection(game_id).set_threshold(self._threshold_slider.value() / 100)
 
     def _show_match_score(self, score: float) -> None:
         needed = self._threshold_slider.value()
@@ -2037,7 +2036,6 @@ class MainWindow(QMainWindow):
             return
         exe_path, title = choice
         self._detection(game_id).watch_console_window(exe_path, title)
-        self._configure_detection()
         self._refresh_console_page()
         self._explain_next_step(f"Auto-detect now watches \"{title}\".")
 
@@ -2093,7 +2091,6 @@ class MainWindow(QMainWindow):
             return
         self._save_obs_settings()
         self._detection(game_id).watch_obs(source)
-        self._configure_detection()
         self._refresh_console_page()
         self._explain_next_step(f"Auto-detect now reads \"{source}\" from OBS.")
 
@@ -2102,7 +2099,6 @@ class MainWindow(QMainWindow):
         if game_id is None:
             return
         self._detection(game_id).stop_console()
-        self._configure_detection()
         self._refresh_console_page()
 
     # Phone remote ------------------------------------------------------
@@ -2758,6 +2754,11 @@ class MainWindow(QMainWindow):
         """A game's detection setup (read fresh from the database)."""
         return DetectionSetup(self._database, game_id)
 
+    def _on_detection_changed(self, game_id: int) -> None:
+        """A game's detection setup changed: the current game's watchers follow it."""
+        if game_id == self._counter_manager.current_game_id:
+            self._configure_detection()
+
     def _configure_detection(self) -> None:
         """Point the screen and log watchers at the current game's detection config."""
         game_id = self._counter_manager.current_game_id
@@ -2892,7 +2893,6 @@ class MainWindow(QMainWindow):
         setup = self._detection(game_id)
         setup.teach(template)
         self._toast.say("Death screen saved: it counts deaths from now on", icon="camera")
-        self._configure_detection()
         # Watching a display or an OBS source needs no .exe: don't ask for one.
         if not setup.has_source:
             QMessageBox.information(
@@ -2944,7 +2944,6 @@ class MainWindow(QMainWindow):
             if front is not None and front != display:
                 # Two monitors: watch the one the game is on, not the one picked before.
                 setup.set_options(**{OPTION_SCREEN_DISPLAY: front})
-                self._configure_detection()
                 self._toast.say(f"Watching Display {front}, where your game is", icon="monitor")
                 display = front
             frame = capture_game_frame(exe_path, setup.window_title, display)
@@ -2958,7 +2957,6 @@ class MainWindow(QMainWindow):
             accepted = bar_dialog.exec() == HealthBarDialog.DialogCode.Accepted
             if accepted and bar_dialog.health_bar is not None:
                 setup.mark_health_bar(bar_dialog.health_bar)
-                self._configure_detection()
             return
         dialog = CalibrationDialog(frame, parent=self)
         if dialog.exec() != CalibrationDialog.DialogCode.Accepted or dialog.template is None:
@@ -2977,7 +2975,6 @@ class MainWindow(QMainWindow):
             self._detection(game_id).teach(dialog.template, SCREEN_VICTORY)
             if dialog.count_death:
                 self._defeat_current_boss(detected=False)
-            self._configure_detection()
             return
         self._save_death_template(game_id, dialog.template)
         if dialog.count_death:
@@ -3022,7 +3019,6 @@ class MainWindow(QMainWindow):
         """Set a game up for the way its deaths show, and open the next step."""
         setup = self._detection(game_id)
         setup.apply_method(method)
-        self._configure_detection()
         if method == DEATH_KEYS:
             self._show_page(_PAGE_COUNTER)
             self._toast.say(f"Press {self._increment_key()} (or your controller button) "
@@ -3117,7 +3113,6 @@ class MainWindow(QMainWindow):
 
     def _on_setup_applied(self, game: str) -> None:
         self._reload_bosses(self._counter_manager.current_game_id)
-        self._configure_detection()
         self._refresh_detection_page()
         self._toast.show_message(
             f"Using the {game} setup: deaths count by themselves now", seconds=6, icon="check"
@@ -3167,13 +3162,11 @@ class MainWindow(QMainWindow):
             setup.watch_game_window()
             if not setup.exe_path:
                 self._pick_game_exe(game_id)
-        self._configure_detection()
 
     def _on_watch_display_picked(self, _index: int) -> None:
         game_id = self._counter_manager.current_game_id
         if game_id is not None and self._watch_buttons.checkedId() == 1:
             self._watch_display(game_id, self._watch_display_combo.currentData() or 1)
-            self._configure_detection()
 
     def _pick_running_game_exe(self, game_id: int) -> None:
         picked = self._choose_running_game()
@@ -3181,7 +3174,6 @@ class MainWindow(QMainWindow):
             return
         if picked.use_display:
             self._watch_display(game_id, self._main_display())
-            self._configure_detection()
             self._refresh_detection_page()
         elif picked.window is not None:
             self._pick_game_exe(game_id, picked.window.exe_path)
@@ -3194,7 +3186,6 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self._detection(game_id).set_exe(str(Path(path)))
-        self._configure_detection()
 
     def _window_places(self) -> dict:
         return {self._overlay: SETTING_OVERLAY_GEOMETRY,
@@ -3964,6 +3955,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_overlay_state"):  # made with the overlay, after the first profile
             self._overlay_state.settings = opened.settings
         self._current_run = CurrentRun(opened.database, opened.settings)
+        opened.database.detection_listeners.append(self._on_detection_changed)
 
     @property
     def _speedrun(self) -> SpeedrunController | None:
@@ -4713,7 +4705,7 @@ class MainWindow(QMainWindow):
         )
         if dialog.exec() == AutoDetectWindow.DialogCode.Accepted:
             self._toast.say("Detection settings saved", icon="scan-eye")
-        self._configure_detection()
+        self._configure_detection()  # its death cooldown is an app setting, not the setup
 
     def _open_death_log(self) -> None:
         game_id = self._counter_manager.current_game_id

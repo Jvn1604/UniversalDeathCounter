@@ -139,10 +139,10 @@ def test_console_game_watches_the_picked_window(window, monkeypatch) -> None:
     assert row["exe_path"] == remote_play.exe_path and row["mode"] == DETECTION_MODE_TEMPLATE
     assert db.get_detection_options(game)[OPTION_WINDOW_TITLE] == "PS Remote Play"
     assert "is watching" in window._console_source.text()
-    config = window._death_watcher._config
+    config = window._death_watcher.config
     assert config is not None and config.window_title == "PS Remote Play"
 
     window._stop_console_window()
     assert db.get_game_detection(game)["exe_path"] is None
     assert OPTION_WINDOW_TITLE not in db.get_detection_options(game)
-    assert window._death_watcher._config is None
+    assert window._death_watcher.config is None

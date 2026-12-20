@@ -15,6 +15,8 @@ rows, and a copy could go stale when another window changes it.
 from __future__ import annotations
 
 import dataclasses
+import functools
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -80,12 +82,34 @@ class Watch:
     ask_capture_permission: bool = False  # macOS asks once for Screen Recording
 
 
+def _announces[Write: Callable[..., Any]](write: Write) -> Write:
+    """
+    A public write: once it is stored, the database's listeners hear the game
+    changed. Writes made inside it announce with it, once; a write that returns
+    False changed nothing and stays quiet.
+    """
+
+    @functools.wraps(write)
+    def announcing(self: DetectionSetup, *args: Any, **kwargs: Any) -> Any:
+        self._writing += 1
+        try:
+            result = write(self, *args, **kwargs)
+        finally:
+            self._writing -= 1
+        if not self._writing and result is not False:
+            self._db.detection_changed(self.game_id)
+        return result
+
+    return announcing  # type: ignore[return-value]
+
+
 class DetectionSetup:
     """The detection setup of one game, read from and written to ``database``."""
 
     def __init__(self, database: Database, game_id: int) -> None:
         self._db = database
         self.game_id = game_id
+        self._writing = 0  # public writes in progress (see _announces)
 
     # ---------------------------------------------------------------- reading
     def _row(self):
@@ -160,13 +184,16 @@ class DetectionSetup:
         return DEATH_KEYS if mode == DETECTION_MODE_OFF else DEATH_SCREEN
 
     # ---------------------------------------------------------------- writing
+    @_announces
     def set(self, exe_path: str | None, mode: str) -> None:
         """Set what program to follow (None: none) and the detection method."""
         self._db.set_game_detection(self.game_id, exe_path or None, mode)
 
+    @_announces
     def set_mode(self, mode: str) -> None:
         self.set(self.exe_path, mode)
 
+    @_announces
     def set_options(self, **options: Any) -> None:
         """Change some options (None removes one); the others stay."""
         self._db.update_detection_options(self.game_id, **options)
@@ -176,39 +203,47 @@ class DetectionSetup:
         mode = self.mode
         return DETECTION_MODE_TEMPLATE if mode in (DETECTION_MODE_OFF, DETECTION_MODE_LOG) else mode
 
+    @_announces
     def set_exe(self, exe_path: str) -> None:
         """Follow the game's .exe; detection turns on if it was off."""
         mode = self.mode
         self.set(exe_path, DETECTION_MODE_TEMPLATE if mode == DETECTION_MODE_OFF else mode)
 
+    @_announces
     def add_game_exe(self, exe_path: str, souls_preset: bool) -> None:
         """A game just added from its .exe: the Souls preset, or learn its death screen."""
         self.set(exe_path, DETECTION_MODE_SOULS if souls_preset else DETECTION_MODE_TEMPLATE)
 
+    @_announces
     def watch_display(self, display: int) -> None:
         """Watch a whole display instead of the game's window (detection on if it was off)."""
         self.set_options(**{OPTION_SCREEN_DISPLAY: display})
         self.set(self.exe_path, self._screen_mode())
 
+    @_announces
     def watch_game_window(self) -> None:
         """Back to the game's own window (a display is no longer watched)."""
         self.set_options(**{OPTION_SCREEN_DISPLAY: None})
 
+    @_announces
     def watch_console_window(self, exe_path: str, title: str) -> None:
         """A console game: watch another program's window (Remote Play, a capture viewer)."""
         self.set(exe_path, self._screen_mode())
         self.set_options(**{OPTION_WINDOW_TITLE: title, OPTION_OBS_SOURCE: None})
 
+    @_announces
     def watch_obs(self, source: str) -> None:
         """A console game with a capture card: read an OBS source."""
         self.set(None, self._screen_mode())
         self.set_options(**{OPTION_OBS_SOURCE: source, OPTION_WINDOW_TITLE: None})
 
+    @_announces
     def stop_console(self) -> None:
         """Stop watching a console window or OBS source."""
         self.set(None, self.mode)
         self.set_options(**{OPTION_WINDOW_TITLE: None, OPTION_OBS_SOURCE: None})
 
+    @_announces
     def set_threshold(self, value: float) -> bool:
         """How alike a screen must be to count; False if it didn't change."""
         if not self.exists or abs(self.threshold - value) < 0.005:
@@ -216,6 +251,7 @@ class DetectionSetup:
         self.set_options(**{OPTION_MATCH_THRESHOLD: value})
         return True
 
+    @_announces
     def teach(self, template: DeathTemplate, kind: str = SCREEN_DEATH) -> None:
         """
         Save one more screen of a kind (death, boss victory, pause/loading). A death
@@ -226,17 +262,21 @@ class DetectionSetup:
         if kind == SCREEN_DEATH and self.mode == DETECTION_MODE_OFF:
             self.set_mode(DETECTION_MODE_TEMPLATE)
 
+    @_announces
     def mark_health_bar(self, bar: HealthBar) -> None:
         """Where the health bar is and its full colour, marked by the player."""
         self.set_options(**bar.to_options())
 
+    @_announces
     def add_stored_screen(self, region: str, picture: bytes, kind: str = SCREEN_DEATH) -> None:
         """Save a screen already in its stored form (a ready-made setup)."""
         self._db.add_death_template(self.game_id, region, picture, kind)
 
+    @_announces
     def clear_screens(self, kind: str = SCREEN_DEATH) -> None:
         self._db.clear_death_templates(self.game_id, kind)
 
+    @_announces
     def apply_method(self, method: str) -> None:
         """Set the game up for how its deaths show (one of the DEATH_* choices)."""
         mode = {DEATH_HEALTH: DETECTION_MODE_HEALTH, DEATH_LOG: DETECTION_MODE_LOG,

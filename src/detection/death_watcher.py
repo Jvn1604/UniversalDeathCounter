@@ -153,6 +153,12 @@ class DeathWatcher(QObject):
             self._thread.join(timeout=2.0)
             self._thread = None
 
+    @property
+    def config(self) -> WatchConfig | None:
+        """What it watches now (None: nothing)."""
+        with self._lock:
+            return self._config
+
     def configure(self, config: WatchConfig | None, cooldown_seconds: float | None = None) -> None:
         """Replace what is being watched; ``None`` pauses detection."""
         with self._lock:

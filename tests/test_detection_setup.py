@@ -227,3 +227,49 @@ def test_the_threshold_saves_only_a_real_change(db, game) -> None:
     setup.set(EXE, DETECTION_MODE_TEMPLATE)
     assert setup.set_threshold(0.7) and setup.threshold == pytest.approx(0.7)
     assert not setup.set_threshold(0.701)
+
+
+# ---------------------------------------------------------------- announcing changes
+def test_every_write_announces_once_and_reads_never(db, game) -> None:
+    heard: list[int] = []
+    db.detection_listeners.append(heard.append)
+    setup = DetectionSetup(db, game)
+    frame = (np.random.default_rng(4).random((270, 480, 3)) * 255).astype("uint8")
+    template = DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2))
+    bar = HealthBar(region=(0.1, 0.9, 0.3, 0.02), color=(200, 30, 30), full_fraction=0.9)
+    writes = [
+        lambda: setup.set(EXE, "off"),
+        lambda: setup.set_mode(DETECTION_MODE_TEMPLATE),
+        lambda: setup.set_options(log_path="x.log"),
+        lambda: setup.set_exe(EXE),
+        lambda: setup.add_game_exe(EXE, souls_preset=False),
+        lambda: setup.set_threshold(0.7),
+        lambda: setup.teach(template),  # saves, and may turn detection on: once
+        lambda: setup.mark_health_bar(bar),
+        lambda: setup.add_stored_screen(template.region_json(), template.patch_bytes()),
+        lambda: setup.clear_screens(),
+        lambda: setup.apply_method(DEATH_SCREEN),
+        lambda: setup.watch_display(2),  # two writes inside: one announcement
+        lambda: setup.watch_game_window(),
+        lambda: setup.watch_console_window(EXE, "PS Remote Play"),
+        lambda: setup.watch_obs("Elgato"),
+        lambda: setup.stop_console(),
+    ]
+    for write in writes:
+        heard.clear()
+        write()
+        assert heard == [game]
+    heard.clear()
+    setup.set_threshold(0.7)  # unchanged: nothing to tell
+    reads = (setup.mode, setup.exe_path, setup.options, setup.has_source, setup.screens(),
+             setup.screen_count(), setup.watch(), setup.cooldown())
+    assert reads and heard == []
+
+
+def test_a_new_setup_is_told_about_too(db, game) -> None:
+    """Setups are made fresh everywhere: the database's listeners hear them all."""
+    heard: list[int] = []
+    db.detection_listeners.append(heard.append)
+    DetectionSetup(db, game).set_mode(DETECTION_MODE_SOULS)
+    DetectionSetup(db, game).set_mode(DETECTION_MODE_TEMPLATE)
+    assert heard == [game, game]

@@ -24,7 +24,7 @@ from __future__ import annotations
 import base64
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -76,6 +76,8 @@ class Database:
         # Settings are read all the time (every death, every look change) and
         # only change through set_setting: kept in memory after the first read.
         self._settings_cache: dict[str, str] | None = None
+        # Told the id of a game whose detection setup changed (DetectionSetup announces).
+        self.detection_listeners: list[Callable[[int], None]] = []
         self._create_schema()
         self._migrate_schema()
         self._create_indexes()
@@ -367,6 +369,11 @@ class Database:
         with self._cursor() as cursor:
             cursor.execute("SELECT * FROM game_detection WHERE game_id = ?", (game_id,))
             return cursor.fetchone()
+
+    def detection_changed(self, game_id: int) -> None:
+        """Tell the listeners a game's detection setup changed (after it is stored)."""
+        for listener in list(self.detection_listeners):
+            listener(game_id)
 
     def set_game_detection(self, game_id: int, exe_path: str | None, mode: str) -> None:
         """

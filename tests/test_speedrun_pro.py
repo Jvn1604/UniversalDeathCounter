@@ -399,7 +399,7 @@ def test_watching_starts_with_the_run(window) -> None:
     window._action_handlers["timer_split"]()
     assert window._timer_needs_watching(game_id) == detection_available()
     if detection_available():
-        config = window._death_watcher._config
+        config = window._death_watcher.config
         assert config is not None and config.watch_activity and config.matcher is None
 
 

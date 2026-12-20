@@ -7,6 +7,8 @@ them with these meanings.
 How one game's deaths are noticed: its detection method, what to watch, its
 options and its saved screens. Owned by `DetectionSetup` (`src/detection/setup.py`);
 nothing else reads or writes the stored rows.
+Every change is announced ("game X's setup changed"); when X is the current
+game, the window re-points the watchers, so no caller has to remember to.
 
 **Detection method** (*mode* in the database)
 The way auto-detect decides a death happened: a learned death screen
@@ -28,6 +30,11 @@ games through Remote Play or a capture viewer), or an OBS source.
 A small picture the app compares live frames against. Kinds: **death
 screen** (counts a death), **boss victory screen** (marks the boss
 defeated), **pause/loading screen** (stops the speedrun's game time).
+
+**Teach**
+Save a screen of one kind from a frame (`DetectionSetup.teach`), or mark the
+health bar (`mark_health_bar`). Teaching a death screen also turns detection on
+if it was off, at once, wherever it is taught.
 
 **Watch config**
 What the watchers are handed for the current game (`WatchConfig` for the

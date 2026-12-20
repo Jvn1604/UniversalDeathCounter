@@ -7,6 +7,9 @@ newest first. Downloads are on the
 ## [Unreleased]
 
 ### Fixed
+- **A screen taught in Set Up Detection counts straight away.** It used to wait
+  until the window was closed, and a death screen taught there from a file now
+  turns detection on the same way the hotkey and Capture Screen do.
 - **Boss victories are detected when watching a whole display or OBS.** A saved
   victory screen was only watched for in a game's own window, so console games
   and games watched on a display never marked a boss defeated.
