@@ -71,11 +71,17 @@ def test_pixel_box_covers_every_crop_exactly() -> None:
             assert crop_region(frame, region).min() == 1  # nothing outside the box is read
 
 
-def test_far_apart_regions_are_captured_separately() -> None:
+def test_regions_are_grabbed_in_the_least_time() -> None:
     souls = SoulsPresetMatcher().regions()
-    boxes = pixel_boxes(souls, 2560, 1440)
-    assert len(boxes) == 3  # middle band, top and bottom strips: not the whole height
+    # Band plus top and bottom strips: one 2.2 MP grab beats three (16.5 ms vs ~20 ms).
+    assert pixel_boxes(souls, 2560, 1440) == [pixel_box(souls, 2560, 1440)]
     assert pixel_boxes([REGION], 2560, 1440) == [pixel_box([REGION], 2560, 1440)]
+    corners = [(0.0, 0.0, 0.05, 0.05), (0.95, 0.95, 0.05, 0.05)]
+    assert len(pixel_boxes(corners, 2560, 1440)) == 2  # tiny, opposite corners: one each
+    near = [(0.70, 0.85, 0.10, 0.05), (0.82, 0.85, 0.10, 0.05), (0.0, 0.0, 0.05, 0.05)]
+    boxes = pixel_boxes(near, 2560, 1440)  # the two side by side merge, the corner doesn't
+    assert len(boxes) == 2 and pixel_box(near[:2], 2560, 1440) in boxes
+    assert pixel_boxes([], 2560, 1440) == [(0, 0, 2560, 1440)]
 
 
 def test_matchers_report_what_they_read() -> None:

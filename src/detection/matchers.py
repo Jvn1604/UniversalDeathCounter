@@ -111,17 +111,32 @@ def _area(box: tuple[int, int, int, int]) -> int:
     return (box[2] - box[0]) * (box[3] - box[1])
 
 
+# What one more grab costs, in pixels: on Windows a grab of any size takes about
+# 5.5 ms, and each extra megapixel about 4.4 ms more (measured at 2560x1440).
+# shortcut: measured on one PC, re-measure if grabs get a different backend.
+_GRAB_COST_PIXELS = 1_250_000
+
+
 def pixel_boxes(regions: list[Region], width: int, height: int) -> list[tuple[int, int, int, int]]:
     """
-    Boxes to capture so every region is covered: one box around all of them,
-    or one per region when that's clearly less screen (regions far apart,
-    like the Souls preset's middle band and top/bottom edges).
+    Boxes to capture so every region is covered, in the least capture time: a
+    box per region, merged while one bigger grab is cheaper than two (each grab
+    costs about as much as 1.25 megapixels on top of its size).
     """
-    separate = [pixel_box([region], width, height) for region in regions]
-    union = pixel_box(regions, width, height)
-    if len(separate) > 1 and sum(_area(b) for b in separate) < 0.8 * _area(union):
-        return separate
-    return [union]
+    boxes = [pixel_box([region], width, height) for region in regions]
+    while len(boxes) > 1:
+        best: tuple[int, int, int, tuple[int, int, int, int]] | None = None
+        for i, first in enumerate(boxes):
+            for j in range(i + 1, len(boxes)):
+                merged = _union([first, boxes[j]])
+                saving = _area(first) + _area(boxes[j]) + _GRAB_COST_PIXELS - _area(merged)
+                if saving > 0 and (best is None or saving > best[0]):
+                    best = (saving, i, j, merged)
+        if best is None:
+            break
+        _saving, i, j, merged = best
+        boxes = [box for k, box in enumerate(boxes) if k not in (i, j)] + [merged]
+    return boxes or [pixel_box([], width, height)]
 
 
 # ----------------------------------------------------------------
