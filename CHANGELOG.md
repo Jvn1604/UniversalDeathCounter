@@ -6,6 +6,8 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+## [3.0.5] - 2026-12-20
+
 ### Fixed
 - **A screen taught in Set Up Detection counts straight away.** It used to wait
   until the window was closed, and a death screen taught there from a file now
@@ -352,7 +354,8 @@ newest first. Downloads are on the
 - **Automatic death detection** from the screen, controller support, and the
   DUDC name.
 
-[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.5...HEAD
+[3.0.5]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.1...v3.0.5
 [3.0.1]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.20.0...v3.0.0
 [2.20.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.19.0...v2.20.0
