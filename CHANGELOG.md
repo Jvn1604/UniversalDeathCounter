@@ -7,6 +7,9 @@ newest first. Downloads are on the
 ## [Unreleased]
 
 ### Fixed
+- **Boss victories are detected when watching a whole display or OBS.** A saved
+  victory screen was only watched for in a game's own window, so console games
+  and games watched on a display never marked a boss defeated.
 - **A screenshot from another screen shape now counts deaths.** A death screen
   taught on a 16:9 screenshot missed every death on a 21:9 ultrawide (and the
   other way round). The app now keeps the screenshot's shape and also looks where

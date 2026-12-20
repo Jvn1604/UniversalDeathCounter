@@ -154,6 +154,24 @@ def test_victory_watching_follows_the_selected_boss(window) -> None:
     assert victory() is None
 
 
+def test_victory_is_watched_on_a_display_and_through_obs(window) -> None:
+    """Without an .exe (a whole display, a console through OBS) the banner still counts."""
+    from src.detection.setup import DetectionSetup
+
+    db = window._database
+    game_id, (margit, _, _) = _game_with_bosses(window)
+    db.add_death_template(game_id, *_template(pattern=1), SCREEN_VICTORY)
+    setup = DetectionSetup(db, game_id)
+    setup.set(None, setup.mode)  # a game with no .exe
+    setup.watch_display(2)
+    screen = setup.watch(boss_id=margit, can_capture=True).screen
+    assert screen is not None and screen.victory_matcher is not None
+    setup.watch_game_window()
+    setup.watch_obs("Elgato")
+    screen = setup.watch(boss_id=margit, can_capture=True).screen
+    assert not setup.exe_path and screen is not None and screen.victory_matcher is not None
+
+
 def test_capture_dialog_switches_to_victory(window) -> None:
     from src.ui.auto_detect_window import DeathScreenDialog
 

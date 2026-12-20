@@ -334,7 +334,7 @@ class DetectionSetup:
         """The saved victory screens to watch for, while an undefeated boss is selected."""
         if (
             boss_id is None
-            or not self.exe_path
+            or not self.has_source  # a display or an OBS source shows the banner too
             or paused
             or not can_capture
             or not Settings(self._db).get(SETTING_BOSS_DETECTION)
