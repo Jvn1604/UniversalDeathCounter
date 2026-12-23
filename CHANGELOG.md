@@ -6,6 +6,11 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+### Added
+- **A ready-made setup for WUCHANG: Fallen Feathers** in Detection → Setups Library.
+  It knows the red "You Have Fallen" mark over any scene, and leaves the similar
+  "Madness Descends" mark alone.
+
 ### Improved
 - **Death screens are found over any background.** When you teach a death screen,
   the app now also remembers the color of the death text or symbol. Wherever that
@@ -17,7 +22,8 @@ newest first. Downloads are on the
   Fallen Feathers, where the scene behind the death text changes every time, the app
   now also looks for the colored text a little around its spot and slightly bigger or
   smaller. That covers a window with a title bar, text that grows as it appears, and a
-  setup shared from another PC.
+  setup shared from another PC. It also works for marks with a rough, painted texture,
+  and when the same red looks a little more orange in one capture than in another.
 - **Much less memory while you play (Windows).** In the tray or behind a game, the app
   hands the memory it isn't using back to Windows. Nothing is unloaded or lost.
 - **About 2.5 MB smaller install.** Parts of the image-math library the app never uses

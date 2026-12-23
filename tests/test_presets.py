@@ -202,3 +202,24 @@ def test_the_library_window_applies_a_setup(window, monkeypatch) -> None:
     _wait_for(lambda: applied)
     assert applied == ["Lies of P"]
     assert len(window._database.get_death_templates(game)) == 1
+
+
+def test_a_screens_colors_travel_and_older_versions_can_read_the_rest(database) -> None:
+    height, width = 8, 96
+    colors = bytes(range(256)) * (height * width * 3 * 4 // 256)
+    picture = PATCH + bytes((200, 30, 25)) + colors
+    game = database.create_game("Wuchang")
+    database.set_game_detection(game, "w.exe", "template")
+    database.add_death_template(game, json.dumps([0.3, 0.4, 0.4, 0.1]), picture, SCREEN_DEATH)
+    preset = presets.export_preset(database, game)
+    (screen,) = preset["screens"]
+    assert base64.b64decode(screen["patch"]) == PATCH + bytes((200, 30, 25))  # as in 3.0.5
+    (screen,) = presets.parse_preset(json.dumps(preset).encode())["screens"]
+    assert base64.b64decode(screen["patch"]) == picture
+
+
+def test_a_damaged_saved_screen_is_not_shared(database) -> None:
+    game = _game_with_setup(database)
+    database.add_death_template(game, json.dumps([0.3, 0.4, 0.4, 0.1]), b"xx", SCREEN_DEATH)
+    with pytest.raises(presets.PresetError, match="damaged"):
+        presets.export_preset(database, game)

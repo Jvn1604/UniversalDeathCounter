@@ -4,7 +4,7 @@ Ready-made auto-detect setups that DUDC players can download in the app
 (**Detection → Setups Library**). Each `*.dudc.json` file is one game's
 setup:
 - the detection mode
-- the captured death, boss-victory and pause screens, as small grey patches
+- the captured death, boss-victory and pause screens, as small pictures
   placed by fractions of the window, so they work at any resolution
 - the game's boss list.
 

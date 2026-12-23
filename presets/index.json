@@ -10,6 +10,16 @@
    "mode": "template",
    "screens": 1,
    "author": "DePhantom"
+  },
+  {
+   "game": "WUCHANG: Fallen Feathers",
+   "file": "wuchang-fallen-feathers.dudc.json",
+   "exe_names": [
+    "Project_Plague-Win64-Shipping.exe"
+   ],
+   "mode": "template",
+   "screens": 1,
+   "author": "DePhantom"
   }
  ]
 }

@@ -252,7 +252,8 @@ def normalized_correlation(a: np.ndarray, b: np.ndarray) -> float:
 
 # A taught death screen only counts when its text is the same colour too: Sekiro
 # shows the same 死 in white while you can still resurrect and in red on a real death.
-_INK_TOLERANCE: float = 0.12  # max difference of each colour share (0-1)
+# The same red differs by 0.15 between captures of one game (WUCHANG); white by 0.3.
+_INK_TOLERANCE: float = 0.18  # max difference of each colour share (0-1)
 
 Ink = tuple[float, float, float]
 
@@ -415,8 +416,9 @@ def mark_mask(color: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
     """
     The death mark in a taught color patch: ``(mask, its color)``. The player
     selects around the text, so the selection's edge is scene; the mark's color
-    is the one far commoner inside than on that edge. None when there's no such
-    color (text cut by the selection, or the scene shares the text's color).
+    is the one that's commoner inside than on that edge and stands out from it.
+    None when there's no such color (text cut by the selection, or the scene
+    shares the text's color).
     """
     import numpy as np
     bins = (np.clip(color, 0, 255) // 32).astype(np.int64)
@@ -425,8 +427,13 @@ def mark_mask(color: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
     edge[2:-2, 2:-2] = False
     inside = np.bincount(keys[~edge], minlength=512) / max(int((~edge).sum()), 1)
     outside = np.bincount(keys[edge], minlength=512) / max(int(edge.sum()), 1)
-    best = int(np.argmax(inside - outside))
+    # Weighed by how much each color stands out from the edge: a textured mark
+    # is many shades, each rarer than the dark scene between its strokes.
+    shades = np.stack([np.arange(512) // 64, np.arange(512) // 8 % 8, np.arange(512) % 8], 1) * 32
+    contrast = np.sqrt(((shades + 16 - np.median(color[edge], axis=0)) ** 2).sum(axis=1))
+    best = int(np.argmax((inside - outside) * contrast))
     mark_color = color[keys == best].mean(axis=0)
+    mark_color = color[_near(color, mark_color)].mean(axis=0)  # the middle of its shades
     # Only near-pure pixels: a stroke's edge pixels are part scene.
     mask = _near(color, mark_color, _MARK_DISTANCE / 2)
     mask[edge] = False
