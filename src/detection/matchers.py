@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import json
 import struct
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
@@ -484,6 +484,7 @@ class TemplateMatcher:
         self._template = template
         self._threshold = threshold
         self._shifted = threshold + SHIFTED_MATCH_THRESHOLD - TEMPLATE_MATCH_THRESHOLD
+        import numpy as np
         height, width = template.patch.shape
         self._half = resize_area(template.patch, max(height // 2, 4), max(width // 2, 4))
         found = mark_mask(template.color) if template.color is not None else None
@@ -496,6 +497,12 @@ class TemplateMatcher:
             # Around the mark (past its blended edge pixels): the scene, which
             # must not share the mark's color.
             self._ring = _grow(mask, 3) & ~_grow(mask, 1)
+            # At the patch's size, to look for the mark around its spot: the
+            # share of the mark showing its color, less the share around it.
+            on = resize_area(self._mask.astype(np.float32), height, width)
+            around = resize_area(self._ring.astype(np.float32), height, width)
+            self._mark_kernel = on / on.sum() - around / max(float(around.sum()), 1.0)
+            self._half_mark = resize_area(on * 255, *self._half.shape)
 
     def _spots(self, aspect: float | None) -> list[Region]:
         """Where the text can be on a frame of this shape (width / height)."""
@@ -535,7 +542,10 @@ class TemplateMatcher:
         # Another scene behind the text changes the shape: look for the text's
         # own pixels, in its own colour.
         mark = self._mark_score(shrink_rgb(crop_region(frame, region), *self._mask.shape))
-        return mark >= self._threshold, max(mark, score)
+        if mark >= self._threshold:
+            return True, mark
+        mark = max(mark, self._search_mark(frame, region))
+        return mark >= self._shifted, max(mark, score)
 
     def _match_shape(
         self, frame: np.ndarray, region: Region, patch: np.ndarray
@@ -568,13 +578,54 @@ class TemplateMatcher:
         hits = float(_near(live, mark * gain).mean())
         return hits * (1.0 - float(_near(around, mark * gain).mean()))
 
-    def _search(self, frame: np.ndarray, region: Region) -> float:
-        """Best score around ``region``: coarse at half size, then exact where it peaks."""
+    def _search_mark(self, frame: np.ndarray, region: Region) -> float:
+        """Best mark score around ``region`` (0: nowhere its color fits)."""
         import numpy as np
+        th, tw = self._template.patch.shape
+        mark = self._mark_color
+        energy = max(float(mark @ mark), 1.0)
+        height, width = self._mask.shape
+        best = 0.0
+        for area, px, py, out_h, out_w in self._areas(frame, region):
+            # Single pixels, not averages: enough to find the spot, and far cheaper.
+            rows = np.minimum(((np.arange(out_h) + 0.5) * py).astype(int), area.shape[0] - 1)
+            cols = np.minimum(((np.arange(out_w) + 0.5) * px).astype(int), area.shape[1] - 1)
+            colors = area[np.ix_(rows, cols)][..., :3].astype(np.float32)
+            # Each pixel at its own brightness of the mark's color (a fade-in).
+            gain = np.clip(colors @ mark / energy, 0.4, 1.3)[..., None]
+            near = _near(colors, mark * gain).astype(np.float32)
+            if near.sum() * COLOR_SCALE ** 2 < self._mask.sum() / 2:
+                continue  # hardly any of that color here: most frames stop at this
+            # Coarse at half size, then exact within two pixels of the best fit.
+            half = resize_area(near * 255, out_h // 2, out_w // 2)
+            scores = _ncc_map(half, self._half_mark)
+            row, col = np.unravel_index(int(scores.argmax()), scores.shape)
+            r0, c0 = max(row * 2 - 2, 0), max(col * 2 - 2, 0)
+            window = near[r0: r0 + th + 4, c0: c0 + tw + 4]
+            fits = np.einsum("ijkl,kl->ij", np.lib.stride_tricks.sliding_window_view(
+                window, (th, tw)), self._mark_kernel)
+            row, col = np.unravel_index(int(fits.argmax()), fits.shape)
+            if float(fits.max()) < self._shifted - 0.25:
+                continue  # too far off for the exact score, which costs more
+            colors = shrink_rgb(area, out_h * COLOR_SCALE, out_w * COLOR_SCALE)
+            top, left = (row + r0) * COLOR_SCALE, (col + c0) * COLOR_SCALE
+            for y in range(max(top - 1, 0), min(top + 2, colors.shape[0] - height + 1)):
+                for x in range(max(left - 1, 0), min(left + 2, colors.shape[1] - width + 1)):
+                    best = max(best, self._mark_score(colors[y: y + height, x: x + width]))
+            if best >= self._shifted:
+                break
+        return best
+
+    def _areas(
+        self, frame: np.ndarray, region: Region
+    ) -> Iterator[tuple[np.ndarray, float, float, int, int]]:
+        """
+        Where to look around ``region``, per size: the pixels, how many of them make
+        one template pixel (across, down), and the area's (height, width) in those.
+        """
         frame_h, frame_w = frame.shape[:2]
         x, y, w, h = region
         th, tw = self._template.patch.shape
-        best = 0.0
         for scale in SEARCH_SCALES:
             # Frame pixels per template pixel, at this size.
             px = w * scale * frame_w / tw
@@ -591,7 +642,14 @@ class TemplateMatcher:
             out_w, out_h = round((right - left) / px), round((bottom - top) / py)
             if out_w < tw or out_h < th:
                 continue
-            area = frame[top:bottom, left:right]
+            yield frame[top:bottom, left:right], px, py, out_h, out_w
+
+    def _search(self, frame: np.ndarray, region: Region) -> float:
+        """Best score around ``region``: coarse at half size, then exact where it peaks."""
+        import numpy as np
+        th, tw = self._template.patch.shape
+        best = 0.0
+        for area, _px, _py, out_h, out_w in self._areas(frame, region):
             # Coarse: half-size template every half-size pixel (2 template pixels).
             coarse = shrink_gray(area, max(out_h // 2, 1), max(out_w // 2, 1))
             scores = _ncc_map(coarse, self._half)

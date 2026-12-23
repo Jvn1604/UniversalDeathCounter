@@ -13,6 +13,11 @@ newest first. Downloads are on the
   the scene behind it looks, even with no dark band behind the text and during a
   fade-in. Teach your death screen again to get this. Screens taught before this
   update keep working as they did.
+- **...even when the text isn't exactly where you taught it.** For games like WUCHANG:
+  Fallen Feathers, where the scene behind the death text changes every time, the app
+  now also looks for the colored text a little around its spot and slightly bigger or
+  smaller. That covers a window with a title bar, text that grows as it appears, and a
+  setup shared from another PC.
 - **Much less memory while you play (Windows).** In the tray or behind a game, the app
   hands the memory it isn't using back to Windows. Nothing is unloaded or lost.
 - **About 2.5 MB smaller install.** Parts of the image-math library the app never uses
