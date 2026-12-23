@@ -15,7 +15,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_DESIGN_WORD,
 )
 
-_DRAWN = ("seal", "neon", "tombstone", "banner", "hud", "ghost")
+_DRAWN = ("seal", "neon", "tombstone", "banner", "hud")
 
 
 def _draw(design: str, style: DesignStyle) -> QImage:
@@ -101,9 +101,9 @@ def test_a_design_follows_number_size_and_opacity() -> None:
     overlay.resize(500, 160)  # dragged by hand: kept while Number size stays
     overlay.apply_display_settings(Settings({**settings, "overlay_font_size": "48"}))
     assert overlay.width() == 500
-    solid = overlay._design_pixmap().toImage()
+    solid = overlay.grab().toImage()
     overlay.apply_display_settings(Settings(
         {**settings, "overlay_font_size": "48", "overlay_opacity": "0.3"}))
-    faded = overlay._design_pixmap().toImage()
+    faded = overlay.grab().toImage()
     point = (solid.width() // 2, solid.height() // 2)
     assert faded.pixelColor(*point).alpha() < solid.pixelColor(*point).alpha()

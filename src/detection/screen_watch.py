@@ -87,6 +87,9 @@ class WatchConfig:
     screen_display: int = 0
     # Death screens only: log near misses against this threshold. 0 = don't.
     match_threshold: float = 0.0
+    # Health bars: no death checks while another window is in front of the
+    # game (it covers the bar, which then reads as empty).
+    only_in_front: bool = False
 
 
 # Why a look found no frame (see :meth:`ScreenWatch.missing`).
@@ -195,7 +198,10 @@ class ScreenWatch:
                 look.activity = self._changed(ACTIVITY_PLAYING)
 
         if config.matcher is not None:
-            matched, score = config.matcher.match(frame)
+            if config.only_in_front and not foreground:
+                matched, score = False, 0.0
+            else:
+                matched, score = config.matcher.match(frame)
             if now >= self._next_score:
                 self._next_score = now + SCORE_INTERVAL
                 look.score = score

@@ -130,6 +130,22 @@ class ProfileManager:
         self._save_registry()
         logger.info("Active profile set to '%s'", name)
 
+    def rename_profile(self, name: str, new_name: str) -> None:
+        """
+        Give a profile another name (its database file stays the same one).
+
+        Raises:
+            ValueError: The Default profile, an unknown one, or a name in use.
+        """
+        profiles = self._registry["profiles"]
+        if name == DEFAULT_PROFILE_NAME or name not in profiles or new_name in profiles:
+            raise ValueError(f"Can't rename the profile '{name}' to '{new_name}'.")
+        profiles[new_name] = profiles.pop(name)
+        if self._registry.get("active") == name:
+            self._registry["active"] = new_name
+        self._save_registry()
+        logger.info("Renamed profile '%s' to '%s'", name, new_name)
+
     def delete_profile(self, name: str, delete_file: bool = True) -> None:
         """
         Remove a profile from the registry (optionally deleting its DB file).

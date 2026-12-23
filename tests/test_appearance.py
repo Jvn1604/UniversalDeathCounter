@@ -105,8 +105,8 @@ def test_overlay_applies_font_colors_image_and_outline(tmp_path) -> None:
         }
     ))
     assert overlay._bg_image is not None
-    assert overlay._corner_radius == 30
-    assert overlay._card_color == QColor("#223344")
+    assert overlay.look.corner_radius == 30
+    assert overlay.look.card_color == "#223344"
     assert 'font-family: "Consolas";' in overlay._death_label.styleSheet()
     assert "#ffcc00" in overlay._game_label.styleSheet()
     assert overlay._death_label.graphicsEffect() is not None
@@ -116,7 +116,7 @@ def test_overlay_applies_font_colors_image_and_outline(tmp_path) -> None:
     overlay.apply_display_settings(
         Settings({"overlay_text_outline": "false", "overlay_card_color": "bad"}))
     assert overlay._death_label.graphicsEffect() is None
-    assert overlay._card_color == QColor("#141416")  # invalid color → default
+    assert overlay.look.card_color == "#141416"  # invalid color → default
     overlay.close()
 
 

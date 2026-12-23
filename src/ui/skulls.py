@@ -76,8 +76,11 @@ def next_tier(deaths: int) -> tuple[Tier | None, float]:
     return TIERS[index + 1], (max(deaths, 0) - low) / (high - low)
 
 
+SKULL_BODY = "#ececf1"
+
+
 def skull_pixmap(
-    deaths: int, size: int, color: str = "#ececf1", accent: str = "#ff3d55", ratio: float = 1.0
+    deaths: int, size: int, color: str = SKULL_BODY, accent: str = "#ff3d55", ratio: float = 1.0
 ) -> QPixmap:
     """The badge for a death count, ``size`` logical pixels square."""
     return _pixmap(tier_index(deaths), size, color, accent, round(ratio * 4) / 4)

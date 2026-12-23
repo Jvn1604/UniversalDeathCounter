@@ -29,7 +29,7 @@ def test_themes_name_one_font_at_a_time() -> None:
 # Characters drawn on purpose with a font that has them, and text that never
 # shows in the app (web pages, comments).
 _ALLOWED = {
-    "src/overlay/designs.py": "死",  # the Kanji Seal, in a Japanese font
+    "src/overlay/designs/seal.py": "死",  # the Kanji Seal, in a Japanese font
     "src/detection/matchers.py": "死",  # a docstring
     "src/hotkeys/mac_hotkeys.py": "⌘",  # macOS labels, in the Mac's font
 }

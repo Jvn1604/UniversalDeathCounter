@@ -413,7 +413,6 @@ class AutoDetectWindow(QDialog):
         self._setup = DetectionSetup(database, game_id)
         self._recent_frames = recent_frames
         self.setWindowTitle(f"Set Up Detection: {game_name}")
-        self.setMinimumWidth(560)
         self._build_ui()
         self._load_current_values()
         guard_wheel(self)

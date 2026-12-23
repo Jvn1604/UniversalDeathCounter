@@ -145,6 +145,7 @@ def test_obs_setup_browser_source_turns_it_on(window) -> None:
 def test_a_second_copy_never_shares_the_stream_port() -> None:
     from PySide6.QtWidgets import QApplication
 
+    from src.overlay.look import OverlayLook
     from src.utils.stream_overlay import StreamOverlay
 
     QApplication.instance() or QApplication([])
@@ -153,8 +154,8 @@ def test_a_second_copy_never_shares_the_stream_port() -> None:
         first.start()
         second.start(port=int(first.url().rsplit(":", 1)[1].strip("/")))
         assert first.url() != second.url()  # the taken port is skipped, not shared
-        first.set_state({"active": True, "number": 1})
-        second.set_state({"active": True, "number": 2})
+        first.show(OverlayLook(number=1), True)
+        second.show(OverlayLook(number=2), True)
         for overlay, number in ((first, 1), (second, 2)):
             with urllib.request.urlopen(overlay.url() + "state", timeout=5) as response:
                 assert json.loads(response.read())["number"] == number
@@ -271,13 +272,14 @@ def test_the_stream_page_answers_only_this_pc() -> None:
 
     from PySide6.QtWidgets import QApplication
 
+    from src.overlay.look import OverlayLook
     from src.utils.stream_overlay import StreamOverlay
 
     QApplication.instance() or QApplication([])
     overlay = StreamOverlay()
     try:
         overlay.start()
-        overlay.set_state({"active": True, "number": 3})
+        overlay.show(OverlayLook(number=3), True)
         with urllib.request.urlopen(overlay.url() + "state", timeout=5) as response:
             assert json.loads(response.read())["number"] == 3
         port = overlay.url().rsplit(":", 1)[1].strip("/")

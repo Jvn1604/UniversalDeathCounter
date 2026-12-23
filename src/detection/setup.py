@@ -383,7 +383,7 @@ class DetectionSetup:
         hotkey = Settings(self._db).get(SETTING_HOTKEY_CALIBRATE).upper()
         return WatchConfig(
             game_id=self.game_id, exe_path=exe_path, matcher=matcher,
-            required_frames=HealthBarMatcher.REQUIRED_FRAMES,
+            required_frames=HealthBarMatcher.REQUIRED_FRAMES, only_in_front=True,
             setup_hint=f"at full health, press {hotkey} to mark your health bar",
         )
 

@@ -8,7 +8,6 @@ system into the primary user-facing UI.
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 import tempfile
@@ -20,10 +19,8 @@ from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import (
-    QBuffer,
     QByteArray,
     QEvent,
-    QIODevice,
     QObject,
     QPoint,
     QPointF,
@@ -82,6 +79,7 @@ from src.core.controls import RUN_ONLY_ACTIONS, Controls
 from src.core.counter_manager import COUNTER_CAPTIONS, CounterSnapshot
 from src.core.current_run import Acted, CurrentRun
 from src.core.game_launch import decide_launch
+from src.core.saved_progress import LoadFailed, SavedProgress
 from src.core.settings import ARTWORK_MISSING, ARTWORK_PATH, Settings
 from src.core.speedrun import (
     AHEAD,
@@ -129,11 +127,16 @@ from src.hotkeys.gamepad import GamepadManager, combo_label
 from src.hotkeys.hotkey_manager import HotkeyManager
 from src.overlay.capture_window import available_screen_rects
 from src.overlay.designs import DESIGNS
-from src.overlay.designs import render_png as render_design_png
 from src.overlay.overlay_window import OverlayWindow
 from src.overlay.state import OFF as OVERLAY_OFF
 from src.overlay.state import OverlayState
-from src.themes.theme_manager import active_theme, apply_theme, outdated_themes, theme_info
+from src.themes.theme_manager import (
+    active_theme,
+    apply_theme,
+    install_theme,
+    outdated_themes,
+    theme_info,
+)
 from src.ui import dashboard, icons
 from src.ui.about_window import AboutWindow
 from src.ui.add_game_wizard import (
@@ -176,9 +179,7 @@ from src.ui.obs_guide_window import ObsGuideWindow
 from src.ui.report_window import ErrorLogWindow, ProblemCounter, ReportBugDialog
 from src.ui.session_history_window import SessionHistoryWindow
 from src.ui.settings_window import SettingsWindow
-from src.ui.skulls import skull_pixmap
 from src.ui.statistics_window import StatisticsWindow
-from src.ui.theme_picker import ThemeDownload
 from src.ui.timer_window import RunHistoryDialog, SplitsDialog, TimerWindow
 from src.ui.whats_new_window import WhatsNewWindow
 from src.ui.widgets import (
@@ -283,8 +284,10 @@ from src.utils.constants import (
     SETTING_WELCOME_SHOWN,
 )
 from src.utils.exporters import write_csv_summary
+from src.utils.extras import ExtraDownload
 from src.utils.game_templates import add_template_bosses, get_template, get_template_names
 from src.utils.logger import get_logger
+from src.utils.memory import trim_idle_memory
 from src.utils.phone_remote import ACTIONS as PHONE_ACTIONS
 from src.utils.phone_remote import PhoneRemote, new_key
 from src.utils.platform_info import IS_WINDOWS, program_file_filter
@@ -400,7 +403,7 @@ _MODE_NAMES = {
 class _BackgroundHost(QWidget):
     """
     Central widget that paints what's behind the see-through panels: the
-    player's background image, or the theme's soft colored glow (Glass, Clay).
+    player's background image, or the theme's soft colored glow (Synthwave, Bonfire).
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -489,14 +492,12 @@ class MainWindow(QMainWindow):
         self._overlay.menu_requested.connect(self._overlay_context_menu)
         self._overlay_state = OverlayState(self._overlay, self._prefs)  # on, behind or off
         self._stream = StreamOverlay(self)
-        self._stream_skull_key = ""
         self._wanted_places: dict = {}  # window -> its saved place, while that display is away
         self._app_placed: dict = {}  # window -> geometry the app gave it (not the player)
         self._place_save = QTimer(self)
         self._place_save.setSingleShot(True)
         self._place_save.setInterval(800)
         self._place_save.timeout.connect(self._remember_window_places)
-        self._stream_frame_key = ""  # the drawn design last sent to the stream page
         self._last_snapshot: CounterSnapshot | None = None
         self._overlay.settings_requested.connect(self._open_overlay_settings)
         self._mini = MiniWindow()
@@ -557,7 +558,6 @@ class MainWindow(QMainWindow):
         self._autosave_timer.setInterval(_AUTOSAVE_MS)
         self._autosave_timer.timeout.connect(self._autosave)
         self._autosave_timer.start()
-        self._last_progress_save = ""  # skip rewriting an unchanged auto-save
         # A full save file shortly after any change (deaths are saved instantly anyway).
         self._progress_soon = QTimer(self)
         self._progress_soon.setSingleShot(True)
@@ -567,6 +567,11 @@ class MainWindow(QMainWindow):
         self._progress_timer.setInterval(_PROGRESS_SAVE_MS)
         self._progress_timer.timeout.connect(self._write_progress_autosave)
         self._progress_timer.start()
+        # Detection loads long after the start: look again every minute.
+        self._trim_timer = QTimer(self)
+        self._trim_timer.setInterval(60_000)
+        self._trim_timer.timeout.connect(self._trim_when_idle)
+        self._trim_timer.start()
         # Windows shutting down or logging off (the app in the tray): save first.
         QGuiApplication.instance().commitDataRequest.connect(
             lambda _manager: self._write_progress_autosave()
@@ -594,7 +599,7 @@ class MainWindow(QMainWindow):
             ))
         self._recovery_timer.start(0)
         self._maybe_check_updates()
-        self._refresh_downloaded_themes()
+        self._refresh_extras()
         if (self._prefs.get(SETTING_PHONE_REMOTE)
                 and self._feature_on(SETTING_FEATURE_CONSOLE)):
             self._set_phone_remote(True)
@@ -2388,7 +2393,9 @@ class MainWindow(QMainWindow):
         if totals:
             worst = max(totals, key=lambda row: row["total"])
             tiles["worst"].set_value(f"{worst['total']}", tooltip=worst["name"])
-            tiles["worst"].caption.setText(f"MOST DEATHS: {worst['name'].upper()[:22]}")
+            name = worst["name"].upper()
+            name = name if len(name) <= 22 else name[:21].rstrip() + "…"
+            tiles["worst"].caption.setText(f"MOST DEATHS: {name}")
         else:
             tiles["worst"].set_value("–")
             tiles["worst"].caption.setText("MOST DEATHS ON")
@@ -3297,18 +3304,18 @@ class MainWindow(QMainWindow):
         """Show unsaved Settings changes ({} = back to the saved look)."""
         self._apply_appearance(Settings({**self._prefs.stored(), **values}))
 
-    def _refresh_downloaded_themes(self) -> None:
-        """After an app update, fetch this version's copy of downloaded themes (quietly)."""
-        self._theme_downloads = []
+    def _refresh_extras(self) -> None:
+        """After an app update, fetch this version's copy of downloaded extras (quietly)."""
+        self._extra_downloads = []
         for name in outdated_themes():
-            download = ThemeDownload(name)
+            download = ExtraDownload(name, install_theme)
             download.finished.connect(self._on_theme_refreshed)
-            self._theme_downloads.append(download)
+            self._extra_downloads.append(download)
             download.start()
 
     def _on_theme_refreshed(self, name: str, error: str) -> None:
         if error:
-            logger.info("Couldn't refresh theme '%s': %s", name, error)
+            logger.info("Couldn't refresh '%s': %s", name, error)
         elif self._prefs.get(SETTING_THEME) == name:
             # Only the look: the windows stay where the player has them now.
             self._apply_appearance(self._prefs)
@@ -3844,11 +3851,13 @@ class MainWindow(QMainWindow):
         )
         if not ok or not name.strip() or name.strip() == self._game_combo.currentText():
             return
+        before = self._game_names()
         try:
             self._database.rename_game(game_id, name.strip())
         except (ValueError, sqlite3.Error) as exc:
             QMessageBox.warning(self, "Couldn't Rename", f"{exc}\n\nIs the name already used?")
             return
+        self._follow_game(before, game_id)
         self._reload_games(select_game_id=game_id)
         self._toast.say(f"Game renamed to {name.strip()}", icon="pencil")
 
@@ -3912,6 +3921,15 @@ class MainWindow(QMainWindow):
         self._toast.say(f"{target} has its own profile now (top right)", icon="users")
         return new_id
 
+    def _game_names(self) -> set[str]:
+        return {str(g["name"]) for g in self._database.get_games()}
+
+    def _follow_game(self, before: set[str], game_id: int | None) -> None:
+        """The profile's game may have another name now: the profile gets it too."""
+        if self._profiles.follow_game(self._database, before, game_id):
+            self._update_window_title()
+            self._rebuild_profile_menu()
+
     def _in_progress(self, game_id: int) -> tuple[str | None, dict | None]:
         """The session start and speedrun run in progress for this game, to carry on."""
         session_start = (
@@ -3945,6 +3963,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_overlay_state"):  # made with the overlay, after the first profile
             self._overlay_state.settings = opened.settings
         self._current_run = CurrentRun(opened.database, opened.settings)
+        self._saved_progress = SavedProgress(opened.database, opened.sessions, self._current_run)
         opened.database.detection_listeners.append(self._on_detection_changed)
 
     @property
@@ -3969,7 +3988,6 @@ class MainWindow(QMainWindow):
         self._open_profile()
         game_profiles.apply_settings(self._database, carried)
         self._running_game_ids = set()  # this profile's games: seen afresh
-        self._last_progress_save = ""
         self._artwork.clear()
         if self._settings is not None:  # it holds the old profile's database
             self._settings.setParent(None)
@@ -4412,27 +4430,7 @@ class MainWindow(QMainWindow):
 
     def _push_stream_state(self) -> None:
         """What the OBS page shows: the overlay window's content and look."""
-        if not self._stream.running:
-            return
-        look = self._overlay.look
-        state = look.stream_state(self._overlay_active())
-        skull_png = None
-        if state["skull"] != self._stream_skull_key:
-            self._stream_skull_key = state["skull"]
-            art = skull_pixmap(look.number, look.skull_px, "#ececf1", look.text_color, 2.0)
-            data = QByteArray()
-            buffer = QBuffer(data)
-            buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-            art.toImage().save(buffer, "PNG")
-            skull_png = bytes(data)
-        frame_png = None
-        if state["frame"] and state["frame"] != self._stream_frame_key:
-            self._stream_frame_key = state["frame"]
-            frame_png = render_design_png(
-                look.design, look.count_style.word, look.number,
-                skull=look.show_skull, style=look.design_style,
-            )
-        self._stream.set_state(state, skull_png, frame_png)
+        self._stream.show(self._overlay.look, self._overlay_active())
 
     def _on_overlay_shown(self, visible: bool) -> None:
         on = visible or self._overlay_state.behind
@@ -4484,55 +4482,33 @@ class MainWindow(QMainWindow):
     # ----------------------------------------------------------------
     # File menu actions
     # ----------------------------------------------------------------
-    def _save_data(self) -> dict:
-        """Everything (a full backup) plus the game, session and run in progress."""
-        data = self._database.export_data()
-        game_id = self._counter_manager.current_game_id
-        game = self._database.get_game(game_id) if game_id is not None else None
-        if game is not None:
-            run = self._current_run.snapshot_of(game_id)
-            data[save_files.RESUME_KEY] = {
-                "game_id": game_id,
-                "game_name": game["name"],
-                "session_id": self._session_manager.current_session_id,
-                "session_deaths": self._session_manager.get_session_deaths(),
-                "run": run,
-                "saved_at": datetime.now().isoformat(timespec="seconds"),
-            }
-        return data
-
     def _write_progress_autosave(self) -> Path | None:
         """Rewrite the auto-save (unless nothing changed); returns its path."""
-        if self._closed or not self._database.get_games():
+        if self._closed:
             return None
-        path = save_files.autosave_path(self._database.path)
-        data = self._save_data()
-        resume = data.get(save_files.RESUME_KEY)
-        stamp = json.dumps({**data, save_files.RESUME_KEY: {**resume, "saved_at": ""}}
-                           if resume else data, sort_keys=True)
-        if stamp == self._last_progress_save and path.exists():
-            self._saved_label.setText(f"Saved, up to date ({datetime.now():%H:%M})")
-            return path
         try:
-            save_files.write_save(path, data)
+            saved = self._saved_progress.autosave(self._counter_manager.current_game_id)
         except OSError as exc:
             logger.warning("Auto-save failed: %s", exc)
             self._saved_label.setText("Auto-save failed: trying again soon")
             self._note(f"Auto-save failed ({exc}). Trying again soon.", "save")
             self._progress_soon.start()
             return None
-        self._last_progress_save = stamp
-        self._saved_label.setText(f"Auto-saved {datetime.now():%H:%M}")
-        return path
+        if saved is None:
+            return None
+        now = f"{datetime.now():%H:%M}"
+        self._saved_label.setText(
+            f"Auto-saved {now}" if saved.written else f"Saved, up to date ({now})")
+        return saved.path
 
     def _open_saves_folder(self) -> None:
-        folder = save_files.saves_folder(self._database.path)
+        folder = self._saved_progress.folder
         folder.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def _save_progress(self) -> None:
         """Save Progress (Ctrl+S): a save file to load later and carry on."""
-        folder = save_files.saves_folder(self._database.path)
+        folder = self._saved_progress.folder
         folder.mkdir(parents=True, exist_ok=True)
         path, _ = QFileDialog.getSaveFileName(
             self, "Save Progress", str(folder / save_files.manual_save_name()),
@@ -4541,7 +4517,7 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
-            save_files.write_save(Path(path), self._save_data())
+            self._saved_progress.save(Path(path), self._counter_manager.current_game_id)
         except OSError as exc:
             QMessageBox.warning(self, "Save Failed", str(exc))
             return
@@ -4554,7 +4530,7 @@ class MainWindow(QMainWindow):
 
     def _load_save(self) -> None:
         """Load a save (or an older backup) and resume its session and run."""
-        folder = save_files.saves_folder(self._database.path)
+        folder = self._saved_progress.folder
         path, _ = QFileDialog.getOpenFileName(
             self, "Load Save", str(folder if folder.exists() else ""),
             "DUDC Saves (*.json)",
@@ -4583,50 +4559,32 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() not in (replace, add):
             return
-        mode = "replace" if box.clickedButton() is replace else "merge"
-        self._apply_save(data, mode)
+        self._apply_save(data, replace=box.clickedButton() is replace)
 
-    def _apply_save(self, data: dict, mode: str) -> None:
-        if mode == "replace" and self._database.get_games():
-            before = save_files.saves_folder(self._database.path) / (
-                f"before loading {datetime.now():%Y-%m-%d %H%M%S}.json"
-            )
-            try:
-                save_files.write_save(before, self._save_data())
-            except OSError as exc:
-                QMessageBox.warning(self, "Load Failed", f"Couldn't save your data first: {exc}")
-                return
-        # Whatever is going on now belongs to the data being replaced or set aside.
-        self._end_speedrun()
-        self._session_manager.end_current_session()
+    def _apply_save(self, data: dict, replace: bool) -> None:
+        before = self._game_names()
         try:
-            ids = self._database.import_data(data, mode=mode)
-        except (ValueError, KeyError, TypeError, sqlite3.Error) as exc:
-            QMessageBox.warning(self, "Load Failed", str(exc))
+            loaded = self._saved_progress.load(
+                data, self._counter_manager.current_game_id, replace)
+        except LoadFailed as exc:
+            QMessageBox.warning(self, "Load Failed", f"{exc} Your own games are unchanged.")
             self._reload_games()
             return
-        resume = data.get(save_files.RESUME_KEY) or {}
-        game_id = ids["games"].get(resume.get("game_id"))
-        self._reload_games(select_game_id=game_id)
-        if game_id is None:
-            first = min(ids["games"].values(), default=None)
-            if first is not None:
-                self._own_profile(first)
-            self._notify("Save loaded.")
+        except OSError as exc:
+            QMessageBox.warning(
+                self, "Load Failed",
+                f"Couldn't save a copy of your data first, so nothing was loaded: {exc}")
             return
-        session_id = ids["sessions"].get(resume.get("session_id"))
-        if session_id is not None:
-            self._session_manager.continue_session(game_id, session_id)
-            self._refresh_counters()
-        run = resume.get("run")
-        if run:
-            try:
-                self._resume_recovered_run(game_id, SpeedrunTimer.restore(run))
-            except (ValueError, KeyError, TypeError):
-                logger.warning("The save's speedrun run couldn't be restored")
+        self._timer_window.set_controller(None)  # its run ended with the load
+        self._follow_game(before, loaded.game_id)
+        self._reload_games(select_game_id=loaded.game_id if loaded.resumed else None)
+        if loaded.run is not None:
+            self._resume_recovered_run(loaded.game_id, loaded.run)
         self._write_progress_autosave()
-        self._own_profile(game_id)
-        self._notify(f"Save loaded: carrying on with {resume.get('game_name', 'the game')}.")
+        if loaded.game_id is not None:
+            self._own_profile(loaded.game_id)
+        self._notify(f"Save loaded: carrying on with {loaded.resumed}." if loaded.resumed
+                     else "Save loaded.")
 
     def _export_csv(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
@@ -4648,17 +4606,13 @@ class MainWindow(QMainWindow):
                              "A copy is saved first in the Saved Progress folder, so Load "
                              "Save can bring it back.", "Delete Everything"):
             return
-        # A copy first, in Saved Progress: Load Save brings it all back.
-        backup = None
-        if self._database.get_games():
-            folder = save_files.saves_folder(self._database.path)
-            backup = folder / f"Before clearing {datetime.now():%Y-%m-%d %H%M%S}.json"
-            try:
-                save_files.write_save(backup, self._save_data())
-            except OSError as exc:
-                logger.warning("Couldn't back up before clearing: %s", exc)
-                backup = None
-        self._database.clear_all_data()
+        try:
+            backup = self._saved_progress.clear(self._counter_manager.current_game_id)
+        except OSError as exc:
+            QMessageBox.warning(
+                self, "Clear All Data",
+                f"Couldn't save a copy first, so nothing was deleted: {exc}")
+            return
         self._reload_games()
         if backup:
             self._note("All data cleared. A copy is in Saved Progress (Load Save brings it "
@@ -4673,9 +4627,11 @@ class MainWindow(QMainWindow):
     # Window / dialog actions
     # ----------------------------------------------------------------
     def _open_boss_window(self) -> None:
+        before = self._game_names()
         dialog = BossWindow(self._database, parent=self)
         dialog.exec()
         current = self._counter_manager.current_game_id
+        self._follow_game(before, current)
         newest = max((int(g["id"]) for g in self._database.get_games()), default=None)
         if newest is not None and newest != current:
             self._own_profile(newest)  # a game added there: its own profile
@@ -5216,6 +5172,12 @@ class MainWindow(QMainWindow):
         # Let Qt finish re-laying out the remaining displays first.
         QTimer.singleShot(500, self._keep_windows_on_screen)
 
+    def _trim_when_idle(self) -> None:
+        """In the tray or behind a game: give memory back. Not while this window is in use."""
+        # Not "no window of ours has focus": the overlay can hold it for a whole session.
+        if not self.isActiveWindow():
+            trim_idle_memory()
+
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         if hasattr(self, "_page_timer"):
@@ -5271,6 +5233,7 @@ class MainWindow(QMainWindow):
         self._problems.close()
         self._progress_timer.stop()
         self._progress_soon.stop()
+        self._trim_timer.stop()
         self._home_refresh.stop()  # it reads the database being closed
         self._recovery_timer.stop()
         self._game_launch_timer.stop()  # it reads the database being closed

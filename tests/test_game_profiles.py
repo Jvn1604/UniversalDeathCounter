@@ -206,3 +206,41 @@ def test_each_profile_has_its_own_artwork_folder(tmp_path) -> None:
     game_profiles.set_active("Hades")
     assert game_profiles.artwork_folder() != default
     assert game_profiles.artwork_folder().name == "hades"
+
+
+def _open_with(tmp_path, profile: str, game: str):
+    game_profiles = _game_profiles(tmp_path)
+    game_profiles.create(profile)
+    game_profiles.set_active(profile)
+    db = Database(game_profiles.manager.active_db_path())
+    return game_profiles, db, db.create_game(game)
+
+
+def test_a_profile_follows_its_games_new_name(tmp_path) -> None:
+    game_profiles, db, game = _open_with(tmp_path, "Hades", "Hades")
+    db.rename_game(game, "Hades II")
+    assert game_profiles.follow_game(db, {"Hades"}, game)
+    db.close()
+    again = _game_profiles(tmp_path)  # as read back from disk
+    assert again.names() == [DEFAULT_PROFILE_NAME, "Hades II"] and again.active == "Hades II"
+    db = Database(again.manager.active_db_path())
+    assert [g["name"] for g in db.get_games()] == ["Hades II"]  # the same file
+    db.close()
+
+
+def test_a_profile_never_takes_a_name_in_use(tmp_path) -> None:
+    game_profiles, db, game = _open_with(tmp_path, "Hades", "Hades")
+    game_profiles.create("Celeste")
+    db.rename_game(game, "Celeste")
+    assert game_profiles.follow_game(db, {"Hades"}, game)
+    assert game_profiles.active == "Celeste (2)" and "Celeste" in game_profiles.names()
+    assert not game_profiles.follow_game(db, {"Celeste"}, game)  # and it stays that
+    db.close()
+
+
+def test_a_profile_the_player_named_keeps_its_name(tmp_path) -> None:
+    game_profiles, db, game = _open_with(tmp_path, "Co-op Nights", "Hades")
+    db.rename_game(game, "Hades II")
+    assert not game_profiles.follow_game(db, {"Hades"}, game)
+    assert game_profiles.active == "Co-op Nights"
+    db.close()

@@ -117,7 +117,68 @@ def test_template_storage_round_trip() -> None:
     restored = DeathTemplate.from_storage(template.region_json(), template.patch_bytes())
     assert restored.region == pytest.approx(template.region)
     assert np.abs(restored.patch - template.patch).max() <= 0.5
+    assert np.abs(restored.color - template.color).max() <= 0.5
     assert restored.ink == pytest.approx(template.ink, abs=0.01)
+
+
+def _colorful_scene(seed: int, height: int = 360, width: int = 640) -> np.ndarray:
+    """Bright, many-colored blocks and stripes: a scene nothing like the last one."""
+    rng = np.random.default_rng(seed)
+    cells = rng.integers(0, 256, size=(height // 16 + 1, width // 16 + 1, 3)).astype(np.float32)
+    blocks = np.kron(cells, np.ones((16, 16, 1)))[:height, :width]
+    stripes = np.sin(np.arange(width) / rng.uniform(20, 90))[None, :, None] * 60
+    return np.clip(blocks * 0.7 + stripes, 0, 255).astype(np.uint8)
+
+
+def _thin_mark(frame: np.ndarray, color=(200, 30, 30)) -> np.ndarray:
+    """Outlined red letters drawn straight on the scene (no dark band behind them)."""
+    out = frame.copy()
+    height, width = out.shape[:2]
+    stroke = max(3, width * 3 // 640)
+    top, bottom = int(height * 0.45), int(height * 0.55)
+    for i in range(7):
+        left = int(width * (0.33 + i * 0.05))
+        right = left + int(width * 0.03)
+        for rows, cols in ((slice(top, bottom), slice(left, left + stroke)),
+                           (slice(top, bottom), slice(right - stroke, right)),
+                           (slice(top, top + stroke), slice(left, right)),
+                           (slice(bottom - stroke, bottom), slice(left, right))):
+            out[rows, cols] = color
+    return out
+
+
+MARK_REGION = (0.30, 0.40, 0.40, 0.20)
+
+
+def test_mark_matches_over_any_background() -> None:
+    template = DeathTemplate.from_frame(_thin_mark(_colorful_scene(1)), MARK_REGION)
+    matcher = TemplateMatcher(template)
+    for seed in range(100, 120):
+        assert matcher.match(_thin_mark(_colorful_scene(seed)))[0], seed
+    faded = (_thin_mark(_colorful_scene(5)).astype(np.float32) * 0.6).astype(np.uint8)
+    assert matcher.match(faded)[0]
+    assert matcher.match(_thin_mark(_colorful_scene(6, 1080, 1920)))[0]
+
+
+def test_mark_rejects_scenes_without_it() -> None:
+    template = DeathTemplate.from_frame(_thin_mark(_colorful_scene(1)), MARK_REGION)
+    matcher = TemplateMatcher(template)
+    for seed in range(200, 230):
+        scene = _colorful_scene(seed)
+        assert not matcher.match(scene)[0], seed
+        red = scene.copy()
+        red[..., 0] = np.clip(red[..., 0].astype(int) + 120, 0, 255)  # a red-lit scene
+        assert not matcher.match(red)[0], seed
+        assert not matcher.match(_thin_mark(scene, color=(40, 200, 40)))[0], seed
+
+
+def test_screen_taught_without_colors_still_loads_and_matches() -> None:
+    template = DeathTemplate.from_frame(_draw_death_text(_gameplay_frame(1)), TEXT_REGION)
+    height, width = template.patch.shape
+    old_bytes = template.patch_bytes()[: 4 + height * width]  # gray only, as stored before
+    restored = DeathTemplate.from_storage(template.region_json(), old_bytes)
+    assert restored.color is None
+    assert TemplateMatcher(restored).match(_draw_death_text(_gameplay_frame(2)))[0]
 
 
 def test_template_counts_only_the_taught_text_colour() -> None:
@@ -258,7 +319,7 @@ def test_the_watcher_captures_where_another_screen_shape_puts_the_text() -> None
 
 def test_a_template_taught_before_colours_were_kept_still_matches() -> None:
     red = DeathTemplate.from_frame(_draw_death_text(_gameplay_frame(1)), TEXT_REGION)
-    old = DeathTemplate.from_storage(red.region_json(), red.patch_bytes()[:-3])
+    old = DeathTemplate.from_storage(red.region_json(), red.patch_bytes()[:4 + red.patch.size])
     assert old.ink is None
     white = _draw_death_text(_gameplay_frame(2), color=(225, 225, 225))
     assert TemplateMatcher(old).match(white)[0]  # shape only, as before

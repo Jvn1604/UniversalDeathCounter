@@ -11,7 +11,11 @@ Three strategies are provided:
   once by selecting the death-screen text (e.g. "YOU DIED") on a
   screenshot; afterwards the same relative region of each live frame is
   compared to that reference with normalized cross-correlation, which is
-  insensitive to brightness/contrast changes such as fade-ins.
+  insensitive to brightness/contrast changes such as fade-ins. The taught
+  colors also give a "mark": the pixels of the color that fills the
+  selection but not its edge (the death text or symbol itself). A frame
+  whose mark pixels show that color again, and whose surroundings don't,
+  matches too, whatever the scene behind the mark looks like.
 * :class:`SoulsPresetMatcher` — zero-setup heuristic for FromSoftware
   games, whose death screens show red text in the middle of the screen.
 * :class:`HealthBarMatcher` — for games with no death screen. The player
@@ -170,14 +174,15 @@ def to_value(frame: np.ndarray) -> np.ndarray:
 
 def resize_area(image: np.ndarray, height: int, width: int) -> np.ndarray:
     """
-    Downscale a 2-D image by averaging source pixels over each output cell.
+    Downscale an image (2-D, or with a trailing channel axis) by averaging
+    source pixels over each output cell.
 
     Uses an integral image so it stays fast for large crops. Upscaling
     falls back to nearest-neighbor sampling of the same cells.
     """
     import numpy as np
-    src_h, src_w = image.shape
-    integral = np.zeros((src_h + 1, src_w + 1), dtype=np.float64)
+    src_h, src_w = image.shape[:2]
+    integral = np.zeros((src_h + 1, src_w + 1, *image.shape[2:]), dtype=np.float64)
     integral[1:, 1:] = image.astype(np.float64).cumsum(0).cumsum(1)
 
     ys = np.linspace(0, src_h, height + 1).astype(np.int64)
@@ -195,7 +200,7 @@ def resize_area(image: np.ndarray, height: int, width: int) -> np.ndarray:
         - integral[np.ix_(y1, x0)]
         + integral[np.ix_(y0, x0)]
     )
-    area = np.outer(y1 - y0, x1 - x0)
+    area = np.outer(y1 - y0, x1 - x0).reshape(height, width, *([1] * (image.ndim - 2)))
     return (total / area).astype(np.float32)
 
 
@@ -208,6 +213,13 @@ def shrink_gray(pixels: np.ndarray, height: int, width: int) -> np.ndarray:
     step_y = max(1, pixels.shape[0] // (height * 4))
     step_x = max(1, pixels.shape[1] // (width * 4))
     return resize_area(to_value(pixels[::step_y, ::step_x]), height, width)
+
+
+def shrink_rgb(pixels: np.ndarray, height: int, width: int) -> np.ndarray:
+    """``pixels`` (RGB) as ``height`` x ``width`` x 3 float32, from ~2 source pixels each."""
+    step_y = max(1, pixels.shape[0] // (height * 2))
+    step_x = max(1, pixels.shape[1] // (width * 2))
+    return resize_area(pixels[::step_y, ::step_x, :3], height, width)
 
 
 def crop_region(frame: np.ndarray, region: Region) -> np.ndarray:
@@ -281,6 +293,9 @@ class DeathTemplate:
     patch: np.ndarray  # float32 grayscale, shape == template_shape(...)
     ink: Ink | None = None  # the text's colour; None: taught before colours were kept
     aspect: float | None = None  # width / height of the screenshot; None: taught before that
+    # float32 RGB at COLOR_SCALE x the patch size, so thin strokes keep pure
+    # pixels (None: taught before whole colours were kept).
+    color: np.ndarray | None = None
 
     @classmethod
     def from_frame(cls, frame: np.ndarray, region: Region) -> DeathTemplate:
@@ -299,7 +314,8 @@ class DeathTemplate:
                 "The selected area is almost a flat color. Select the death text itself."
             )
         aspect = frame.shape[1] / frame.shape[0]
-        return cls(region=region, patch=patch, ink=_ink_color(pixels), aspect=aspect)
+        color = resize_area(pixels[..., :3], height * COLOR_SCALE, width * COLOR_SCALE)
+        return cls(region=region, patch=patch, ink=_ink_color(pixels), aspect=aspect, color=color)
 
     def region_json(self) -> str:
         """Serialize the region for storage (+ the screenshot's width / height)."""
@@ -307,12 +323,16 @@ class DeathTemplate:
         return json.dumps([round(v, 6) for v in values])
 
     def patch_bytes(self) -> bytes:
-        """Serialize as ``<height><width>`` header + uint8 pixels (+ 3 bytes of text colour)."""
+        """Serialize as ``<height><width>`` header + uint8 pixels (+ text colour, + RGB pixels)."""
         import numpy as np
         height, width = self.patch.shape
         pixels = np.clip(np.round(self.patch), 0, 255).astype(np.uint8)
-        ink = bytes(round(v * 255) for v in self.ink) if self.ink else b""
-        return struct.pack("<HH", height, width) + pixels.tobytes() + ink
+        data = struct.pack("<HH", height, width) + pixels.tobytes()
+        if self.ink:
+            data += bytes(round(v * 255) for v in self.ink)
+        if self.color is not None:
+            data += np.clip(np.round(self.color), 0, 255).astype(np.uint8).tobytes()
+        return data
 
     @classmethod
     def from_storage(cls, region_json: str, patch_bytes: bytes) -> DeathTemplate:
@@ -334,17 +354,22 @@ class DeathTemplate:
             raise ValueError("Not a stored screen.")
         height, width = struct.unpack_from("<HH", patch_bytes)
         extra = patch_bytes[4 + height * width:]
+        rgb = height * width * 3 * COLOR_SCALE ** 2  # bytes of colour pixels
         # Only sizes from_frame makes: a shared file or damaged database can't make
         # every frame slow, capture the whole screen, or stop detection (0 width).
-        if (len(patch_bytes) - 4 - height * width not in (0, 3)  # 3: the text colour
+        if (len(patch_bytes) - 4 - height * width not in (0, 3, rgb, rgb + 3)  # 3: text colour
                 or width != TEMPLATE_WIDTH
                 or not _MIN_TEMPLATE_HEIGHT <= height <= _MAX_TEMPLATE_HEIGHT
                 or not all(0.0 <= v <= 1.0 for v in (x, y, w, h)) or w <= 0 or h <= 0):
             raise ValueError("Not a stored screen.")
         pixels = np.frombuffer(patch_bytes, dtype=np.uint8, count=height * width, offset=4)
         patch = pixels.reshape(height, width).astype(np.float32)
-        ink = tuple(b / 255 for b in extra) if extra else None
-        return cls(region=(x, y, w, h), patch=patch, ink=ink, aspect=aspect)
+        ink = tuple(b / 255 for b in extra[:3]) if len(extra) % rgb == 3 else None
+        color = None
+        if len(extra) >= rgb:
+            color = np.frombuffer(extra[-rgb:], dtype=np.uint8).reshape(
+                height * COLOR_SCALE, width * COLOR_SCALE, 3).astype(np.float32)
+        return cls(region=(x, y, w, h), patch=patch, ink=ink, aspect=aspect, color=color)
 
 
 # A death screen taught from an uploaded screenshot is often framed a little
@@ -357,6 +382,58 @@ SEARCH_SCALES: tuple[float, ...] = (1.0, 0.92, 1.08)
 # A match found off the saved spot must be a bit surer (more places to look
 # means more chances of a lookalike).
 SHIFTED_MATCH_THRESHOLD: float = 0.82
+
+
+# Mark matching. Colors are kept at this many times the patch size; the mark
+# is the pixels near the one color that fills much more of the selection than
+# its edge. A live pixel this close to that color (after matching brightness,
+# for fade-ins) shows the mark.
+COLOR_SCALE: int = 2
+_MARK_DISTANCE: float = 50.0
+_MIN_MARK_PIXELS: int = 20
+
+
+def _grow(mask: np.ndarray, steps: int) -> np.ndarray:
+    """``mask`` widened by ``steps`` pixels (4-neighbor dilation)."""
+    out = mask.copy()
+    for _ in range(steps):
+        grown = out.copy()
+        grown[1:] |= out[:-1]
+        grown[:-1] |= out[1:]
+        grown[:, 1:] |= out[:, :-1]
+        grown[:, :-1] |= out[:, 1:]
+        out = grown
+    return out
+
+
+def _near(pixels: np.ndarray, color: np.ndarray, distance: float = _MARK_DISTANCE) -> np.ndarray:
+    import numpy as np
+    return np.sqrt(((pixels - color) ** 2).sum(axis=-1)) < distance
+
+
+def mark_mask(color: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+    """
+    The death mark in a taught color patch: ``(mask, its color)``. The player
+    selects around the text, so the selection's edge is scene; the mark's color
+    is the one far commoner inside than on that edge. None when there's no such
+    color (text cut by the selection, or the scene shares the text's color).
+    """
+    import numpy as np
+    bins = (np.clip(color, 0, 255) // 32).astype(np.int64)
+    keys = bins[..., 0] * 64 + bins[..., 1] * 8 + bins[..., 2]
+    edge = np.ones(keys.shape, dtype=bool)
+    edge[2:-2, 2:-2] = False
+    inside = np.bincount(keys[~edge], minlength=512) / max(int((~edge).sum()), 1)
+    outside = np.bincount(keys[edge], minlength=512) / max(int(edge.sum()), 1)
+    best = int(np.argmax(inside - outside))
+    mark_color = color[keys == best].mean(axis=0)
+    # Only near-pure pixels: a stroke's edge pixels are part scene.
+    mask = _near(color, mark_color, _MARK_DISTANCE / 2)
+    mask[edge] = False
+    if (mask.sum() < _MIN_MARK_PIXELS or mask.mean() > 0.6
+            or float(_near(color[edge], mark_color).mean()) > 0.15):
+        return None
+    return mask, mark_color
 
 
 def _ncc_map(image: np.ndarray, template: np.ndarray, step: int = 1) -> np.ndarray:
@@ -409,6 +486,16 @@ class TemplateMatcher:
         self._shifted = threshold + SHIFTED_MATCH_THRESHOLD - TEMPLATE_MATCH_THRESHOLD
         height, width = template.patch.shape
         self._half = resize_area(template.patch, max(height // 2, 4), max(width // 2, 4))
+        found = mark_mask(template.color) if template.color is not None else None
+        self._mask = None
+        if found is not None:
+            mask, self._mark_color = found
+            # The mark's inner pixels, so a pixel's shift doesn't miss thin strokes.
+            core = mask & ~_grow(~mask, 1)
+            self._mask = core if core.sum() >= _MIN_MARK_PIXELS else mask
+            # Around the mark (past its blended edge pixels): the scene, which
+            # must not share the mark's color.
+            self._ring = _grow(mask, 3) & ~_grow(mask, 1)
 
     def _spots(self, aspect: float | None) -> list[Region]:
         """Where the text can be on a frame of this shape (width / height)."""
@@ -442,6 +529,17 @@ class TemplateMatcher:
         patch = shrink_gray(crop_region(frame, region), height, width)
         if float(patch.std()) < _MIN_PATCH_STD:
             return False, 0.0  # black/loading screen: nothing to compare
+        matched, score = self._match_shape(frame, region, patch)
+        if matched or self._mask is None:
+            return matched, score
+        # Another scene behind the text changes the shape: look for the text's
+        # own pixels, in its own colour.
+        mark = self._mark_score(shrink_rgb(crop_region(frame, region), *self._mask.shape))
+        return mark >= self._threshold, max(mark, score)
+
+    def _match_shape(
+        self, frame: np.ndarray, region: Region, patch: np.ndarray
+    ) -> tuple[bool, float]:
         score = normalized_correlation(patch, self._template.patch)
         if score < self._threshold:
             shifted = self._search(frame, region)
@@ -452,6 +550,23 @@ class TemplateMatcher:
         if ink is None:
             return True, score
         return _same_ink(ink, _ink_color(crop_region(frame, region))), score
+
+    def _mark_score(self, colors: np.ndarray) -> float:
+        """
+        How surely the taught mark is there, in [0, 1]: the share of mark pixels
+        showing its color, less the share of surrounding pixels showing it too
+        (a scene that's all that color is no mark).
+        """
+        live = colors[self._mask]
+        around = colors[self._ring]
+        if around.size == 0:
+            return 0.0
+        # One brightness gain for the whole mark, so a fade-in still matches.
+        mark = self._mark_color
+        energy = float(mark @ mark)
+        gain = min(max(float(live.mean(axis=0) @ mark) / energy, 0.4), 1.3) if energy else 1.0
+        hits = float(_near(live, mark * gain).mean())
+        return hits * (1.0 - float(_near(around, mark * gain).mean()))
 
     def _search(self, frame: np.ndarray, region: Region) -> float:
         """Best score around ``region``: coarse at half size, then exact where it peaks."""
@@ -553,13 +668,18 @@ _BAR_COLOR_TOLERANCE: int = 48
 _MIN_BAR_COVERAGE: float = 0.25
 
 
+def color_mask(pixels: np.ndarray, color: tuple[int, int, int]) -> np.ndarray:
+    """Which of ``pixels`` (``(H, W, 3)`` RGB) are within tolerance of ``color``."""
+    import numpy as np
+    diff = np.abs(pixels[..., :3].astype(np.int16) - np.array(color, dtype=np.int16))
+    return _channel_max(diff) <= _BAR_COLOR_TOLERANCE
+
+
 def color_fraction(pixels: np.ndarray, color: tuple[int, int, int]) -> float:
     """Share of ``pixels`` (``(H, W, 3)`` RGB) within tolerance of ``color``."""
-    import numpy as np
     if pixels.size == 0:
         return 0.0
-    diff = np.abs(pixels[..., :3].astype(np.int16) - np.array(color, dtype=np.int16))
-    return float((_channel_max(diff) <= _BAR_COLOR_TOLERANCE).mean())
+    return float(color_mask(pixels, color).mean())
 
 
 @dataclass(slots=True)
@@ -632,8 +752,12 @@ class HealthBarMatcher:
 
     Requiring low health just before keeps menus, maps and cutscenes, which
     hide the HUD at any health, from counting. The trade-off: a one-hit kill
-    from high health is missed, so count those by hand. Unlike the other
-    matchers this one is stateful, so use one instance per watch session.
+    from high health is missed, so count those by hand. And the bar must look
+    emptied, not hidden: the part that was already empty still looks the same,
+    and the part that was full no longer shows the bar's color, even dimmed. A
+    pause menu that covers, hides or darkens the bar at low health so doesn't
+    count. Unlike the other matchers this one is stateful, so use one instance
+    per watch session.
     """
 
     EMPTY_FILL: float = 0.03  # at or below this the bar counts as empty
@@ -642,16 +766,29 @@ class HealthBarMatcher:
     # Empty for this many frames (1 s) makes a death, so a low-health bar
     # that blinks doesn't count.
     REQUIRED_FRAMES: int = 5
+    # The bar's empty part "looks the same" within this per-channel difference,
+    # for at least this share of its pixels.
+    SAME_TOLERANCE: int = 40
+    SAME_SHARE: float = 0.6
 
     def __init__(self, bar: HealthBar) -> None:
         self._bar = bar
         self._last_visible_fill: float | None = None
         self._frames_empty = 0
+        # The bar's box at the last frame it showed health, and which of its
+        # pixels were the bar.
+        self._last_crop: np.ndarray | None = None
+        self._last_full: np.ndarray | None = None
 
     def match(self, frame: np.ndarray) -> tuple[bool, float]:
-        fill = self._bar.fill(frame)
+        import numpy as np
+        crop = crop_region(frame, self._bar.region)[..., :3].astype(np.int16)
+        full = color_mask(crop, self._bar.color)
+        fill = min(float(full.mean()) / self._bar.full_fraction, 1.0) if (
+            self._bar.full_fraction > 0 and full.size) else 0.0
         if fill > self.EMPTY_FILL:
             self._last_visible_fill = fill
+            self._last_crop, self._last_full = crop, full
             self._frames_empty = 0
             return False, fill
         self._frames_empty += 1
@@ -659,8 +796,33 @@ class HealthBarMatcher:
             self._last_visible_fill is not None
             and self._last_visible_fill <= self.LOW_FILL
             and self._frames_empty <= self.MEMORY_FRAMES
+            and self._looks_emptied(crop)
         )
         return matched, fill
+
+    def _looks_emptied(self, crop: np.ndarray) -> bool:
+        """The bar ran out (rather than being hidden, covered or dimmed by a menu)."""
+        import numpy as np
+        last, was_full = self._last_crop, self._last_full
+        if last is None or was_full is None or last.shape != crop.shape:
+            return True  # nothing to compare with (the window was resized)
+        if was_full.any():
+            # Where the bar was: still its color, only darker (a dimming overlay)?
+            old = crop[was_full].astype(np.float32)
+            color = np.array(self._bar.color, dtype=np.float32)
+            lengths = np.linalg.norm(old, axis=1) * float(np.linalg.norm(color))
+            with np.errstate(divide="ignore", invalid="ignore"):
+                alike = (old @ color) / lengths > 0.98
+            if float((alike & (old.max(axis=1) >= 24)).mean()) > 0.5:
+                return False
+        was_empty = ~was_full
+        if int(was_empty.sum()) >= 10:
+            # Where it was already empty: unchanged, unless a menu or the scene
+            # took the HUD's place.
+            change = np.abs(crop[was_empty] - last[was_empty]).max(axis=1)
+            if float((change <= self.SAME_TOLERANCE).mean()) < self.SAME_SHARE:
+                return False
+        return True
 
     def regions(self, aspect: float | None = None) -> list[Region]:
         return [self._bar.region]

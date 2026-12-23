@@ -81,6 +81,7 @@ class Database:
         # Settings are read all the time (every death, every look change) and
         # only change through set_setting: kept in memory after the first read.
         self._settings_cache: dict[str, str] | None = None
+        self._in_import = False  # one transaction: _cursor leaves commit and rollback to it
         # Told the id of a game whose detection setup changed (DetectionSetup announces).
         self.detection_listeners: list[Callable[[int], None]] = []
         self._create_schema()
@@ -292,10 +293,12 @@ class Database:
         cursor = self._connection.cursor()
         try:
             yield cursor
-            if self._connection.in_transaction:  # only after a write: reads need no commit
+            # Only after a write: reads need no commit.
+            if self._connection.in_transaction and not self._in_import:
                 self._connection.commit()
         except sqlite3.Error:
-            self._connection.rollback()
+            if not self._in_import:
+                self._connection.rollback()
             logger.exception("Database operation failed; transaction rolled back")
             raise
         finally:
@@ -1117,9 +1120,12 @@ class Database:
             "speedrun_runs": runs,
         }
 
-    def import_data(self, data: dict[str, Any], mode: str = "merge") -> dict[str, dict[int, int]]:
+    def import_data(
+        self, data: dict[str, Any], mode: str = "merge", trial: bool = False
+    ) -> dict[str, dict[int, int]]:
         """
-        Import games/bosses/sessions/death events from an export dict.
+        Import games/bosses/sessions/death events from an export dict: all of it,
+        or, if anything in it can't be read, nothing (``"replace"`` included).
 
         Args:
             data: A dict previously produced by :meth:`export_data`.
@@ -1128,6 +1134,7 @@ class Database:
                 anything it already has (sessions, deaths, bosses, screens,
                 runs) is skipped, so loading the same save twice adds nothing.
                 ``"replace"`` wipes all existing game data first.
+            trial: Only find out whether it would work; nothing is changed.
 
         Returns:
             ``{"games": {old_id: new_id}, "sessions": {...}, "bosses": {...}}``,
@@ -1139,7 +1146,24 @@ class Database:
         required_keys = {"games", "bosses", "sessions", "death_events"}
         if not required_keys.issubset(data):
             raise ValueError(f"Import file is missing required keys: {required_keys - data.keys()}")
+        self._in_import = True
+        try:
+            ids = self._import(data, mode)
+            if trial:
+                self._connection.rollback()
+                logger.info("That was a trial import: undone, nothing changed")
+            else:
+                self._connection.commit()
+                logger.info("Imported %d game(s) in '%s' mode", len(data["games"]), mode)
+            return ids
+        except BaseException:
+            self._connection.rollback()
+            logger.warning("Import failed: undone, nothing changed")
+            raise
+        finally:
+            self._in_import = False
 
+    def _import(self, data: dict[str, Any], mode: str) -> dict[str, dict[int, int]]:
         if mode == "replace":
             self.clear_all_data()
 
@@ -1226,9 +1250,6 @@ class Database:
             )
 
         self._import_extras(data, game_id_map, known)
-        logger.info(
-            "Imported %d game(s) in '%s' mode", len(data["games"]), mode
-        )
         return {"games": game_id_map, "sessions": session_id_map, "bosses": boss_id_map}
 
     def _known_rows(self, game_ids: set[int]) -> dict[str, Any]:

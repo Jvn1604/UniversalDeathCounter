@@ -1,5 +1,5 @@
 """
-Release 3: Glass and Clay are built from the built-in themes and painted over
+Release 3: the downloadable themes are built from the built-in themes and painted over
 a soft glow; game artwork is optional, cached and only fetched when wanted.
 """
 
@@ -25,25 +25,25 @@ def _make_themes():
 
 
 # ---------------------------------------------------------------- themes
-@pytest.mark.parametrize("name", ["glass", "clay"])
+@pytest.mark.parametrize("name", ["synthwave", "bonfire"])
 def test_theme_files_are_built_from_the_current_built_in_themes(name) -> None:
     from src.themes.theme_manager import _check_stylesheet
 
     themes = _make_themes()
-    source, palette, layer = {
-        "glass": ("dark", themes.GLASS_PALETTE, themes.GLASS_LAYER),
-        "clay": ("light", themes.CLAY_PALETTE, themes.CLAY_LAYER),
+    palette, layer = {
+        "synthwave": (themes.SYNTH_PALETTE, themes.SYNTH_LAYER),
+        "bonfire": (themes.BONFIRE_PALETTE, themes.BONFIRE_LAYER),
     }[name]
-    built = themes.build(source, palette, layer, themes.HEADERS[name])
+    built = themes.build("dark", palette, layer, themes.HEADERS[name])
     on_disk = (ROOT / "themes" / f"{name}.qss").read_text(encoding="utf-8")
     assert on_disk == built, "run: python packaging/make_themes.py"
     _check_stylesheet(built.encode())
     for selector in ("QLabel#HomeCount", 'QPushButton#NavButton[collapsed="true"]',
                      'QLabel#StatusPill[state="waiting"]'):
-        assert selector in built  # every new screen is styled in Glass and Clay too
+        assert selector in built  # every new screen is styled in them too
 
 
-@pytest.mark.parametrize("name", ["glass", "clay"])
+@pytest.mark.parametrize("name", ["synthwave", "bonfire"])
 def test_installed_theme_lets_the_glow_show_through(name, tmp_path, monkeypatch) -> None:
     import src.themes.theme_manager as tm
 
@@ -66,14 +66,14 @@ def test_backdrop_paints_a_glow() -> None:
     from src.ui.main_window import _BackgroundHost
 
     QApplication.instance() or QApplication([])
-    info = theme_info("glass")
+    info = theme_info("synthwave")
     host = _BackgroundHost()
     host.resize(QSize(400, 300))
     host.set_background(None, QColor(0, 0, 0, 0), info.base, info.backdrop)
     image = host.grab().toImage()
     base = QColor(info.base)
-    lit = image.pixelColor(int(0.22 * 400), int(0.88 * 300))
-    assert lit.green() > base.green() + 40  # lime glow where the first blob sits
+    lit = image.pixelColor(int(0.20 * 400), int(0.98 * 300))
+    assert lit.red() > base.red() + 40  # pink glow where the first blob sits
 
 
 # ---------------------------------------------------------------- artwork

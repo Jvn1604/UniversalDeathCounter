@@ -18,15 +18,20 @@ import socket
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from PySide6.QtCore import QObject
 
+from src.overlay.designs import png_bytes, render_png
+from src.overlay.look import OverlayLook
+from src.ui.skulls import SKULL_BODY, skull_pixmap
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 DEFAULT_PORT = 8766
 _PORT_TRIES = 10
+_IMAGE_TYPES = {".webp": "image/webp", ".png": "image/png"}  # else a JPEG
 
 PAGE = """<!doctype html>
 <html><head><meta charset="utf-8"><title>DUDC Overlay</title>
@@ -35,17 +40,25 @@ PAGE = """<!doctype html>
   #card { display: inline-block; box-sizing: border-box; padding: 12px 16px;
           font-family: "Segoe UI", sans-serif; line-height: 1.15; }
   .line { white-space: nowrap; }
+  #card { position: relative; isolation: isolate; }
+  /* The player's picture: Opacity fades it, not the text. */
+  #image { position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+           background: center / cover no-repeat; }
   #count { display: flex; align-items: center; gap: 10px; font-weight: 800; }
   #skull { display: none; }
   .pop { animation: pop .45s ease-out; }
   @keyframes pop { 0% { transform: scale(1); } 35% { transform: scale(1.22); }
                    100% { transform: scale(1); } }
   .hidden { display: none !important; }
+  #art { display: inline-block; }
   #frame { display: block; max-width: 100vw; max-height: 100vh; }
 </style></head>
 <body>
-<img id="frame" class="hidden" alt="">
+<div id="art" class="hidden">
+  <img id="frame" alt="">
+</div>
 <div id="card">
+  <div id="image" class="hidden"></div>
   <div id="game" class="line"></div>
   <div id="boss" class="line"></div>
   <div id="count" class="line"><img id="skull" alt=""><span id="text"></span></div>
@@ -53,7 +66,7 @@ PAGE = """<!doctype html>
   <div id="stats" class="line"></div>
 </div>
 <script>
-let last = "", lastNumber = null, lastSkull = "", lastFrame = "";
+let last = "", lastNumber = null, lastSkull = "", lastFrame = "", lastImage = "";
 async function tick() {
   try {
     const response = await fetch("/state", {cache: "no-store"});
@@ -71,20 +84,29 @@ function show(id, on, text) {
 }
 function render(s) {
   const card = document.getElementById("card");
+  const art = document.getElementById("art");
   const frame = document.getElementById("frame");
   // A drawn design comes as one picture, the same as on the overlay window.
-  frame.classList.toggle("hidden", !(s.active && s.frame));
+  art.classList.toggle("hidden", !(s.active && s.frame));
   card.classList.toggle("hidden", !s.active || !!s.frame);
   if (!s.active) return;
   if (s.frame) {
+    frame.style.opacity = s.opacity;
     if (s.frame !== lastFrame) { lastFrame = s.frame; frame.src = "/frame.png?v=" + s.frame; }
     if (lastNumber !== null && s.number !== lastNumber && s.animate) {
-      frame.classList.remove("pop"); void frame.offsetWidth; frame.classList.add("pop");
+      art.classList.remove("pop"); void art.offsetWidth; art.classList.add("pop");
     }
     lastNumber = s.number;
     return;
   }
   card.style.background = s.card || "transparent";
+  card.style.boxShadow = s.border ? "inset 0 0 0 1px " + s.border : "none";
+  const image = show("image", s.image);
+  image.style.opacity = s.opacity;
+  if (s.image !== lastImage) {
+    lastImage = s.image;
+    image.style.backgroundImage = s.image ? "url(/image?v=" + s.image + ")" : "none";
+  }
   card.style.borderRadius = (s.radius || 0) + "px";
   card.style.padding = s.padding + "px " + Math.round(s.padding * 1.2) + "px";
   card.style.textAlign = s.align;
@@ -141,7 +163,10 @@ class ExclusiveHTTPServer(ThreadingHTTPServer):
 
 
 class StreamOverlay(QObject):
-    """Serves :data:`PAGE`, its state (``/state``) and the skull (``/skull.png``)."""
+    """
+    Shows the overlay's look as a web page. :meth:`show` is all it takes: the
+    pictures the page needs are made here, only when they change.
+    """
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -150,6 +175,8 @@ class StreamOverlay(QObject):
         self._state: dict[str, object] = {"active": False}
         self._skull_png = b""
         self._frame_png = b""
+        self._frame_key = ""  # the design picture made last
+        self._files: dict[str, Path] = {}  # served as they are, read when asked for
 
     @property
     def running(self) -> bool:
@@ -185,18 +212,38 @@ class StreamOverlay(QObject):
             self._server = None
             logger.info("Stream overlay stopped")
 
-    def set_state(
-        self,
-        state: dict[str, object],
-        skull_png: bytes | None = None,
-        frame_png: bytes | None = None,
-    ) -> None:
+    def show(self, look: OverlayLook, active: bool) -> None:
+        """Show this look on the page, or nothing if not ``active``. Free while stopped."""
+        if not self.running:
+            return
+        before, state = self.state(), look.stream_state(active)
+        skull_png = frame_png = None
+        if state["skull"] != before.get("skull"):
+            skull_png = png_bytes(skull_pixmap(
+                look.number, look.skull_px, SKULL_BODY, look.text_color, 2.0).toImage())
+        if state["frame"] and state["frame"] != self._frame_key:
+            self._frame_key = state["frame"]
+            frame_png = render_png(
+                look.design, look.count_style.word, look.number,
+                skull=look.show_skull, style=look.design_style,
+            )
+        files = {}
+        if state["image"]:
+            files["/image"] = Path(look.bg_image)
         with self._lock:
-            self._state = dict(state)
-            if skull_png is not None:
-                self._skull_png = skull_png
-            if frame_png is not None:
-                self._frame_png = frame_png
+            self._state, self._files = state, files
+            self._skull_png = skull_png or self._skull_png
+            self._frame_png = frame_png or self._frame_png
+
+    def file(self, path: str) -> tuple[bytes, str]:
+        """The picture file served at ``path`` and its type; no bytes if there's none."""
+        with self._lock:
+            file = self._files.get(path)
+        try:
+            body = file.read_bytes() if file else b""
+        except OSError:
+            body = b""
+        return body, _IMAGE_TYPES.get(file.suffix.lower(), "image/jpeg") if file else ""
 
     def state(self) -> dict[str, object]:
         with self._lock:
@@ -246,6 +293,10 @@ def _handler_for(overlay: StreamOverlay) -> type[BaseHTTPRequestHandler]:
             elif path == "/frame.png" and overlay.frame_png():
                 self._send(overlay.frame_png(), "image/png")
             else:
-                self.send_error(HTTPStatus.NOT_FOUND)
+                body, content_type = overlay.file(path)
+                if body:
+                    self._send(body, content_type)
+                else:
+                    self.send_error(HTTPStatus.NOT_FOUND)
 
     return Handler

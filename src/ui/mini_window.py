@@ -82,10 +82,10 @@ class MiniWindow(CaptureWindow):
         self._restyle()
 
     def _restyle(self) -> None:
-        secondary, font = self.secondary_color(), self.font_css()
+        secondary, font = self._card.secondary, self.font_css()
         self._title.setStyleSheet(f"color: {secondary}; font-size: 11px; {font}")
         self._count.setStyleSheet(
-            f"color: {self._text_color}; font-size: 34px; font-weight: 800; {font}"
+            f"color: {self._card.text_color}; font-size: 34px; font-weight: 800; {font}"
         )
         self._caption.setStyleSheet(
             f"color: {secondary}; font-size: 9px; letter-spacing: 2px; {font}"

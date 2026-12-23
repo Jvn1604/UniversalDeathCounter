@@ -53,6 +53,10 @@ def windows(tmp_path, monkeypatch):
     app.processEvents()
 
 
+def _data(window) -> dict:
+    return window._saved_progress.data(window._counter_manager.current_game_id)
+
+
 def _play(window) -> int:
     """Phantom Blade Zero: 2 deaths last session, 3 this one, a run at Margit."""
     db = window._database
@@ -73,7 +77,7 @@ def _play(window) -> int:
 def test_a_save_carries_the_session_and_run_in_progress(windows) -> None:
     window = windows("pc1")
     _play(window)
-    data = window._save_data()
+    data = _data(window)
     resume = data[save_files.RESUME_KEY]
     assert resume["game_name"] == "Phantom Blade Zero"
     assert resume["session_deaths"] == 3
@@ -86,10 +90,10 @@ def test_loading_a_save_on_another_pc_carries_on(windows, tmp_path) -> None:
     old = windows("old_pc")
     _play(old)
     path = tmp_path / "my save.json"
-    save_files.write_save(path, old._save_data())
+    save_files.write_save(path, _data(old))
 
     new = windows("new_pc")
-    new._apply_save(save_files.read_save(path), "replace")
+    new._apply_save(save_files.read_save(path), replace=True)
 
     snapshot = new._counter_manager.get_snapshot()
     assert (snapshot.session_deaths, snapshot.total_deaths) == (3, 5)
@@ -104,9 +108,9 @@ def test_loading_a_save_on_another_pc_carries_on(windows, tmp_path) -> None:
 def test_replace_saves_your_data_first(windows, tmp_path) -> None:
     window = windows("pc")
     _play(window)
-    data = window._save_data()
+    data = _data(window)
     window._database.create_game("Hollow Knight")
-    window._apply_save(data, "replace")
+    window._apply_save(data, replace=True)
     games = sorted(g["name"] for g in window._database.get_games())
     assert games == ["Phantom Blade Zero"]
     befores = list(save_files.saves_folder(window._database.path).glob("before loading *.json"))
@@ -119,9 +123,9 @@ def test_adding_a_save_of_the_same_game_never_doubles_it(windows) -> None:
     window = windows("pc")
     _play(window)
     before = window._counter_manager.get_snapshot()
-    data = window._save_data()
+    data = _data(window)
     for _ in range(2):  # the session still running, then again: nothing doubles
-        window._apply_save(data, "merge")
+        window._apply_save(data, replace=False)
         names = [g["name"] for g in window._database.get_games()]
         assert names == ["Phantom Blade Zero"]
         snapshot = window._counter_manager.get_snapshot()
@@ -134,11 +138,11 @@ def test_adding_a_save_of_the_same_game_never_doubles_it(windows) -> None:
 def test_adding_a_save_with_more_deaths_adds_only_the_new_ones(windows) -> None:
     pc = windows("pc")
     _play(pc)
-    data = pc._save_data()
+    data = _data(pc)
     laptop = windows("laptop")
-    laptop._apply_save(data, "replace")
+    laptop._apply_save(data, replace=True)
     laptop._on_increment()  # one more death on the laptop
-    pc._apply_save(laptop._save_data(), "merge")
+    pc._apply_save(_data(laptop), replace=False)
     assert [g["name"] for g in pc._database.get_games()] == ["Phantom Blade Zero"]
     assert pc._counter_manager.get_snapshot().total_deaths == (
         laptop._counter_manager.get_snapshot().total_deaths)
@@ -149,7 +153,7 @@ def test_older_backups_still_load(windows) -> None:
     _play(window)
     data = window._database.export_data()  # no "resume" part
     other = windows("pc2")
-    other._apply_save(data, "replace")
+    other._apply_save(data, replace=True)
     assert [g["name"] for g in other._database.get_games()] == ["Phantom Blade Zero"]
     assert "nothing in progress" in save_files.describe(data)
 
@@ -217,3 +221,60 @@ def test_dont_ask_again_turns_the_question_off(windows, monkeypatch) -> None:
     asked = _answer_close_question(monkeypatch, "Cancel")
     assert window._confirm_close() and not asked  # no question any more
     assert save_files.autosave_path(window._database.path).exists()
+
+
+def test_the_window_says_so_when_nothing_was_loaded_or_cleared(windows, monkeypatch) -> None:
+    import src.ui.main_window as mw
+
+    window = windows("pc")
+    _play(window)
+    said = []
+    monkeypatch.setattr(mw.QMessageBox, "warning", lambda _parent, _title, text: said.append(text))
+    monkeypatch.setattr(window, "_confirm", lambda *a, **k: True)
+    data = _data(window)
+    window._apply_save({**data, "games": [{"id": 1}]}, replace=True)
+    assert "unchanged" in said[-1]
+
+    def full(*_args):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(save_files, "write_save", full)
+        window._apply_save(data, replace=True)
+        assert "nothing was loaded" in said[-1]
+        window._clear_all_data()
+        assert "nothing was deleted" in said[-1]
+    snapshot = window._counter_manager.get_snapshot()
+    assert (snapshot.session_deaths, snapshot.total_deaths) == (3, 5)
+    assert window._speedrun.running and window._speedrun.timer.deaths == 3
+
+
+@pytest.mark.parametrize("games", [["Other Game"], ["Another Game", "Other Game"]])
+def test_the_top_bar_shows_the_loaded_saves_game(windows, games) -> None:
+    source = windows("pc")
+    for name in games:
+        last = source._database.create_game(name)
+    source._reload_games(select_game_id=last)
+    source._on_increment()
+    data = _data(source)
+
+    window = windows("laptop")
+    window._own_profile(window._database.create_game("Pretend Game"))
+    window._apply_save(data, replace=True)
+    names = window._profile_manager.list_profiles()
+    assert window._profile_combo.currentText() == "Other Game"
+    window._refresh_home()  # the app does this a moment later, on a timer
+    assert "Other Game" in window.windowTitle() and "Other Game" in window._greeting.text()
+    assert sorted(names) == sorted(["Default", *games])  # each named after its game
+
+
+def test_renaming_the_game_renames_it_in_the_top_bar(windows, monkeypatch) -> None:
+    import src.ui.main_window as mw
+
+    window = windows("pc")
+    window._own_profile(window._database.create_game("Pretend Game"))
+    monkeypatch.setattr(mw.QInputDialog, "getText", lambda *a, **k: ("Real Game", True))
+    window._rename_current_game()
+    assert window._profile_combo.currentText() == "Real Game"
+    window._refresh_home()  # the app does this a moment later, on a timer
+    assert "Real Game" in window.windowTitle() and "Real Game" in window._greeting.text()

@@ -84,8 +84,8 @@ the *cycle base*).
 
 **Profile**
 One database file with its games, deaths and settings. Every game has its own
-profile, named after it; the player's settings (keys, look) are carried
-between them. `GameProfiles` (`src/core/game_profiles.py`) owns which profile
+profile, named after it (the name follows a renamed game or a loaded save); the
+player's settings (keys, look) are carried between them. `GameProfiles` (`src/core/game_profiles.py`) owns which profile
 opens at start, giving a new game its own profile, creating and deleting
 profiles, opening one's database and services, its artwork folder, and which
 other profile owns a running game's .exe. `ProfileManager` is only the list of
@@ -121,7 +121,27 @@ What the overlay shows and how, as plain values: the count and its caption,
 game, boss, stats, which parts are shown, colours, font, card, padding, and
 the skull or drawn design. `OverlayLook` (`src/overlay/look.py`) is built from
 the Settings and a Snapshot. The overlay window shows it, and the stream page
-(OBS Browser Source) is sent the same look, so the two can't drift apart.
+(OBS Browser Source, `StreamOverlay.show`) is sent the same look, so the two
+can't drift apart. Two differences are on purpose: Green Screen is see-through on
+the page, and the red flash of a counted death is only on the player's screen.
+
+**Overlay design**
+A whole drawn look for the count (Kanji Seal, Neon Sign, Tombstone, Death Banner,
+HUD Panel), in place of the classic card. Each is one module in
+`src/overlay/designs/`, ending with its `Design`: name, canvas and drawing.
+
+**Downloadable extra**
+A theme that doesn't ship with the app: the player downloads
+it into `saves/` and can remove it again. `src/utils/extras.py` is the only code
+that fetches them: from this project's repository, this version's copy first, and
+nothing is saved unless every file passes its kind's check. After an app update the
+downloaded ones are refreshed quietly.
+
+**Card look**
+The part of the overlay look that the speedrun timer and mini window share: the
+background (card, green, picture or none), border, colours, font, text edge and
+opacity. `CardLook` (`src/overlay/card_look.py`) is the only code that reads those
+Settings; a picture that can't be read shows the card instead.
 
 **Overlay state**
 Whether the overlay is on, behind the other windows, or off. On: shown in
@@ -130,6 +150,13 @@ so OBS keeps capturing it, but under every window, never on top, letting
 clicks through, whatever the player chose. Off: hidden. It's saved per
 profile. `OverlayState` (`src/overlay/state.py`) owns it and what each state
 forces on the window.
+
+**Saved progress**
+A profile's save files: the auto-save, the ones the player makes (Save Progress)
+and the copies kept before anything is replaced or deleted. `SavedProgress`
+(`src/core/saved_progress.py`) owns the rules that keep the data safe: a load
+works completely or changes nothing, and nothing is replaced or cleared unless
+its copy was written. Loading a save also carries on its session and run.
 
 **Game launch**
 A game's .exe starting or stopping, seen every few seconds. While the current

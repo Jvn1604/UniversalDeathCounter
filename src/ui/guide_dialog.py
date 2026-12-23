@@ -223,7 +223,7 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "Make it yours", "palette",
         "<ul>"
         "<li><b>Settings → Appearance</b>: themes (Phantom Dark, Daylight, and the "
-        "downloadable Glass, Clay, Synthwave and Bonfire), text and number colors, any "
+        "downloadable Synthwave and Bonfire), text and number colors, any "
         "font, a background image.</li>"
         "<li><b>Game artwork</b>: a faded banner of the game behind the counter "
         "(found on Steam, or right-click the game → Choose Artwork).</li>"

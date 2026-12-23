@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.overlay import designs  # noqa: E402
+from src.overlay.designs import drawing, seal  # noqa: E402
 
 
 def test_every_design_draws_something() -> None:
@@ -97,6 +98,18 @@ def test_the_design_is_picked_in_settings(window) -> None:
     assert window._database.get_setting("overlay_design") == "neon"
 
 
+def test_a_removed_design_falls_back_to_the_classic_card(window) -> None:
+    from src.ui.main_window import _PAGE_SETTINGS
+
+    window._toggle_overlay()
+    window._set_stream_overlay(True)
+    window._set_overlay_setting("overlay_design", "ghost")  # saved by an older version
+    assert window._overlay._death_label.isVisibleTo(window._overlay)
+    assert window._stream.state()["frame"] == ""
+    window._show_page(_PAGE_SETTINGS)
+    assert window._settings._design_combo.currentData() == "classic"
+
+
 def test_every_design_shows_the_evolving_skull() -> None:
     from PySide6.QtWidgets import QApplication
 
@@ -117,8 +130,8 @@ def test_the_skull_can_be_switched_off(window, monkeypatch) -> None:
         if designs.is_design(name):
             with_skull = designs.render_png(name, "DEATH", 15, 300)
             with monkeypatch.context() as patch:
-                patch.setattr(designs, "skull_shape", no_skull)
-                patch.setattr(designs, "draw_skull", no_skull)
+                patch.setattr(drawing, "skull_shape", no_skull)
+                patch.setattr(seal, "draw_skull", no_skull)
                 without = designs.render_png(name, "DEATH", 15, 300, skull=False)
             assert with_skull != without, name
     window._toggle_overlay()

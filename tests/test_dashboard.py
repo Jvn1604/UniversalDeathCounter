@@ -114,8 +114,8 @@ def test_downloaded_themes_refresh_after_an_app_update(tmp_path, monkeypatch) ->
 
     monkeypatch.setattr(theme_manager, "INSTALLED_THEMES_DIR", tmp_path)
     assert theme_manager.outdated_themes() == []  # nothing downloaded
-    theme_manager.install_theme("glass")  # from the source tree's themes/
+    theme_manager.install_theme("synthwave")  # from the source tree's themes/
     assert theme_manager.outdated_themes() == []
-    stale = tmp_path / "glass.qss"
+    stale = tmp_path / "synthwave.qss"
     stale.write_text("/* old */\nQWidget {}\n", encoding="utf-8")  # from an older version
-    assert theme_manager.outdated_themes() == ["glass"]
+    assert theme_manager.outdated_themes() == ["synthwave"]
