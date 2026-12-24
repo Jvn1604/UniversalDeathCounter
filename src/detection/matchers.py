@@ -1010,13 +1010,16 @@ class DeathDebouncer:
     ``required_frames`` consecutive frames. It then latches until the
     screen has been gone as many frames (one odd frame on a long "Continue?"
     screen isn't the screen going away), and a cooldown blocks re-triggering
-    on fade flicker, so each death screen counts exactly once.
+    on fade flicker, so each death screen counts exactly once. One look that
+    came ``close`` doesn't break the row: a flash or an effect passing over the
+    text dims it for a moment.
     """
 
     def __init__(self, required_frames: int = 3, cooldown_seconds: float = 8.0) -> None:
         self.required_frames = required_frames
         self.cooldown_seconds = cooldown_seconds
         self._streak = 0
+        self._forgiven = False  # this row already had its one close look
         self._misses = 0
         self._latched = False
         self._last_fired: float | None = None
@@ -1024,14 +1027,22 @@ class DeathDebouncer:
     def reset(self) -> None:
         """Forget all state (e.g. when switching games)."""
         self._streak = 0
+        self._forgiven = False
         self._misses = 0
         self._latched = False
         self._last_fired = None
 
-    def update(self, matched: bool, now: float) -> bool:
-        """Feed one frame's result; return True exactly when a death should be counted."""
+    def update(self, matched: bool, now: float, close: bool = False) -> bool:
+        """
+        Feed one frame's result; return True exactly when a death should be counted.
+        ``close``: it didn't match, but nearly did.
+        """
         if not matched:
+            if close and self._streak and not self._forgiven:
+                self._forgiven = True
+                return False
             self._streak = 0
+            self._forgiven = False
             self._misses += 1
             if self._misses >= self.required_frames:
                 self._latched = False

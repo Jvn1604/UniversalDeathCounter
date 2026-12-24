@@ -179,6 +179,36 @@ def test_a_near_miss_is_reported_once() -> None:
     assert _watch(matcher=Fake(score=0.75)).seen(GAME, 0.0).near_miss is None  # not asked
 
 
+def _deaths(looks: list[float], **config) -> int:
+    matcher = Fake()
+    watch = _watch(matcher=matcher, **config)
+    count = 0
+    for i, score in enumerate(looks):
+        matcher.hit, matcher.score = score >= 0.8, score
+        count += watch.seen(GAME, i * 0.2).death
+    return count
+
+
+def test_one_close_look_does_not_break_the_row() -> None:
+    assert _deaths([0.9, 0.9, 0.75, 0.9], match_threshold=0.8) == 1
+    assert _deaths([0.9, 0.75, 0.9, 0.75, 0.9], match_threshold=0.8) == 0  # two: no
+    assert _deaths([0.9, 0.9, 0.5, 0.9, 0.9], match_threshold=0.8) == 0  # not close
+    assert _deaths([0.75] * 9 + [0.9, 0.9], match_threshold=0.8) == 0  # still three matches
+    assert _deaths([0.9, 0.9, 0.75, 0.9]) == 0  # health bars and Souls: as before
+    # Fading out through close looks doesn't count the same screen twice.
+    assert _deaths([0.9] * 50 + [0.75, 0.9, 0.9, 0.9], match_threshold=0.8) == 1
+
+
+def test_a_short_peak_between_two_shown_scores_is_not_lost() -> None:
+    matcher = Fake(score=0.1)
+    watch = _watch(matcher=matcher)
+    shown = []
+    for i, score in enumerate([0.1, 0.78, 0.1, 0.1, 0.1, 0.1, 0.1]):
+        matcher.score = score
+        shown.append(watch.seen(GAME, i * 0.2).score)
+    assert [s for s in shown if s is not None] == [0.1, 0.78, 0.1]
+
+
 def test_a_victory_screen_counts_once() -> None:
     watch = _watch(victory_matcher=Fake(hit=True))
     wins = [watch.seen(GAME, 0.2 * i).victory for i in range(50)]

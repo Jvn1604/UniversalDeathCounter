@@ -254,7 +254,7 @@ Another program has already registered that key. On many PCs plain `F12` is take
 1. Check the status line on the Death Counter page. It should say *"Watching <game>.exe for deaths"* (or *"Watching Display 1 for deaths"*).
    If it keeps saying *Waiting for <game>.exe to start* while the game runs, the game runs under another program: choose **Watch: A whole display** in Set Up Detection.
 2. If it says the capture is **black**, switch the game to borderless or windowed mode (on Windows, exclusive fullscreen is normally handled for you), or read the game from OBS (Console page). On a Mac, allow Screen Recording for the app; on a Wayland desktop, read the game from OBS instead.
-3. If it's watching but misses deaths, use **📷 Capture Screen…** right after a death to add that screen.
+3. If it's watching but misses deaths, click **Check Detection** (Detection page) right after a death: it says why it wasn't counted and has a button that fixes it.
 
 **The overlay shows a green box in OBS**
 Add a **Chroma Key** filter to the source (Key Color Type: Green). See **OBS Setup** in the sidebar.

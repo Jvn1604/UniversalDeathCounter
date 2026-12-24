@@ -94,6 +94,7 @@ from src.core.speedrun import (
     format_time,
 )
 from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
+from src.detection.checkup import ACTION_CAPTURE, ACTION_RESUME, ACTION_SETUP, ScoreHistory, check
 from src.detection.death_watcher import (
     DeathWatcher,
 )
@@ -153,6 +154,7 @@ from src.ui.auto_detect_window import (
     first_death_hint,
 )
 from src.ui.boss_window import BossWindow
+from src.ui.check_window import ACTION_LOWER, CheckDetectionDialog
 from src.ui.dashboard import BossRanking, ProgressRing, SkullBadge, StartBanner, WeekChart
 from src.ui.death_log_window import DeathLogWindow
 from src.ui.guide_dialog import (
@@ -516,6 +518,7 @@ class MainWindow(QMainWindow):
         self._save_watcher.status_changed.connect(self._on_save_status)
         self._log_watcher = LogWatcher(parent=self)
         self._detection_paused = False  # not persisted: every launch starts active
+        self._score_history = ScoreHistory()  # for Check Detection
         self._quitting = False
         self._closed = False  # cleanup ran; a second close must not touch the database
         self._run_keys_active = False  # see RUN_ONLY_ACTIONS
@@ -1464,7 +1467,15 @@ class MainWindow(QMainWindow):
         counting_layout.addWidget(section_title("Counting"))
         self._match_label = QLabel("Live match: shows here while DUDC watches the game.")
         self._match_label.setTextFormat(Qt.TextFormat.RichText)
-        counting_layout.addWidget(self._match_label)
+        check_button = QPushButton(" Check Detection")
+        icons.set_icon(check_button, "circle-check", size=16)
+        check_button.setToolTip("A death wasn't counted? See why, and what to do about it.")
+        check_button.clicked.connect(self._open_check_dialog)
+        self._needs_game.append(check_button)
+        match_row = QHBoxLayout()
+        match_row.addWidget(self._match_label, 1)
+        match_row.addWidget(check_button)
+        counting_layout.addLayout(match_row)
         row = QHBoxLayout()
         row.addWidget(QLabel("Counts when the screen matches at least"))
         self._threshold_slider = QSlider(Qt.Orientation.Horizontal)
@@ -1485,7 +1496,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self._threshold_slider, 1)
         row.addWidget(self._threshold_value)
         counting_layout.addLayout(row)
-        hint = QLabel("For saved death screens. Missing deaths? Lower it a little. "
+        hint = QLabel("For saved death screens. Missing deaths? Click Check Detection. "
                       "Counting the wrong screens? Raise it.")
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
@@ -1512,6 +1523,7 @@ class MainWindow(QMainWindow):
         self._detection(game_id).set_threshold(self._threshold_slider.value() / 100)
 
     def _show_match_score(self, score: float) -> None:
+        self._score_history.add(score, time.monotonic())
         needed = self._threshold_slider.value()
         percent = max(0, round(score * 100))
         ok = percent >= needed
@@ -2774,7 +2786,10 @@ class MainWindow(QMainWindow):
             screen_config, log_config, status = None, None, "Auto-detect off"
             cooldown = DetectionSetup(self._database, -1).cooldown()
         else:
-            watch = self._detection(game_id).watch(
+            setup = self._detection(game_id)
+            self._score_history.follow(
+                (game_id, setup.mode, setup.threshold, hash(tuple(setup.screens()))))
+            watch = setup.watch(
                 paused=self._detection_paused,
                 can_capture=detection_available(),
                 boss_id=self._counter_manager.current_boss_id,
@@ -2911,6 +2926,7 @@ class MainWindow(QMainWindow):
     def _on_death_detected(self, game_id: int) -> None:
         if game_id != self._counter_manager.current_game_id:
             return  # game switched while the frame was being processed
+        self._score_history.count(time.monotonic())
         self._on_increment()
         self._death_feedback()
         undo_key = self._prefs.get(SETTING_HOTKEY_UNDO).upper()
@@ -2961,6 +2977,29 @@ class MainWindow(QMainWindow):
         if dialog.exec() != CalibrationDialog.DialogCode.Accepted or dialog.template is None:
             return
         self._save_death_template(game_id, dialog.template)
+
+    def _open_check_dialog(self) -> None:
+        """Why a death wasn't counted, and the button that fixes it."""
+        def look():
+            game_id = self._counter_manager.current_game_id
+            setup = self._detection(game_id) if game_id is not None else None
+            status = self._detect_status_label.text()
+            taught = setup is not None and setup.mode == DETECTION_MODE_TEMPLATE
+            return (check(setup, self._score_history, status, paused=self._detection_paused,
+                          can_capture=detection_available()),
+                    status, setup.threshold if taught else None)
+
+        dialog = CheckDetectionDialog(look, self._score_history, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        if dialog.choice == ACTION_SETUP:
+            self._open_auto_detect_window()
+        elif dialog.choice == ACTION_CAPTURE:
+            self._open_death_screen_dialog()
+        elif dialog.choice == ACTION_RESUME and self._detection_paused:
+            self._toggle_detection_pause()
+        elif dialog.choice == ACTION_LOWER and dialog.finding.lower_to is not None:
+            self._threshold_slider.setValue(round(dialog.finding.lower_to * 100))
 
     def _open_death_screen_dialog(self) -> None:
         game_id = self._counter_manager.current_game_id

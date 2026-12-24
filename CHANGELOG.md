@@ -10,6 +10,9 @@ newest first. Downloads are on the
 - **A ready-made setup for WUCHANG: Fallen Feathers** in Detection → Setups Library.
   It knows the red "You Have Fallen" mark over any scene, and leaves the similar
   "Madness Descends" mark alone.
+- **Check Detection** (Detection page): a death wasn't counted? It says why in plain
+  words, shows how close the last 10 minutes came in a small graph, and has a button that
+  fixes it.
 
 ### Improved
 - **Death screens are found over any background.** When you teach a death screen,
@@ -24,6 +27,8 @@ newest first. Downloads are on the
   smaller. That covers a window with a title bar, text that grows as it appears, and a
   setup shared from another PC. It also works for marks with a rough, painted texture,
   and when the same red looks a little more orange in one capture than in another.
+- **One dimmed moment no longer loses a death.** A flash or effect passing over the death
+  text used to start the check over; one look that nearly matched is now let through.
 - **Much less memory while you play (Windows).** In the tray or behind a game, the app
   hands the memory it isn't using back to Windows. Nothing is unloaded or lost.
 - **About 2.5 MB smaller install.** Parts of the image-math library the app never uses
