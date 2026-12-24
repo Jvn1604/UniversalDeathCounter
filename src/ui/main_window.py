@@ -473,6 +473,8 @@ class _BackgroundHost(QWidget):
 class MainWindow(QMainWindow):
     """The application's primary window."""
 
+    closing = Signal()  # it's saving and shutting down now (the player said yes)
+
     def __init__(self) -> None:
         super().__init__()
         self.setMinimumSize(820, 600)
@@ -3464,6 +3466,28 @@ class MainWindow(QMainWindow):
             )
         }
 
+    def _tell_damaged_files(self) -> None:
+        """A database couldn't be read and was set aside: say so, and how to get it back."""
+        for database, kept in list(Database.damaged.items()):
+            del Database.damaged[database]
+            copy = None
+            autosave = save_files.autosave_path(database)
+            if autosave.exists():  # a new game would overwrite it
+                copy = autosave.with_name(f"{autosave.stem} before damage "
+                                          f"{datetime.now():%Y-%m-%d %H%M%S}.json")
+                try:
+                    copy.write_bytes(autosave.read_bytes())
+                except OSError:
+                    logger.exception("Couldn't copy the auto-save")
+                    copy = autosave
+            QMessageBox.warning(
+                self, "Your Data File Was Damaged",
+                f"{database.name} couldn't be read, so the app started with an empty one.\n\n"
+                + (f"To get your deaths back, use Load Save… and pick \"{copy.name}\".\n\n"
+                   if copy else "")
+                + f"The damaged file was kept as {kept.name}.",
+            )
+
     def maybe_show_welcome(self, force: bool = False) -> None:
         """The Quick Start guide: on a fresh install once, or on request."""
         if not force and (
@@ -3965,6 +3989,8 @@ class MainWindow(QMainWindow):
         self._current_run = CurrentRun(opened.database, opened.settings)
         self._saved_progress = SavedProgress(opened.database, opened.sessions, self._current_run)
         opened.database.detection_listeners.append(self._on_detection_changed)
+        if Database.damaged:
+            QTimer.singleShot(500, self, self._tell_damaged_files)  # once the window shows
 
     @property
     def _speedrun(self) -> SpeedrunController | None:
@@ -4105,7 +4131,7 @@ class MainWindow(QMainWindow):
     def _saved_id(self, setting_key: str) -> int | None:
         """Read an id stored in the settings table (empty/invalid -> None)."""
         value = self._prefs.get(setting_key)
-        return int(value) if value.isdigit() else None
+        return int(value) if value.isdecimal() and len(value) < 10 else None  # fits Qt's int
 
     def _reload_bosses(self, game_id: int | None) -> None:
         self._boss_combo.blockSignals(True)
@@ -4194,7 +4220,11 @@ class MainWindow(QMainWindow):
         if self._counter_manager.current_game_id is None:
             self._say_no_game()
             return
-        counted = self._counter_manager.count(action)
+        try:
+            counted = self._counter_manager.count(action)
+        except sqlite3.Error:  # logged; not shown as counted, because it wasn't
+            self._toast.say("Couldn't save that. Try again, or restart the app", icon="save")
+            return
         snapshot = counted.snapshot
         if not counted.changed:
             reason = counted.reason
@@ -5215,6 +5245,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             self._quitting = False
             return
+        self.closing.emit()
         self._prefs.set(SETTING_LAST_PAGE, str(self._pages.currentIndex()))
         self._write_progress_autosave()  # covers quitting without the question too
         self._end_speedrun()

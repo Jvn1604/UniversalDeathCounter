@@ -169,3 +169,83 @@ def test_manager_recording_captures_combo_without_firing(monkeypatch) -> None:
     _, actions, recorded = _run_manager(monkeypatch, frames, {"undo": "lb+rb"}, record=True)
     assert recorded == ["lb+rb"]
     assert actions == []
+
+
+# ----------------------------------------------------------------
+# WinMM can fault inside Windows (players' crash logs): only when needed
+# ----------------------------------------------------------------
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows backends")
+
+
+class _WinMM:
+    """One DualSense on joystick 0; counts how often it's asked."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def joyGetNumDevs(self) -> int:  # noqa: N802 - Windows API
+        self.calls += 1
+        return 16
+
+    def joyGetPosEx(self, joy_id, info) -> int:  # noqa: N802
+        self.calls += 1
+        info._obj.dwButtons, info._obj.dwPOV = 0b10, 0xFFFF
+        return 0 if joy_id == 0 else 167
+
+    def joyGetDevCapsW(self, _joy_id, caps, _size) -> int:  # noqa: N802
+        self.calls += 1
+        caps._obj.wMid = 0x054C
+        return 0
+
+
+def _backends(monkeypatch, pads: set[str]):
+    monkeypatch.setattr(gamepad, "_load_xinput", lambda: None)
+    monkeypatch.setattr(gamepad, "_other_pads", lambda: frozenset(pads))
+    backends = gamepad._WindowsBackends()
+    backends._winmm = _WinMM()
+    backends._SCAN_INTERVAL = 0.0  # scan on every look
+    return backends
+
+
+@windows_only
+def test_winmm_is_never_asked_without_a_pad_that_needs_it(monkeypatch) -> None:
+    backends = _backends(monkeypatch, set())
+    backends.listening = True
+    for _ in range(5):
+        backends.held()
+    assert backends._winmm.calls == 0 and not backends.connected()
+
+
+@windows_only
+def test_winmm_is_never_asked_without_a_bound_combo(monkeypatch) -> None:
+    backends = _backends(monkeypatch, {"DualSense"})
+    for _ in range(5):
+        assert backends.held() == set()
+    assert backends._winmm.calls == 0 and backends.connected()
+
+
+@windows_only
+def test_a_playstation_pad_still_works_and_is_looked_up_only_when_plugged_in(monkeypatch) -> None:
+    pads = {"DualSense"}
+    backends = _backends(monkeypatch, pads)
+    backends.held()
+    backends.listening = True  # a combo is bound later
+    looked_up = []
+    monkeypatch.setattr(backends, "_scan_winmm",
+                        lambda scan=backends._scan_winmm: (looked_up.append(1), scan()))
+    for _ in range(10):
+        assert backends.held() == {"south"}  # Cross
+    assert len(looked_up) == backends._WINMM_SCANS
+    monkeypatch.setattr(gamepad, "_other_pads", frozenset)  # unplugged
+    assert backends.held() == set() and not backends.connected()
+
+
+@windows_only
+def test_which_pads_need_winmm() -> None:
+    sony, xbox = 0x054C, 0x045E
+    assert gamepad._is_other_pad(r"\\?\HID#VID_054C&PID_0CE6", sony, 1, 5)
+    assert gamepad._is_other_pad(r"\\?\HID#VID_046D&PID_C215", 0x046D, 1, 4)  # a flight stick
+    assert not gamepad._is_other_pad(r"\\?\HID#VID_0E6F&PID_02A0&IG_00", 0x0E6F, 1, 5)
+    assert not gamepad._is_other_pad(r"\\?\HID#{00001812}_VID&02045E", xbox, 1, 5)
+    assert not gamepad._is_other_pad(r"\\?\HID#VID_046D&PID_C08B", 0x046D, 1, 2)  # a mouse
+    assert isinstance(gamepad._other_pads(), frozenset)  # the real call works on this PC

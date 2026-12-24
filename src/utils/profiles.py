@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from src.utils.constants import DATABASE_PATH, SAVES_DIR
 from src.utils.logger import get_logger
+from src.utils.save_files import write_save
 
 logger = get_logger(__name__)
 
@@ -41,10 +44,12 @@ class ProfileManager:
         if self._registry_path.exists():
             try:
                 data = json.loads(self._registry_path.read_text(encoding="utf-8"))
-                if isinstance(data, dict) and "profiles" in data and "active" in data:
+                if self._is_registry(data):
                     return data
-            except (OSError, json.JSONDecodeError):
-                logger.exception("Could not read profiles.json; recreating registry")
+                logger.error("profiles.json isn't a profile list; recreating it")
+            except (OSError, ValueError):  # ValueError: not JSON, or not even text
+                logger.exception("Could not read profiles.json; recreating it")
+            return self._rebuilt_registry()
         # Fresh registry: Default profile maps to the legacy database path so
         # existing users keep their data after upgrading.
         return {
@@ -52,11 +57,44 @@ class ProfileManager:
             "profiles": {DEFAULT_PROFILE_NAME: DATABASE_PATH.name},
         }
 
-    def _save_registry(self) -> None:
-        self._saves_dir.mkdir(parents=True, exist_ok=True)
-        self._registry_path.write_text(
-            json.dumps(self._registry, indent=2), encoding="utf-8"
+    @staticmethod
+    def _is_registry(data: object) -> bool:
+        return (
+            isinstance(data, dict) and isinstance(data.get("active"), str)
+            and isinstance(data.get("profiles"), dict) and bool(data["profiles"])
+            and all(isinstance(file, str) for file in data["profiles"].values())
         )
+
+    def _rebuilt_registry(self) -> dict:
+        """The damaged list, made again from the databases found (each named after its game)."""
+        try:
+            self._registry_path.replace(self._registry_path.with_name("profiles.json.damaged"))
+        except OSError:
+            logger.warning("Couldn't keep a copy of the damaged profiles.json")
+        profiles = {DEFAULT_PROFILE_NAME: DATABASE_PATH.name}
+        newest = (0.0, DEFAULT_PROFILE_NAME)
+        for file in sorted((self._saves_dir / _PROFILES_SUBDIR).glob("*.db")):
+            name = file.stem
+            try:
+                with closing(sqlite3.connect(file)) as database:
+                    row = database.execute("SELECT name FROM games ORDER BY id").fetchone()
+                name = row[0] if row else name
+            except sqlite3.Error:
+                logger.warning("Couldn't read the game in %s", file.name)
+            unique, number = name, 2
+            while unique in profiles:
+                unique, number = f"{name} ({number})", number + 1
+            profiles[unique] = f"{_PROFILES_SUBDIR}/{file.name}"
+            newest = max(newest, (file.stat().st_mtime, unique))  # the one played last
+        registry = {"active": newest[1], "profiles": profiles}
+        try:
+            write_save(self._registry_path, registry)
+        except OSError:
+            logger.exception("Couldn't write the new profiles.json")
+        return registry
+
+    def _save_registry(self) -> None:
+        write_save(self._registry_path, self._registry)  # never half-written
 
     # ----------------------------------------------------------------
     # Queries

@@ -15,7 +15,8 @@
    "game": "WUCHANG: Fallen Feathers",
    "file": "wuchang-fallen-feathers.dudc.json",
    "exe_names": [
-    "Project_Plague-Win64-Shipping.exe"
+    "Project_Plague-Win64-Shipping.exe",
+    "Project_Plague-WinGDK-Shipping.exe"
    ],
    "mode": "template",
    "screens": 1,

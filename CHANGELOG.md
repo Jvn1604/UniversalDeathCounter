@@ -30,6 +30,17 @@ newest first. Downloads are on the
   are left out.
 
 ### Fixed
+- **Crashes with a controller plugged in (Windows).** Every 2 seconds the app asked an
+  old Windows joystick function about controllers. It could fail inside Windows and
+  damage the app's memory: crashes, or counts that stopped being saved. The app now only
+  uses it for controllers that need it (PlayStation and other non-Xbox ones), and only
+  when you've set a controller button for an action.
+- **A failed save of a death is tried again** on a fresh connection, so one problem no
+  longer blocks every count after it. If it still can't be saved, the app says so.
+- **No more crash right after closing the app**, and a close that gets stuck ends by
+  itself, so the app opens again instead of saying it's already running.
+- **The app opens even if its data file or profile list is damaged.** The damaged file is
+  kept under another name, and the app tells you which auto-save brings your deaths back.
 - **A damaged save can't cost you your data.** If something in a save couldn't be read,
   Load Save could stop halfway, with your own games already removed or mixed with the
   save's. Now a save loads completely or nothing changes, run in progress included.

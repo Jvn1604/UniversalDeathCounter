@@ -9,6 +9,8 @@ via ctypes:
   DualShock 4 / DualSense, which Windows exposes as standard game
   controllers. Sony pads are recognized by USB vendor id so their buttons
   get the right names; Microsoft pads are skipped there (XInput has them).
+  Its calls can fault inside Windows and damage the app's memory (players'
+  crash logs), so it's only asked when a pad needs it and a combo is bound.
 
 On Linux the kernel's joystick devices (``/dev/input/js*``) are read
 directly; the driver says which standard button each one is, so Xbox,
@@ -247,7 +249,26 @@ if sys.platform == "win32":
             ("szOEMVxD", wintypes.WCHAR * 260),
         ]
 
+    class _RawDevice(ctypes.Structure):  # RAWINPUTDEVICELIST
+        _fields_ = [("hDevice", wintypes.HANDLE), ("dwType", wintypes.DWORD)]
+
+    class _RawDeviceInfo(ctypes.Structure):  # RID_DEVICE_INFO, its HID variant
+        _fields_ = [
+            ("cbSize", wintypes.DWORD), ("dwType", wintypes.DWORD),
+            ("dwVendorId", wintypes.DWORD), ("dwProductId", wintypes.DWORD),
+            ("dwVersionNumber", wintypes.DWORD),
+            ("usUsagePage", wintypes.USHORT), ("usUsage", wintypes.USHORT),
+            ("_other_variants", ctypes.c_ubyte * 8),
+        ]
+
     _JOY_RETURNBUTTONS, _JOY_RETURNPOV = 0x80, 0x40
+    _RIM_TYPEHID, _RIDI_DEVICENAME, _RIDI_DEVICEINFO = 2, 0x20000007, 0x2000000B
+    _user32 = ctypes.WinDLL("user32")
+    _user32.GetRawInputDeviceList.argtypes = [
+        ctypes.POINTER(_RawDevice), ctypes.POINTER(wintypes.UINT), wintypes.UINT]
+    _user32.GetRawInputDeviceInfoW.argtypes = [
+        wintypes.HANDLE, wintypes.UINT, ctypes.c_void_p, ctypes.POINTER(wintypes.UINT)]
+    _user32.GetRawInputDeviceInfoW.restype = ctypes.c_int
 
 
 def _load_xinput():
@@ -259,15 +280,54 @@ def _load_xinput():
     return None
 
 
+def _is_other_pad(name: str, vendor_id: int, usage_page: int, usage: int) -> bool:
+    """A joystick or gamepad XInput can't read (its devices have "IG_" in the name)."""
+    return (usage_page == 1 and usage in (4, 5)
+            and "IG_" not in name.upper() and vendor_id != _MICROSOFT_VENDOR_ID)
+
+
+def _other_pads() -> frozenset[str]:
+    """Device names of the plugged-in pads only WinMM can read."""
+    count = wintypes.UINT()
+    size = ctypes.sizeof(_RawDevice)
+    _user32.GetRawInputDeviceList(None, ctypes.byref(count), size)
+    devices = (_RawDevice * (count.value + 8))()  # + 8: some may be plugged in just now
+    count.value = len(devices)
+    found = _user32.GetRawInputDeviceList(devices, ctypes.byref(count), size)
+    if not 0 < found <= len(devices):  # (UINT)-1: it failed
+        return frozenset()
+    pads = set()
+    for device in devices[:found]:
+        if device.dwType != _RIM_TYPEHID:
+            continue
+        info = _RawDeviceInfo(cbSize=ctypes.sizeof(_RawDeviceInfo))
+        length = wintypes.UINT(ctypes.sizeof(info))
+        if _user32.GetRawInputDeviceInfoW(
+                device.hDevice, _RIDI_DEVICEINFO, ctypes.byref(info), ctypes.byref(length)) <= 0:
+            continue
+        name = ctypes.create_unicode_buffer(512)
+        length = wintypes.UINT(len(name))
+        if _user32.GetRawInputDeviceInfoW(
+                device.hDevice, _RIDI_DEVICENAME, name, ctypes.byref(length)) <= 0:
+            continue
+        if _is_other_pad(name.value, info.dwVendorId, info.usUsagePage, info.usUsage):
+            pads.add(name.value)
+    return frozenset(pads)
+
+
 class _WindowsBackends:
     """Reads every connected controller; owns all ctypes state."""
 
     _SCAN_INTERVAL = 2.0
+    _WINMM_SCANS = 3  # after a pad is plugged in: WinMM may list it a moment later
 
     def __init__(self) -> None:
+        self.listening = False  # a combo is bound or being recorded (GamepadManager)
         self._xinput = _load_xinput()
         self._winmm = ctypes.WinDLL("winmm")
         self._joysticks: dict[int, int] = {}  # winmm id -> vendor id
+        self._other_pads: frozenset[str] = frozenset()
+        self._winmm_scans = 0  # still to do for these pads
         self._xinput_slots: list[int] = []
         self._next_scan = 0.0
 
@@ -278,6 +338,15 @@ class _WindowsBackends:
             for slot in range(4):
                 if self._xinput.XInputGetState(slot, ctypes.byref(state)) == 0:
                     self._xinput_slots.append(slot)
+        pads = _other_pads()
+        if pads != self._other_pads:
+            self._other_pads, self._winmm_scans = pads, self._WINMM_SCANS
+            self._joysticks = {}
+        if pads and self.listening and self._winmm_scans:
+            self._winmm_scans -= 1
+            self._scan_winmm()
+
+    def _scan_winmm(self) -> None:
         self._joysticks = {}
         info = _JoyInfoEx(dwSize=ctypes.sizeof(_JoyInfoEx), dwFlags=_JOY_RETURNBUTTONS)
         caps = _JoyCapsW()
@@ -291,7 +360,7 @@ class _WindowsBackends:
             self._joysticks[joy_id] = caps.wMid
 
     def connected(self) -> bool:
-        return bool(self._xinput_slots or self._joysticks)
+        return bool(self._xinput_slots or self._other_pads)
 
     def held(self) -> set[str]:
         """Union of buttons held on all connected controllers."""
@@ -308,7 +377,7 @@ class _WindowsBackends:
         info = _JoyInfoEx(
             dwSize=ctypes.sizeof(_JoyInfoEx), dwFlags=_JOY_RETURNBUTTONS | _JOY_RETURNPOV
         )
-        for joy_id, vendor_id in self._joysticks.items():
+        for joy_id, vendor_id in self._joysticks.items() if self.listening else ():
             if self._winmm.joyGetPosEx(joy_id, ctypes.byref(info)) == 0:
                 held |= winmm_buttons(info.dwButtons, info.dwPOV, vendor_id)
         return held
@@ -547,6 +616,8 @@ class GamepadManager(QObject):
             return
         logger.info("Controller listener started")
         while not self._stop_event.is_set():
+            with self._lock:
+                backends.listening = self._recorder is not None or self._tracker.has_bindings
             try:
                 held = backends.held()
             except OSError:

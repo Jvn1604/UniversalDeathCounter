@@ -2,7 +2,8 @@
  "format": 1,
  "game": "WUCHANG: Fallen Feathers",
  "exe_names": [
-  "Project_Plague-Win64-Shipping.exe"
+  "Project_Plague-Win64-Shipping.exe",
+  "Project_Plague-WinGDK-Shipping.exe"
  ],
  "mode": "template",
  "options": {},

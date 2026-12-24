@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from src.core.speedrun import RunRecord
 from src.utils.constants import DATABASE_PATH
@@ -61,6 +61,9 @@ class Database:
     for games, bosses, sessions, death events, and settings.
     """
 
+    # Damaged files set aside since the app started: database -> its renamed file.
+    damaged: ClassVar[dict[Path, Path]] = {}
+
     def __init__(self, db_path: Path = DATABASE_PATH) -> None:
         """
         Initialize the database, creating the file and schema if needed.
@@ -70,6 +73,43 @@ class Database:
         """
         self._db_path = db_path
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        # Settings are read all the time (every death, every look change) and
+        # only change through set_setting: kept in memory after the first read.
+        self._settings_cache: dict[str, str] | None = None
+        self._in_import = False  # one transaction: _cursor leaves commit and rollback to it
+        # Told the id of a game whose detection setup changed (DetectionSetup announces).
+        self.detection_listeners: list[Callable[[int], None]] = []
+        try:
+            self._open()
+        except sqlite3.DatabaseError as exc:
+            # Exactly this class means "malformed" or "not a database". Its
+            # subclasses (locked, no permission...) say nothing about the file.
+            if type(exc) is not sqlite3.DatabaseError:
+                raise
+            logger.exception("The database %s is damaged; starting a new one", self._db_path)
+            self._set_aside()
+            self._open()
+        logger.info("Database initialized at %s", self._db_path)
+
+    def _open(self) -> None:
+        self._connect()
+        self._create_schema()
+        self._migrate_schema()
+        self._create_indexes()
+
+    def _set_aside(self) -> None:
+        """Rename the damaged file (nothing is deleted) so a new one can take its place."""
+        self._connection.close()
+        stamp = f"{datetime.now():%Y%m%d-%H%M%S-%f}"
+        for side in ("-wal", "-shm", ""):
+            file = self._db_path.with_name(self._db_path.name + side)
+            if file.exists():
+                kept = file.with_name(f"{self._db_path.name}.damaged-{stamp}{side}")
+                file.replace(kept)
+                if not side:
+                    Database.damaged[self._db_path] = kept
+
+    def _connect(self) -> None:
         self._connection = sqlite3.connect(str(self._db_path), check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
@@ -78,16 +118,6 @@ class Database:
         # can't do WAL (some network drives) just keep the old journal.
         self._connection.execute("PRAGMA journal_mode = WAL")
         self._connection.execute("PRAGMA synchronous = NORMAL")
-        # Settings are read all the time (every death, every look change) and
-        # only change through set_setting: kept in memory after the first read.
-        self._settings_cache: dict[str, str] | None = None
-        self._in_import = False  # one transaction: _cursor leaves commit and rollback to it
-        # Told the id of a game whose detection setup changed (DetectionSetup announces).
-        self.detection_listeners: list[Callable[[int], None]] = []
-        self._create_schema()
-        self._migrate_schema()
-        self._create_indexes()
-        logger.info("Database initialized at %s", self._db_path)
 
     @property
     def path(self) -> Path:
@@ -296,10 +326,15 @@ class Database:
             # Only after a write: reads need no commit.
             if self._connection.in_transaction and not self._in_import:
                 self._connection.commit()
-        except sqlite3.Error:
+        except sqlite3.Error as exc:
             if not self._in_import:
                 self._connection.rollback()
             logger.exception("Database operation failed; transaction rolled back")
+            if isinstance(exc, sqlite3.OperationalError) and not self._in_import:
+                # A broken connection fails every later write too (a player lost
+                # 33 counts that way): the next one gets a new connection.
+                self._connection.close()
+                self._connect()
             raise
         finally:
             cursor.close()
@@ -805,6 +840,13 @@ class Database:
         Returns:
             The id of the newly inserted event (used for fine-grained undo).
         """
+        event = (game_id, boss_id, session_id, delta, timestamp or _utc_now_iso(), note, kind)
+        try:
+            return self._insert_death_event(event)
+        except sqlite3.OperationalError:
+            return self._insert_death_event(event)  # rolled back; on a new connection now
+
+    def _insert_death_event(self, event: tuple[Any, ...]) -> int:
         with self._cursor() as cursor:
             cursor.execute(
                 """
@@ -812,7 +854,7 @@ class Database:
                     (game_id, boss_id, session_id, delta, timestamp, note, kind)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (game_id, boss_id, session_id, delta, timestamp or _utc_now_iso(), note, kind),
+                event,
             )
             event_id = cursor.lastrowid
         return int(event_id)
