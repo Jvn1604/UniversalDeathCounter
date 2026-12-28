@@ -59,8 +59,7 @@ def export_preset(database: Database, game_id: int, author: str = "") -> dict[st
         raise PresetError("This game has no auto-detect setup to share yet.")
     options = setup.options
     screens = [
-        {"kind": kind, "region": json.loads(region),
-         "patch": base64.b64encode(picture).decode("ascii")}
+        {"kind": kind, "region": json.loads(region), **_stored_picture(region, picture)}
         for kind in _KINDS
         for region, picture in setup.screens(kind)
     ]
@@ -77,6 +76,20 @@ def export_preset(database: Database, game_id: int, author: str = "") -> dict[st
         "app_version": APP_VERSION,
         "created": datetime.now(UTC).isoformat(timespec="seconds"),
     }
+
+
+def _stored_picture(region: str, picture: bytes) -> dict[str, str]:
+    """
+    A screen's picture for a preset: its colors in a field of their own, which
+    versions up to 3.0.5 skip (they refuse a ``patch`` with colors in it).
+    """
+    try:
+        color = DeathTemplate.from_storage(region, picture).color
+    except ValueError as exc:
+        raise PresetError("A saved screen is damaged. Teach it again, then share.") from exc
+    split = len(picture) - (0 if color is None else color.size)
+    parts = {"patch": picture[:split], "color": picture[split:]}
+    return {key: base64.b64encode(part).decode("ascii") for key, part in parts.items() if part}
 
 
 def preset_file_name(preset: dict[str, Any]) -> str:
@@ -114,6 +127,8 @@ def parse_preset(data: bytes) -> dict[str, Any]:
         try:
             region = [float(v) for v in screen["region"]]
             patch = base64.b64decode(screen["patch"], validate=True)
+            patch += base64.b64decode(screen.pop("color", ""), validate=True)
+            screen["patch"] = base64.b64encode(patch).decode("ascii")
             DeathTemplate.from_storage(json.dumps(region), patch)  # format and sizes: matchers'
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise PresetError("The setup file is damaged.") from exc

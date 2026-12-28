@@ -125,7 +125,7 @@ class TimerWindow(CaptureWindow):
         self.refresh()
 
     def _restyle(self) -> None:
-        secondary, font = self.secondary_color(), self.font_css()
+        secondary, font = self._card.secondary, self.font_css()
         self._title_label.setStyleSheet(f"color: {secondary}; font-weight: 600; {font}")
         self._attempts_label.setStyleSheet(f"color: {secondary}; font-size: 11px; {font}")
         self._footer_label.setStyleSheet(f"color: {secondary}; font-size: 11px; {font}")
@@ -144,7 +144,7 @@ class TimerWindow(CaptureWindow):
         )
 
     def _style_time(self, status: str) -> None:
-        color = _STATUS_COLORS.get(status, self._text_color)
+        color = _STATUS_COLORS.get(status, self._card.text_color)
         self._time_label.setStyleSheet(
             f"color: {color}; font-size: 34px; font-weight: 800; {self.font_css()}"
         )
@@ -224,7 +224,7 @@ class TimerWindow(CaptureWindow):
 
     def _render_static(self, view: TimerView) -> None:
         """Everything but the big time, which changes every tick."""
-        secondary, font = self.secondary_color(), self.font_css()
+        secondary, font = self._card.secondary, self.font_css()
         self._title_label.setText(view.game_name or "No game selected")
         self._attempts_label.setText(f"#{view.attempts}" if view.attempts else "")
         for index, (name, delta, time) in enumerate(self._rows):

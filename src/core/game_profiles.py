@@ -21,6 +21,7 @@ it for all of them.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -195,14 +196,18 @@ def move_game(
     return profile
 
 
+def _named_after(profile: str, game: str) -> bool:
+    """Whether a profile has this game's name, or ``name (2)``, ``name (3)``..."""
+    return profile == game or bool(re.fullmatch(re.escape(game) + r" \(\d+\)", profile))
+
+
 def _keeper(profile: str, games: list) -> int | None:
     """The game a profile keeps: the one named like it, else its first; none for Default."""
     if profile == DEFAULT_PROFILE_NAME or not games:
         return None
-    for game in games:
-        if game["name"] == profile:
-            return int(game["id"])
-    return int(games[0]["id"])
+    named = [g for g in games if g["name"] == profile] or [
+        g for g in games if _named_after(profile, g["name"])]
+    return int((named or games)[0]["id"])
 
 
 def split_profile(
@@ -334,6 +339,32 @@ class GameProfiles:
         if moved:
             self._exes = None
         return moved
+
+    def follow_game(self, database: Database, before: set[str], game_id: int | None) -> bool:
+        """
+        After a rename or a loaded save: the open profile takes its game's name
+        (``game_id``'s, else its first game's). ``before``: the names its games
+        had. A profile the player named themselves keeps its name. Returns
+        whether it was renamed.
+        """
+        active = self.active
+        names = {int(g["id"]): str(g["name"]) for g in database.get_games()}
+        if (active == DEFAULT_PROFILE_NAME or not names or active in names.values()
+                or not any(_named_after(active, name) for name in before)):
+            return False
+        name = names.get(game_id) or next(iter(names.values()))
+        candidate, number = name, 1
+        while candidate != active and candidate in self.names():
+            number += 1
+            candidate = f"{name} ({number})"
+        if candidate == active:
+            return False
+        try:
+            self.manager.rename_profile(active, candidate)
+        except OSError:
+            logger.exception("Couldn't save the profile's new name")
+        self._exes = None
+        return True
 
     def exes_elsewhere(self) -> dict[str, str]:
         """``{game .exe: profile}`` for the other profiles (read once, then kept)."""

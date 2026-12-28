@@ -122,3 +122,68 @@ def test_saves_append_to_a_wal_and_survive_reopening(tmp_path) -> None:
     second = Database(path)
     assert second.get_game(game)["name"] == "Sekiro"
     second.close()
+
+
+def test_a_broken_connection_does_not_lose_deaths(tmp_path) -> None:
+    """A player's connection failed every write for a minute: 33 counts were lost."""
+    class Broken:
+        def __init__(self, real) -> None:
+            self._real = real
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+        def cursor(self):
+            raise sqlite3.OperationalError("cannot open savepoint - SQL statements in progress")
+
+    database = Database(tmp_path / "d.db")
+    game = database.create_game("Wuchang")
+    session = database.start_session(game)
+    database._connection = Broken(database._connection)
+    real_cursor = Broken.cursor
+
+    class Cursor:
+        def execute(self, *_args):
+            real_cursor(None)
+
+        def close(self) -> None:
+            pass
+
+    Broken.cursor = lambda self: Cursor()
+    database.add_death_event(game, None, session, 1)
+    database.add_death_event(game, None, session, 1)
+    assert database.get_total_deaths(game) == 2
+    database.close()
+
+
+@pytest.mark.parametrize("damage", [
+    lambda data: b"not a database" * 500,
+    lambda data: data[: len(data) // 2 // 4096 * 4096],
+])
+def test_a_damaged_database_is_kept_aside_and_the_app_can_open(tmp_path, damage) -> None:
+    path = tmp_path / "d.db"
+    database = Database(path)
+    database.create_game("Wuchang")
+    database.close()
+    damaged = damage(path.read_bytes())
+    path.write_bytes(damaged)
+    database = Database(path)
+    try:
+        assert database.get_games() == []
+        assert Database.damaged.pop(path).read_bytes() == damaged  # nothing thrown away
+        database.create_game("Lies of P")
+    finally:
+        database.close()
+
+
+def test_a_locked_database_is_not_taken_for_a_damaged_one(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "d.db"
+    Database(path).close()
+
+    def locked(self) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(Database, "_create_schema", locked)
+    with pytest.raises(sqlite3.OperationalError):
+        Database(path)
+    assert [p.name for p in tmp_path.glob("*damaged*")] == []

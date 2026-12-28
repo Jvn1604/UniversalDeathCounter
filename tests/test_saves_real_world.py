@@ -86,7 +86,7 @@ def test_a_manual_save_loaded_in_another_profile_never_doubles_the_game(window,
     window._save_progress()
     data = save_files.read_save(target)
     _add(window, "Hades", 2)
-    window._apply_save(data, "merge")  # Load Save → Add Alongside, from Hades
+    window._apply_save(data, replace=False)  # Load Save → Add Alongside, from Hades
     # Elden Ring goes back to its own profile, with its 4 deaths, not 8 and not twice.
     assert window._database.get_games()[0]["name"] == "Elden Ring"
     assert _total(window, "Elden Ring") == 4
@@ -108,7 +108,7 @@ def test_replace_keeps_a_copy_and_carries_the_session_on(window, tmp_path,
     window._save_progress()
     for _ in range(6):
         window._on_increment()
-    window._apply_save(save_files.read_save(target), "replace")
+    window._apply_save(save_files.read_save(target), replace=True)
     assert window._counter_manager.get_snapshot().session_deaths == 4
     window._on_increment()  # carries on in the loaded session
     assert window._counter_manager.get_snapshot().session_deaths == 5

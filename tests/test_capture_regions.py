@@ -204,6 +204,26 @@ def test_a_refused_capture_pauses_detection_instead_of_stopping_it(fake_game, mo
     assert refusals["left"] == 0 and deaths == [7]
 
 
+def test_health_mode_skips_deaths_while_another_window_is_in_front(fake_game, monkeypatch) -> None:
+    from PySide6.QtCore import Qt
+
+    capture = fake_game
+    x, y, w, h = WINDOW
+    death_frame = np.ascontiguousarray(_screen(death=True)[y : y + h, x : x + w, 2::-1])
+    matcher = TemplateMatcher(DeathTemplate.from_frame(death_frame, REGION))
+    watcher = dw.DeathWatcher(cooldown_seconds=0.0)
+    deaths: list[int] = []
+    watcher.death_detected.connect(deaths.append, Qt.ConnectionType.DirectConnection)
+    watcher.configure(dw.WatchConfig(game_id=7, exe_path="game.exe", matcher=matcher,
+                                     only_in_front=True))
+    capture.screen = _screen(death=True)  # stands in for a bar the other window hides
+
+    monkeypatch.setattr(dw, "is_foreground", lambda hwnd: False)
+    _run(watcher, capture, 0.4, min_grabs=15)
+    assert deaths == []
+    monkeypatch.setattr(dw, "is_foreground", lambda hwnd: True)
+    _run(watcher, capture, 0.4, min_grabs=15)
+    assert deaths == [7]
 def _sekiro_screen(color_bgr: tuple[int, int, int]) -> np.ndarray:
     """The desktop with the game showing its death text in one colour (BGRA)."""
     screen = _screen(death=False)

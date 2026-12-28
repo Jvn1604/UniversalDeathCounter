@@ -312,7 +312,8 @@ class DeathWatcher(QObject):
                     step = max(1, round(frame.shape[0] / _RECENT_FRAME_HEIGHT))
                     with self._lock:
                         self._recent_frames.append((now, frame[::step, ::step].copy()))
-                foreground = hwnd is None or not config.watch_activity or is_foreground(hwnd)
+                needs_focus = config.watch_activity or config.only_in_front
+                foreground = hwnd is None or not needs_focus or is_foreground(hwnd)
                 look = watch.seen(frame, now, whole=whole, foreground=foreground)
                 frame = None  # a whole frame is ~15 MB at 1440p: don't hold it while waiting
                 if (

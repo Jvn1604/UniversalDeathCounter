@@ -2,29 +2,22 @@
 Theme loading, application, and the downloadable theme catalog.
 
 Dark and Light ship with the app (``src/themes/<name>.qss``). Extra themes
-(Glass, Clay, Synthwave, Bonfire) are listed in :data:`THEMES` but downloaded on request into
+(Synthwave, Bonfire) are listed in :data:`THEMES` but downloaded on request into
 ``saves/themes/<name>.qss``, so the install stays small and a theme the
-player doesn't like can be removed again. Downloads come only from this
-project's GitHub repository.
+player doesn't like can be removed again (:mod:`src.utils.extras`).
 """
 
 from __future__ import annotations
 
-import os
-import sys
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtWidgets import QWidget
 
-from src.utils import i18n
+from src.utils import extras, i18n
 from src.utils.constants import (
     APP_VERSION,
-    GITHUB_REPO,
     ICONS_DIR,
-    PROJECT_ROOT,
     SAVES_DIR,
     THEMES_DIR,
 )
@@ -34,7 +27,6 @@ logger = get_logger(__name__)
 
 INSTALLED_THEMES_DIR: Path = SAVES_DIR / "themes"
 _MAX_THEME_BYTES = 256 * 1024
-_DOWNLOAD_TIMEOUT = 15
 
 
 @dataclass(frozen=True)
@@ -55,7 +47,7 @@ class ThemeInfo:
     builtin: bool = True
     size_kb: int = 0
     on_accent: str = "#ffffff"  # text and icons on the filled accent buttons
-    # Soft colored glow painted behind see-through panels (Glass, Clay):
+    # Soft colored glow painted behind see-through panels (Synthwave, Bonfire):
     # (x, y, radius) as fractions of the window, then "#rrggbb" and alpha 0-255.
     backdrop: tuple[tuple[float, float, float, str, int], ...] = ()
 
@@ -70,30 +62,6 @@ THEMES: dict[str, ThemeInfo] = {
         "light", "Daylight", "Clean and bright for well-lit rooms.",
         base="#f3f4f8", text="#1b1c21", surface="#ffffff", accent="#e3263f",
         icon="#3b3e48", icon_muted="#6b6f7b", danger="#cc1f37", light=True,
-    ),
-    "glass": ThemeInfo(
-        "glass", "Glass", "Frosted dark panels over a lime and teal glow.",
-        base="#0d0f12", text="#f2f4f3", surface="#1c1f24", accent="#c8f169",
-        icon="#e3e8e6", icon_muted="#a6adab", danger="#ff7b86",
-        builtin=False, size_kb=26, on_accent="#10140c",
-        backdrop=(
-            (0.22, 0.88, 0.55, "#a3e635", 165),
-            (0.88, 0.28, 0.50, "#2dd4bf", 135),
-            (0.70, 0.98, 0.38, "#facc15", 95),
-            (0.40, 0.05, 0.32, "#84cc16", 80),
-        ),
-    ),
-    "clay": ThemeInfo(
-        "clay", "Clay", "Soft, puffy white shapes on lavender. Made to be pressed.",
-        base="#efecfa", text="#1e2145", surface="#ffffff", accent="#6c5ce7",
-        icon="#4e4b73", icon_muted="#7d7a9e", danger="#d93a4a", light=True,
-        builtin=False, size_kb=26,
-        backdrop=(
-            (0.15, 0.12, 0.42, "#b9a6ff", 230),
-            (0.95, 0.30, 0.36, "#9ff0c8", 220),
-            (0.85, 0.98, 0.40, "#ffcfa3", 230),
-            (0.30, 0.95, 0.34, "#d4c8ff", 220),
-        ),
     ),
     "synthwave": ThemeInfo(
         "synthwave", "Synthwave", "Hot pink and cyan neon over a deep purple night.",
@@ -163,12 +131,6 @@ def outdated_themes() -> list[str]:
     return stale
 
 
-def _theme_urls(name: str) -> list[str]:
-    """This version's copy first, then the latest one."""
-    base = f"https://raw.githubusercontent.com/{GITHUB_REPO}"
-    return [f"{base}/v{APP_VERSION}/themes/{name}.qss", f"{base}/main/themes/{name}.qss"]
-
-
 def _check_stylesheet(data: bytes) -> str:
     if not data or len(data) > _MAX_THEME_BYTES:
         raise ValueError("The theme file has the wrong size.")
@@ -183,42 +145,27 @@ def _check_stylesheet(data: bytes) -> str:
     return text
 
 
-def install_theme(name: str) -> Path:
+def _prepare(data: bytes) -> bytes:
+    """What's saved: the checked stylesheet, marked with this version."""
+    # One line-ending style: "\r\n" would keep the theme's rules from matching.
+    text = _check_stylesheet(data).replace("\r\n", "\n")
+    return (_VERSION_MARK.format(APP_VERSION) + text).encode()
+
+
+def install_theme(name: str) -> None:
     """
     Download a catalog theme into ``saves/themes`` (call off the UI thread).
 
     Raises:
-        ValueError: Unknown theme, or the download wasn't a valid theme.
-        OSError: No connection, or the file couldn't be saved.
+        ValueError: Not a downloadable theme.
+        OSError: No connection, not a valid theme, or it couldn't be saved.
     """
     info = THEMES.get(name)
     if info is None or info.builtin:
         raise ValueError(f"'{name}' isn't a downloadable theme.")
-    text = ""
-    local = PROJECT_ROOT / "themes" / f"{name}.qss"
-    if not getattr(sys, "frozen", False) and local.is_file():
-        text = _check_stylesheet(local.read_bytes())  # running from source
-    else:
-        last_error: Exception | None = None
-        for url in _theme_urls(name):
-            try:
-                with urllib.request.urlopen(url, timeout=_DOWNLOAD_TIMEOUT) as response:
-                    text = _check_stylesheet(response.read(_MAX_THEME_BYTES + 1))
-                break
-            except (urllib.error.URLError, OSError, ValueError, UnicodeDecodeError) as exc:
-                last_error = exc
-        if not text:
-            raise OSError(f"Couldn't download the {info.title} theme: {last_error}")
-    INSTALLED_THEMES_DIR.mkdir(parents=True, exist_ok=True)
-    target = _installed_path(name)
-    partial = target.with_suffix(".part")
-    # One line-ending style: "\r\n" written in text mode on Windows would
-    # read back as blank lines, and the theme's rules wouldn't match.
-    text = text.replace("\r\n", "\n")
-    partial.write_text(_VERSION_MARK.format(APP_VERSION) + text, encoding="utf-8", newline="\n")
-    os.replace(partial, target)
+    extras.install(f"{info.title} theme", "themes", INSTALLED_THEMES_DIR,
+                   {f"{name}.qss": (_MAX_THEME_BYTES, _prepare)})
     logger.info("Installed theme '%s'", name)
-    return target
 
 
 def uninstall_theme(name: str) -> None:

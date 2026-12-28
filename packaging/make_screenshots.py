@@ -138,10 +138,13 @@ def main() -> int:
     app = QApplication(sys.argv)
     OUT.mkdir(parents=True, exist_ok=True)
 
+    mw.UpdateChecker.check_async = lambda self: None  # never online
     window = mw.MainWindow()
+    game, _ = _seed(window._database)
+    game = window._own_profile(game)  # each game in its own profile, as in the app
     db = window._database
-    game, _ = _seed(db)
-    window._reload_games()
+    window._toast.hide()
+    window._update_card.set_state("current")
     window._session_manager.start_new_session(game)
     for _ in range(SESSION_DEATHS):
         window._on_increment()
@@ -150,9 +153,11 @@ def main() -> int:
     window.resize(1000, 900)  # tall enough for the week chart and boss progress
     window.show()
     _save(window, "main-window.png")
-    window._show_page(2)  # Stats
+    window._show_page(mw._PAGE_COUNTER)
+    _save(window, "death-counter.png")
+    window._show_page(mw._PAGE_STATS)
     _save(window, "dashboard-stats.png")
-    window._show_page(0)
+    window._show_page(mw._PAGE_HOME)
 
     overlay = window._overlay
     overlay.resize(300, 170)

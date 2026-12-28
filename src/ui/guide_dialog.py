@@ -126,8 +126,8 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "<li>Die once. While the death screen shows, press <b>{calibrate}</b> and "
         "draw a box around the death text (e.g. YOU DIED). Or afterwards, Detection "
         "→ <b>Capture Screen</b> and pick the frame.</li>"
-        "<li>Done: the same screen now counts a death. Add more screens if some "
-        "deaths are missed.</li>"
+        "<li>Done: the same screen now counts a death. If one is missed, click <b>Check "
+        "Detection</b> on the Detection page: it says why and what to do.</li>"
         "</ol>"
         "<p>The dot shows what it's doing: <b>green</b> watching, <b>yellow</b> "
         "waiting for the game, <b>red</b> needs attention, <b>gray</b> off.</p>",
@@ -223,7 +223,7 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "Make it yours", "palette",
         "<ul>"
         "<li><b>Settings → Appearance</b>: themes (Phantom Dark, Daylight, and the "
-        "downloadable Glass, Clay, Synthwave and Bonfire), text and number colors, any "
+        "downloadable Synthwave and Bonfire), text and number colors, any "
         "font, a background image.</li>"
         "<li><b>Game artwork</b>: a faded banner of the game behind the counter "
         "(found on Steam, or right-click the game → Choose Artwork).</li>"

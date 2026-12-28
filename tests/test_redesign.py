@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.themes import theme_manager  # noqa: E402
+from src.utils import extras  # noqa: E402
 from src.utils.constants import (  # noqa: E402
     SETTING_OVERLAY_COUNTER_SOURCE,
     SETTING_OVERLAY_LOCKED,
@@ -50,16 +51,17 @@ class _Response(io.BytesIO):
 def test_extra_themes_install_and_uninstall(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(theme_manager, "INSTALLED_THEMES_DIR", tmp_path)
     assert theme_manager.available_themes() == ["dark", "light"]
-    assert not theme_manager.is_installed("glass")
-    # Not installed: falls back to dark instead of failing.
+    assert not theme_manager.is_installed("synthwave")
+    # Not installed, or removed from the app ("glass"): falls back to dark, not an error.
     assert theme_manager.active_theme("glass") == "dark"
-    assert theme_manager.load_stylesheet("glass") == theme_manager.load_stylesheet("dark")
+    assert theme_manager.active_theme("synthwave") == "dark"
+    assert theme_manager.load_stylesheet("synthwave") == theme_manager.load_stylesheet("dark")
 
-    theme_manager.install_theme("glass")  # from the repo's themes/ folder when run from source
-    assert theme_manager.available_themes() == ["dark", "light", "glass"]
-    assert "Glass" in theme_manager.load_stylesheet("glass")
-    theme_manager.uninstall_theme("glass")
-    assert not theme_manager.is_installed("glass")
+    theme_manager.install_theme("synthwave")  # from the repo's themes/ folder when run from source
+    assert theme_manager.available_themes() == ["dark", "light", "synthwave"]
+    assert "Synthwave" in theme_manager.load_stylesheet("synthwave")
+    theme_manager.uninstall_theme("synthwave")
+    assert not theme_manager.is_installed("synthwave")
     theme_manager.uninstall_theme("dark")  # built in: can't be removed
     assert theme_manager.is_installed("dark")
 
@@ -74,20 +76,20 @@ def test_theme_download_only_from_this_repo_and_checked(tmp_path, monkeypatch) -
         asked.append(url)
         return _Response(payload["body"])
 
-    monkeypatch.setattr(theme_manager.urllib.request, "urlopen", fake_urlopen)
-    theme_manager.install_theme("clay")
+    monkeypatch.setattr(extras.urllib.request, "urlopen", fake_urlopen)
+    theme_manager.install_theme("bonfire")
     assert asked[0].startswith(
         "https://raw.githubusercontent.com/Jvn1604/UniversalDeathCounter/v"
-    ) and asked[0].endswith("/themes/clay.qss")
-    assert theme_manager.is_installed("clay")
+    ) and asked[0].endswith("/themes/bonfire.qss")
+    assert theme_manager.is_installed("bonfire")
 
     payload["body"] = b"QWidget { image: url(C:/evil.png); }"
     with pytest.raises(OSError):
-        theme_manager.install_theme("glass")
+        theme_manager.install_theme("synthwave")
     payload["body"] = b"<html>not found</html>"
     with pytest.raises(OSError):
-        theme_manager.install_theme("glass")
-    assert not theme_manager.is_installed("glass")
+        theme_manager.install_theme("synthwave")
+    assert not theme_manager.is_installed("synthwave")
     with pytest.raises(ValueError):
         theme_manager.install_theme("dark")
 

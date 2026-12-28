@@ -41,12 +41,11 @@ from src.overlay.designs import (
     paint_design,
 )
 from src.overlay.look import OverlayLook
-from src.ui.skulls import skull_pixmap
+from src.ui.skulls import SKULL_BODY, skull_pixmap
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_SKULL_BODY = "#ececf1"
 _ALIGNMENTS = {
     "left": Qt.AlignmentFlag.AlignLeft,
     "center": Qt.AlignmentFlag.AlignHCenter,
@@ -79,7 +78,7 @@ class OverlayWindow(CaptureWindow):
         self._skull_art: QPixmap | None = None
 
         self._last_snapshot: CounterSnapshot | None = None
-        # What's shown and how, overlay-only (the card itself: CaptureWindow).
+        # What's shown and how; the card's part of it goes to CaptureWindow.
         self._look = OverlayLook.from_settings(Settings())  # the defaults, until applied
 
         self.setMinimumSize(220, 110)
@@ -117,7 +116,7 @@ class OverlayWindow(CaptureWindow):
     def _restyle(self) -> None:
         """Re-apply all label styles for the current config (background: paintEvent)."""
         look = self._look
-        secondary = self.secondary_color()
+        secondary = look.secondary
         font = self.font_css()
         self.update()
 
@@ -180,6 +179,11 @@ class OverlayWindow(CaptureWindow):
             super().paintEvent(event)
         else:
             painter = QPainter(self)
+            # Alpha 1, not 0: fully clear pixels would let clicks fall through.
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 1))
+            # The finished pictures fade, as on the stream page: fading each
+            # shape as it's drawn would let the ones under it show through.
+            painter.setOpacity(self._look.design_opacity)
             painter.drawPixmap(0, 0, self._design_pixmap())
             painter.end()
         if self._flashing:  # an auto-counted death: a red ring for a moment
@@ -207,17 +211,14 @@ class OverlayWindow(CaptureWindow):
         only copied: repaints from moving or other windows cost next to nothing.
         """
         ratio = self.devicePixelRatioF()
-        opacity = max(0.1, min(1.0, self._opacity))
         look = self._look
         key = (look.design, look.count_style.word, look.number, look.show_skull,
-               look.design_style, self.width(), self.height(), ratio, opacity)
+               look.design_style, self.width(), self.height(), ratio)
         if key != self._design_key or self._design_art is None:
             art = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
             art.setDevicePixelRatio(ratio)
-            # Alpha 1, not 0: fully clear pixels would let clicks fall through.
-            art.fill(QColor(0, 0, 0, 1))
+            art.fill(Qt.GlobalColor.transparent)
             painter = QPainter(art)
-            painter.setOpacity(opacity)  # a design draws its own card: Opacity fades all of it
             paint_design(painter, QRectF(0, 0, self.width(), self.height()), look.design,
                          look.count_style.word, look.number,
                          skull=look.show_skull, style=look.design_style)
@@ -251,8 +252,8 @@ class OverlayWindow(CaptureWindow):
     # ----------------------------------------------------------------
     def apply_display_settings(self, settings: Settings) -> None:
         """Apply the overlay's settings live."""
-        self.apply_style_settings(settings)
-        self._look = OverlayLook.from_settings(settings)  # counts: update_counters below
+        self._look = look = OverlayLook.from_settings(settings)  # counts: update_counters below
+        self.apply_card(look)
         self._fit_design()
         self._restyle()
         if self._last_snapshot is not None:
@@ -295,7 +296,7 @@ class OverlayWindow(CaptureWindow):
         )
         if look.show_skull:
             art = skull_pixmap(
-                look.number, look.skull_px, _SKULL_BODY, look.text_color,
+                look.number, look.skull_px, SKULL_BODY, look.text_color,
                 self.devicePixelRatioF(),
             )
             if art is not self._skull_art:  # only when the tier, size or color changes

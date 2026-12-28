@@ -6,6 +6,77 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+## [3.0.6] - 2026-12-28
+
+### Added
+- **A ready-made setup for WUCHANG: Fallen Feathers** in Detection → Setups Library.
+  It knows the red "You Have Fallen" mark over any scene, and leaves the similar
+  "Madness Descends" mark alone.
+- **Check Detection** (Detection page): a death wasn't counted? It says why in plain
+  words, shows how close the last 10 minutes came in a small graph, and has a button that
+  fixes it.
+
+### Improved
+- **Death screens are found over any background.** When you teach a death screen,
+  the app now also remembers the color of the death text or symbol. Wherever that
+  same colored mark shows up again in the same spot, it counts, however different
+  the scene behind it looks, even with no dark band behind the text and during a
+  fade-in. Teach your death screen again to get this. Screens taught before this
+  update keep working as they did.
+- **...even when the text isn't exactly where you taught it.** For games like WUCHANG:
+  Fallen Feathers, where the scene behind the death text changes every time, the app
+  now also looks for the colored text a little around its spot and slightly bigger or
+  smaller. That covers a window with a title bar, text that grows as it appears, and a
+  setup shared from another PC. It also works for marks with a rough, painted texture,
+  and when the same red looks a little more orange in one capture than in another.
+- **One dimmed moment no longer loses a death.** A flash or effect passing over the death
+  text used to start the check over; one look that nearly matched is now let through.
+- **Much less memory while you play (Windows).** In the tray or behind a game, the app
+  hands the memory it isn't using back to Windows. Nothing is unloaded or lost.
+- **About 2.5 MB smaller install.** Parts of the image-math library the app never uses
+  are left out.
+
+### Fixed
+- **Crashes with a controller plugged in (Windows).** Every 2 seconds the app asked an
+  old Windows joystick function about controllers. It could fail inside Windows and
+  damage the app's memory: crashes, or counts that stopped being saved. The app now only
+  uses it for controllers that need it (PlayStation and other non-Xbox ones), and only
+  when you've set a controller button for an action.
+- **A failed save of a death is tried again** on a fresh connection, so one problem no
+  longer blocks every count after it. If it still can't be saved, the app says so.
+- **No more crash right after closing the app**, and a close that gets stuck ends by
+  itself, so the app opens again instead of saying it's already running.
+- **The app opens even if its data file or profile list is damaged.** The damaged file is
+  kept under another name, and the app tells you which auto-save brings your deaths back.
+- **A damaged save can't cost you your data.** If something in a save couldn't be read,
+  Load Save could stop halfway, with your own games already removed or mixed with the
+  save's. Now a save loads completely or nothing changes, run in progress included.
+- **The game list at the top keeps up with your game's name.** After Rename Game, or
+  after replacing your data with another game's save, it still showed the old name.
+- **Green Screen overlay: the small lines are readable again.** The game, boss and
+  caption were dark text inside the black outline, so they ran together. They're light
+  now, unless you picked your own color or switched the text edge off.
+- **Set Up Detection: button texts are no longer cut off.**
+- **Home:** the word in the boss ring no longer runs over the ring.
+- **Clear All Data stops if its safety copy can't be saved** (a full disk, for example).
+  It used to delete everything anyway.
+- **The OBS Browser Source now matches the overlay.** Your background image, the thin
+  card border and a design's Opacity never reached OBS. They do now, so you may notice
+  a thin red border or a slightly see-through design on stream: change them in
+  Settings → Overlay (Border and Opacity).
+- **Opacity fades a drawn design evenly** on the overlay, with no shapes showing
+  through each other.
+- **Health-bar detection counted a death when you paused or switched windows**
+  at low health. Another window in front of the game no longer counts, and the
+  bar must really run out: a pause menu that hides, covers or darkens it doesn't
+  count. A death that fades the screen to black still counts.
+
+### Removed
+- **The Ghost overlay design.** If you were using it, the overlay shows the Classic
+  card until you pick another design in Settings → Overlay → Design.
+- **The Glass and Clay themes.** If you were using one, the app shows Phantom Dark
+  until you pick another theme in Settings → Appearance.
+
 ## [3.0.5] - 2026-12-20
 
 ### Fixed
@@ -354,7 +425,8 @@ newest first. Downloads are on the
 - **Automatic death detection** from the screen, controller support, and the
   DUDC name.
 
-[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.5...HEAD
+[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.6...HEAD
+[3.0.6]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.5...v3.0.6
 [3.0.5]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.1...v3.0.5
 [3.0.1]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v2.20.0...v3.0.0

@@ -49,6 +49,7 @@ PAUSE_SCREEN_FRAMES: int = 2
 # Solid black for longer than this is a capture problem, not a load.
 MAX_BLACK_LOADING_SECONDS: float = 30.0
 SCORE_INTERVAL: float = 0.5  # the score goes to the Detection page twice a second at most
+CLOSE_MARGIN: float = 0.10  # a death screen this far below its threshold nearly matched
 
 @dataclass(slots=True, frozen=True)
 class WatchConfig:
@@ -85,8 +86,11 @@ class WatchConfig:
     # No .exe (it isn't found, a launcher, an emulator, cloud gaming): watch
     # this whole display instead of the game's window. 0 = use the window.
     screen_display: int = 0
-    # Death screens only: log near misses against this threshold. 0 = don't.
+    # Death screens only: near misses are judged against this threshold. 0 = don't.
     match_threshold: float = 0.0
+    # Health bars: no death checks while another window is in front of the
+    # game (it covers the bar, which then reads as empty).
+    only_in_front: bool = False
 
 
 # Why a look found no frame (see :meth:`ScreenWatch.missing`).
@@ -105,7 +109,8 @@ class Look:
     wait: float  # seconds before the next look
     death: bool = False
     victory: bool = False
-    score: float | None = None  # how alike the death screen is now (0-1), when it's time to show
+    # How alike the death screen was (0-1), the best since last shown, when it's time to show.
+    score: float | None = None
     near_miss: float | None = None  # the best score of a death screen that never matched
     activity: str | None = None  # ``ACTIVITY_*``, only when it changed
     try_other_capture: bool = False  # the picture has stayed black: capture it another way
@@ -137,7 +142,7 @@ class ScreenWatch:
         self._ever_seen = False
         self._black_since: float | None = None
         self._loading_frames = self._pause_frames = 0
-        self._next_score = 0.0
+        self._next_score = self._best_score = 0.0
         self._activity = ""
         self._busy_until: float | None = None  # full speed until then
 
@@ -195,13 +200,19 @@ class ScreenWatch:
                 look.activity = self._changed(ACTIVITY_PLAYING)
 
         if config.matcher is not None:
-            matched, score = config.matcher.match(frame)
+            if config.only_in_front and not foreground:
+                matched, score = False, 0.0
+            else:
+                matched, score = config.matcher.match(frame)
+            self._best_score = max(self._best_score, score)
             if now >= self._next_score:
                 self._next_score = now + SCORE_INTERVAL
-                look.score = score
+                look.score, self._best_score = self._best_score, 0.0
             if self._near_miss is not None:
                 look.near_miss = self._near_miss.update(matched, score)
-            look.death = self._deaths.update(matched, now)
+            needed = config.match_threshold  # 0: the score isn't a likeness (health, Souls)
+            look.death = self._deaths.update(
+                matched, now, close=needed > 0 and score >= needed - CLOSE_MARGIN)
         else:
             matched = False
         if config.victory_matcher is not None:

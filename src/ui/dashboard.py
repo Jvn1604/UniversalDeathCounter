@@ -204,18 +204,8 @@ class ProgressRing(QWidget):
         font.setWeight(QFont.Weight.Black)
         painter.setFont(font)
         painter.setPen(QColor(_colors["text"]))
-        number = QRectF(
-            area.x(), area.y() + area.height() * 0.18, area.width(), area.height() * 0.42
-        )
-        painter.drawText(number, Qt.AlignmentFlag.AlignCenter,
+        painter.drawText(area, Qt.AlignmentFlag.AlignCenter,
                          f"{self._done}/{self._total}" if self._total else "–")
-        font.setPixelSize(10)
-        font.setWeight(QFont.Weight.Bold)
-        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0 if i18n.font_family() else 1.5)
-        painter.setFont(font)
-        painter.setPen(QColor(_colors["muted"]))
-        caption = QRectF(area.x(), number.bottom(), area.width(), area.height() * 0.22)
-        painter.drawText(caption, Qt.AlignmentFlag.AlignCenter, i18n.tr("DEFEATED"))
         painter.end()
 
 

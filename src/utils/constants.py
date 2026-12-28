@@ -22,7 +22,7 @@ APP_BRAND: str = "DePhantom"  # big header text; APP_SUBTITLE goes underneath
 APP_SUBTITLE: str = "Universal Death Counter (DUDC)"
 # APP_ORG (below), the exe name and the data folder intentionally keep the
 # old internal name, so existing installs upgrade in place and keep data.
-APP_VERSION: str = "3.0.5"
+APP_VERSION: str = "3.0.6"
 APP_ORG: str = "UniversalDeathCounter"
 
 # GitHub repository ("owner/repo") used by the update checker. Edit this
@@ -200,7 +200,7 @@ BUG_SHEET_URL: str = (
 # Per game (+ the game id): JSON with the save path, the learned spot, the last
 # count and the NG+ cycle choice.
 SETTING_SAVE_DEATHS_PREFIX: str = "save_deaths_"
-# Overlay design: "classic" or one drawn in src/overlay/designs.py.
+# Overlay design: "classic" or one drawn in src/overlay/designs.
 SETTING_OVERLAY_DESIGN: str = "overlay_design"
 # Proof that auto-detect counted a death: a sound, and a flash of the overlay.
 SETTING_DETECT_SOUND: str = "detect_sound"

@@ -8,9 +8,7 @@ they're installed. Downloads run on a worker thread.
 
 from __future__ import annotations
 
-import threading
-
-from PySide6.QtCore import QObject, QRectF, Qt, Signal
+from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
     QFrame,
@@ -31,27 +29,7 @@ from src.themes.theme_manager import (
     uninstall_theme,
 )
 from src.ui import icons
-
-
-class ThemeDownload(QObject):
-    """Downloads one theme off the UI thread; ``finished(name, error)`` ("" = ok)."""
-
-    finished = Signal(str, str)
-
-    def __init__(self, name: str) -> None:
-        super().__init__()
-        self._name = name
-
-    def start(self) -> None:
-        threading.Thread(target=self._run, name="ThemeDownload", daemon=True).start()
-
-    def _run(self) -> None:
-        try:
-            install_theme(self._name)
-        except (OSError, ValueError) as exc:
-            self.finished.emit(self._name, str(exc))
-            return
-        self.finished.emit(self._name, "")
+from src.utils.extras import ExtraDownload
 
 
 class _Swatch(QWidget):
@@ -182,7 +160,7 @@ class ThemeGallery(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._theme = "dark"
-        self._downloads: dict[str, ThemeDownload] = {}
+        self._downloads: dict[str, ExtraDownload] = {}
         grid = QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(10)
@@ -212,7 +190,7 @@ class ThemeGallery(QWidget):
         if name in self._downloads:
             return
         self._cards[name].refresh(busy=True)
-        download = self._downloads[name] = ThemeDownload(name)
+        download = self._downloads[name] = ExtraDownload(name, install_theme)
         download.finished.connect(self._on_downloaded)
         download.start()
 

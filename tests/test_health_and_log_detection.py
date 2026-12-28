@@ -116,6 +116,36 @@ def test_two_deaths_with_respawn_count_twice() -> None:
     assert _run(HealthBarMatcher(_bar()), life + respawn + life) == 2
 
 
+def _paused(fill: float, how: str, seed: int) -> np.ndarray:
+    """A frame at ``fill`` health with a pause menu over it."""
+    frame = _frame_with_bar(fill, seed=seed)
+    if how == "dimmed":
+        return (frame // 2).astype(np.uint8)  # a dark overlay over everything
+    if how == "covered":
+        frame[10:200, 20:300] = (60, 70, 90)  # an opaque menu panel
+        return frame
+    return _frame_with_bar(None, seed=seed)  # "hidden": the HUD disappears
+
+
+@pytest.mark.parametrize("how", ["hidden", "dimmed", "covered"])
+def test_pausing_at_low_health_does_not_count(how: str) -> None:
+    matcher = HealthBarMatcher(_bar())
+    debouncer = DeathDebouncer(required_frames=HealthBarMatcher.REQUIRED_FRAMES)
+    frames = [_frame_with_bar(fill, seed=i) for i, fill in enumerate([1.0, 0.6, 0.3, 0.3])]
+    frames += [_paused(0.3, how, seed) for seed in range(10, 40)]
+    deaths = sum(debouncer.update(matcher.match(frame)[0], i / 5) for i, frame in enumerate(frames))
+    assert deaths == 0
+
+
+def test_death_that_fades_to_black_counts() -> None:
+    matcher = HealthBarMatcher(_bar())
+    debouncer = DeathDebouncer(required_frames=HealthBarMatcher.REQUIRED_FRAMES)
+    frames = [_frame_with_bar(fill, seed=i) for i, fill in enumerate([1.0, 0.5, 0.2])]
+    frames += [np.zeros((360, 640, 3), dtype=np.uint8)] * 10
+    deaths = sum(debouncer.update(matcher.match(frame)[0], i / 5) for i, frame in enumerate(frames))
+    assert deaths == 1
+
+
 def test_build_matcher_health_mode() -> None:
     options = _bar().to_options()
     assert isinstance(build_matcher(DETECTION_MODE_HEALTH, [], options), HealthBarMatcher)

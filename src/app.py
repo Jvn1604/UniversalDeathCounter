@@ -8,8 +8,10 @@ Run with:
 from __future__ import annotations
 
 import faulthandler
+import logging
 import os
 import sys
+import threading
 from types import TracebackType
 
 from PySide6.QtCore import QTimer
@@ -20,7 +22,7 @@ from src.ui.main_window import MainWindow
 from src.utils import single_instance
 from src.utils.constants import APP_NAME, APP_ORG, ICONS_DIR, LOG_DIR
 from src.utils.logger import get_logger
-from src.utils.platform_info import has_x11_display
+from src.utils.platform_info import IS_WINDOWS, has_x11_display
 from src.utils.startup import refresh_registration
 
 logger = get_logger(__name__)
@@ -64,6 +66,33 @@ def _prefer_x11() -> None:
         os.environ["QT_QPA_PLATFORM"] = "xcb;wayland"
 
 
+_CLOSE_SECONDS = 30  # saving on close takes a second or two
+
+
+def _force_quit_if_stuck() -> None:
+    """A close that hangs would keep the app from opening again ("already running")."""
+    timer = threading.Timer(_CLOSE_SECONDS, _quit_now, (1,))
+    timer.daemon = True
+    timer.start()
+
+
+def _quit_now(code: int) -> None:
+    """
+    End the process here: everything is saved. Letting Python and Qt take
+    the windows apart in random order sometimes crashed after a clean close.
+    """
+    logging.shutdown()
+    if IS_WINDOWS:
+        # os._exit still runs Qt's own clean-up (as its DLLs unload), with its
+        # windows alive: that crashed more often than a normal exit.
+        import ctypes
+
+        ctypes.WinDLL("ole32").OleFlushClipboard()  # copied text outlives the app
+        this_process = ctypes.c_void_p(-1)
+        ctypes.WinDLL("kernel32").TerminateProcess(this_process, code)
+    os._exit(code)
+
+
 def main() -> int:
     """Launch the DePhantom Universal Death Counter application."""
     _install_crash_logging()
@@ -98,11 +127,13 @@ def main() -> int:
         )
         return 1
 
+    window.closing.connect(_force_quit_if_stuck)
     single_instance.listen_for_others(window.bring_to_front)
     refresh_registration()
     window.show()
     QTimer.singleShot(400, window.maybe_show_welcome)  # first run: the guide
-    return app.exec()
+    _quit_now(app.exec())
+    return 0  # not reached
 
 
 if __name__ == "__main__":

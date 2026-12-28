@@ -69,6 +69,8 @@ def read_save(path: Path) -> dict[str, Any]:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, dict) or "games" not in data:
         raise ValueError("This file isn't a DUDC save or backup.")
+    if not isinstance(data.get(RESUME_KEY), dict):
+        data.pop(RESUME_KEY, None)  # damaged: the games still load, nothing is resumed
     return data
 
 
@@ -84,12 +86,15 @@ def describe(data: dict[str, Any]) -> str:
         lines[0] += f"  ·  session: {deaths} death{'' if deaths == 1 else 's'}"
     run = resume.get("run")
     if run:
-        done = sum(1 for t in run.get("split_times", []) if t is not None)
-        lines.append(
-            f"Speedrun run at {format_time(int(run.get('real_ms', 0)))}, "
-            f"split {min(done + 1, len(run['split_names']))}/{len(run['split_names'])}, "
-            f"{run.get('deaths', 0)} deaths"
-        )
+        try:
+            done = sum(1 for t in run.get("split_times", []) if t is not None)
+            lines.append(
+                f"Speedrun run at {format_time(int(run.get('real_ms', 0)))}, "
+                f"split {min(done + 1, len(run['split_names']))}/{len(run['split_names'])}, "
+                f"{run.get('deaths', 0)} deaths"
+            )
+        except (AttributeError, KeyError, TypeError, ValueError):
+            pass  # damaged: the load leaves the run out too
     saved = resume.get("saved_at")
     if saved:
         try:

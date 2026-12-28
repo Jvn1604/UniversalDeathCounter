@@ -102,7 +102,9 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["yaml", "PySide6.QtCharts"],  # yaml: a dev tool's (pre-commit) dependency
+    # yaml: a dev tool's (pre-commit) dependency. numpy.random and numpy.fft:
+    # 2.5 MB numpy only loads on request, and the app never asks.
+    excludes=["yaml", "PySide6.QtCharts", "numpy.random", "numpy.fft"],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,

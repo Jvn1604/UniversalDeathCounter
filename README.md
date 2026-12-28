@@ -52,7 +52,10 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/main-window.png" alt="Home: the counter with its evolving skull, this week's deaths and boss progress" width="760">
+  <img src="docs/screenshots/main-window.png" alt="Home: the game you're playing, today's and this session's deaths, this week's chart and bosses defeated" width="760">
+</p>
+<p align="center">
+  <img src="docs/screenshots/death-counter.png" alt="Death Counter page: the big number with its evolving skull, +1, -1, Undo and Sessions" width="760">
 </p>
 <p align="center">
   <img src="docs/screenshots/dashboard-stats.png" alt="Stats page" width="420">
@@ -113,7 +116,7 @@ Every 10 deaths your skull earns something new: horns, a nose ring, blades, a cr
 - **`deaths.txt`** for OBS Text sources, with your own template, e.g. `{game} - {boss}: {deaths}`.
 - **OBS Setup** (sidebar) walks you through every method, with one-click setup buttons. Best: the **Browser Source**. OBS shows the counter straight from the app, truly transparent (no green screen), and the number pops on every death. Only this PC can open its link.
 - **Right-click the overlay** to count from it, switch what the big number shows, change the background or number size, lock it in place, keep it on top, make it click-through, or move it to another display. **Hide From My Screen** moves it behind your other windows (your game covers it) and lets clicks through, while it keeps counting live for OBS (Window Capture or the Browser Source); the overlay key, the sidebar or *Bring Back* puts it in front again. **Turn Overlay Off** turns it off everywhere. It comes back the way you left it next time you start the app. Double-click it for all its settings.
-- **Overlay designs:** besides the classic card, six complete looks drawn by the app: **Kanji Seal** (a red 死 seal), **Neon Sign** (glowing neon tubes and a neon skull), **Tombstone** (an R.I.P. gravestone with candles, a pumpkin and a ghost), **Death Banner** (a gothic title with ornate swirls), **HUD Panel** (an angular black-and-white game HUD) and **Ghost** (a cute ghost in purple flames, a small skull by the number). Pick one in Settings → Overlay or the overlay's right-click menu; it shows the same in the OBS Browser Source. Give any of them your own accent, number and word colours and font (Settings → Overlay → Design). No image files: they stay sharp at any size.
+- **Overlay designs:** besides the classic card, five complete looks drawn by the app: **Kanji Seal** (a red 死 seal), **Neon Sign** (glowing neon tubes and a neon skull), **Tombstone** (an R.I.P. gravestone with candles, a pumpkin and a ghost), **Death Banner** (a gothic title with ornate swirls) and **HUD Panel** (an angular black-and-white game HUD). Pick one in Settings → Overlay or the overlay's right-click menu; it shows the same in the OBS Browser Source. Give any of them your own accent, number and word colours and font (Settings → Overlay → Design). No image files: they stay sharp at any size.
 - **Backgrounds:** card, green screen (for OBS Chroma Key), **transparent** (just the text floating over your game) or your own image.
 - **Overlay settings** (Settings → Overlay): font, number size and colour, the **death word** (DEATH, TRIES, or none) with its **own colour and size**, before or after the number, what goes between them (-, :, ×, ·, | or nothing), bold, letter spacing, skull size, space inside the card, alignment, card border and roundness, which lines show, always on top, lock position, and click-through (turn it off from the tray menu).
 - **Multi-monitor:** move the overlay to any display. The overlay and timer window remember their place and size as soon as you move them; if their monitor isn't on yet when the app starts, they go back once it is. Watching a whole display, F8 on a death screen switches to the monitor the game is on.
@@ -137,7 +140,7 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 
 ### 🎨 Themes
 - **Phantom Dark** and **Daylight** are built in.
-- **Glass** (frosted dark panels over a lime and teal glow), **Clay** (soft, puffy white shapes over pastel blobs on lavender), **Synthwave** (hot pink and cyan neon over a deep purple night) and **Bonfire** (charred panels and ember gold over a warm glow) are **downloaded only when you pick them** in Settings → Appearance (about 28 KB each, from this repository) and can be **uninstalled** again, so the install stays small. They're built from the built-in themes (`packaging/make_themes.py`), so every screen looks right in them.
+- **Synthwave** (hot pink and cyan neon over a deep purple night) and **Bonfire** (charred panels and ember gold over a warm glow) are **downloaded only when you pick them** in Settings → Appearance (about 28 KB each, from this repository) and can be **uninstalled** again, so the install stays small. They're built from the built-in themes (`packaging/make_themes.py`), so every screen looks right in them.
 - Every button has a clear icon ([Lucide](https://lucide.dev), ISC licence).
 
 ### ✨ Comfort
@@ -169,10 +172,10 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 - Deleting a game tells you exactly what goes with it (deaths, bosses, sessions, runs).
 
 ### 🪶 Lightweight
-- A 31 MB installer (about 100 MB installed), and **no** background services.
+- A 30 MB installer (about 95 MB installed), and **no** background services.
 - Detection checks the game window 5 times a second and stops when the game isn't running.
 - Controller polling only runs while a pad is connected.
-- Your data is a local SQLite file, and nothing is uploaded. The only network requests are an optional update check against GitHub Releases, if you pick a downloadable theme (Glass, Clay, Synthwave, Bonfire) that theme's download, if you turn on game artwork, one look-up on Steam per game (its Steam folder or its name; the picture is then kept), and the Setups Library's list when you open it or add a game (only with update checks on).
+- Your data is a local SQLite file, and nothing is uploaded. The only network requests are an optional update check against GitHub Releases, if you pick a downloadable theme (Synthwave, Bonfire) that theme's download, if you turn on game artwork, one look-up on Steam per game (its Steam folder or its name; the picture is then kept), and the Setups Library's list when you open it or add a game (only with update checks on).
 
 ## Quick start
 
@@ -221,9 +224,9 @@ Pick a method per game on the **Detection** page (**Set Up Detection**):
 | **Health bar empties** | Games without a death screen | At full health, press `F8` and box your health bar |
 | **Game log file** | Games that write deaths to a log (e.g. Minecraft) | Choose the log file and the death text, then click **Test** |
 
-**Death screens:** DUDC grabs the game's window a few times per second. It compares the area where the death text appears with the death screens you've saved, using a contrast-independent image match, so fade-ins and brightness changes don't matter.
+**Death screens:** DUDC grabs the game's window a few times per second. It compares the area where the death text appears with the death screens you've saved, using a contrast-independent image match, so fade-ins and brightness changes don't matter. It also remembers the color of the death text or symbol: the same colored mark in the same spot counts, whatever the scene behind it looks like.
 
-**Health bar:** a death counts when the bar stays empty for a second *after your health was already below about 60%*. That's why opening a menu or map, which hides the HUD at full health, never counts. The catch: a one-hit kill from high health is missed, so press `F9` for those. Death screens you add still count in this mode too.
+**Health bar:** a death counts when the bar stays empty for a second *after your health was already below about 60%*. That's why opening a menu or map, which hides the HUD at full health, never counts. At low health, the bar must really run out: pausing, a menu that hides, covers or darkens it, or another window in front of the game doesn't count. The catch: a one-hit kill from high health is missed, so press `F9` for those. Death screens you add still count in this mode too.
 
 **Log file:** each new line matching your text is one death. Lines already in the file when detection starts are skipped, and a new log from the next game launch is followed automatically. The text is a case-insensitive regular expression, so `|` separates alternatives. In Minecraft, for example, use `latest.log` in `%APPDATA%\.minecraft\logs` with `YourName (was slain|died|fell|drowned|burned|blew up)`. In multiplayer, include your name so other players' deaths don't count.
 
@@ -251,7 +254,7 @@ Another program has already registered that key. On many PCs plain `F12` is take
 1. Check the status line on the Death Counter page. It should say *"Watching <game>.exe for deaths"* (or *"Watching Display 1 for deaths"*).
    If it keeps saying *Waiting for <game>.exe to start* while the game runs, the game runs under another program: choose **Watch: A whole display** in Set Up Detection.
 2. If it says the capture is **black**, switch the game to borderless or windowed mode (on Windows, exclusive fullscreen is normally handled for you), or read the game from OBS (Console page). On a Mac, allow Screen Recording for the app; on a Wayland desktop, read the game from OBS instead.
-3. If it's watching but misses deaths, use **📷 Capture Screen…** right after a death to add that screen.
+3. If it's watching but misses deaths, click **Check Detection** (Detection page) right after a death: it says why it wasn't counted and has a button that fixes it.
 
 **The overlay shows a green box in OBS**
 Add a **Chroma Key** filter to the source (Key Color Type: Green). See **OBS Setup** in the sidebar.
@@ -316,14 +319,16 @@ src/
 ├── core/             # Counter, session and statistics logic
 ├── database/         # SQLite layer (the only module with SQL)
 ├── detection/        # Window lookup per OS, capture, death-screen matchers, OBS client
+├── models/           # The game record
 ├── hotkeys/          # Global hotkeys (Windows, macOS, X11), controllers, conflicts
-├── overlay/          # OBS overlay window
+├── overlay/          # OBS overlay window and its designs
+├── i18n/             # Translations (Tamil)
 ├── ui/               # Main window, Home dashboard, skulls, Quick Start guide, dialogs
 ├── themes/           # Built-in stylesheets (Phantom Dark, Daylight) + theme catalog
 └── utils/            # Constants, platform info, profiles, startup, phone remote, updater
 packaging/            # PyInstaller spec, Inno Setup script, AppImage script, signing, icon/screenshot tools
-themes/               # Downloadable themes (Glass, Clay, Synthwave, Bonfire), fetched by the app on request
-tests/                # pytest suite (320+ tests, run on Windows, macOS and Linux)
+themes/               # Downloadable themes (Synthwave, Bonfire), fetched by the app on request
+tests/                # pytest suite (750+ tests, run on Windows, macOS and Linux)
 ```
 
 Design notes:
@@ -343,8 +348,9 @@ Design notes:
 - [x] Evolving skull, Home dashboard and Quick Start guide
 - [x] macOS and Linux (including Steam Deck desktop mode)
 - [ ] Controller combos on macOS
-- [ ] More presets (Hollow Knight / Silksong, Lies of P, Cuphead) and shareable preset files
-- [ ] Live detection score and sensitivity slider
+- [x] Shareable detection setups (Setups Library)
+- [x] Live detection score and sensitivity slider
+- [ ] More ready-made setups (Hollow Knight / Silksong, Lies of P, Cuphead)
 - [x] Exclusive-fullscreen capture on Windows (Desktop Duplication)
 
 Ideas and bug reports are welcome in [Issues](https://github.com/Jvn1604/UniversalDeathCounter/issues).

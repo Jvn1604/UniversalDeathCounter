@@ -3,40 +3,35 @@ The overlay's look as plain values: what it shows and how, from Settings and a S
 
 The overlay window shows it; the stream page (OBS Browser Source) is sent
 :meth:`OverlayLook.stream_state`. Both read the same value, so they can't
-drift apart, and the stream page can be tested without a window.
+drift apart, and the stream page can be tested without a window. They differ
+on purpose in two things: Green Screen is see-through on the page (it needs no
+key), and the red flash of a counted death is only on the player's screen.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 from dataclasses import dataclass
 
 from src.core.counter_manager import CounterSnapshot
 from src.core.settings import Settings
-from src.overlay.capture_window import DEFAULT_CARD_COLOR
+from src.overlay.card_look import BORDER_COLOR, CardLook
 from src.overlay.count_text import CountStyle
 from src.overlay.designs import DesignStyle, is_design, style_from_settings
 from src.ui.skulls import TIERS, tier_index
 from src.utils.constants import (
     SETTING_OVERLAY_ALIGN,
-    SETTING_OVERLAY_BG_MODE,
-    SETTING_OVERLAY_CARD_COLOR,
-    SETTING_OVERLAY_CORNER_RADIUS,
     SETTING_OVERLAY_COUNTER_SOURCE,
     SETTING_OVERLAY_DESIGN,
-    SETTING_OVERLAY_FONT,
     SETTING_OVERLAY_FONT_SIZE,
-    SETTING_OVERLAY_OPACITY,
     SETTING_OVERLAY_PADDING,
-    SETTING_OVERLAY_SECONDARY_COLOR,
     SETTING_OVERLAY_SHOW_BOSS,
     SETTING_OVERLAY_SHOW_CAPTION,
     SETTING_OVERLAY_SHOW_GAME,
     SETTING_OVERLAY_SHOW_SKULL,
     SETTING_OVERLAY_SHOW_STATS,
     SETTING_OVERLAY_SKULL_SIZE,
-    SETTING_OVERLAY_TEXT_COLOR,
-    SETTING_OVERLAY_TEXT_OUTLINE,
 )
 
 
@@ -50,7 +45,7 @@ def _rgb(color: str) -> tuple[int, int, int]:
 
 
 @dataclass(frozen=True)
-class OverlayLook:
+class OverlayLook(CardLook):
     """What the overlay shows and how. Build with :meth:`from_settings`, then :meth:`showing`."""
 
     # From Settings
@@ -64,15 +59,7 @@ class OverlayLook:
     show_skull: bool = True
     skull_size: int = 150  # % of the number's size
     align: str = "left"
-    font: str = ""
-    text_color: str = ""
-    secondary_color: str = ""  # "" = automatic
-    bg_mode: str = "dark"
-    card_color: str = DEFAULT_CARD_COLOR
-    opacity: float = 0.85
-    corner_radius: int = 12
     padding: int = 16
-    text_edge: str = ""
     design: str = "classic"
     design_style: DesignStyle = DesignStyle()
     # From the Snapshot
@@ -86,6 +73,7 @@ class OverlayLook:
     def from_settings(cls, settings: Settings) -> OverlayLook:
         get = settings.get
         return cls(
+            **cls._card_values(settings),
             counter_source=get(SETTING_OVERLAY_COUNTER_SOURCE),
             font_size=get(SETTING_OVERLAY_FONT_SIZE),
             count_style=CountStyle.from_settings(settings),
@@ -96,15 +84,7 @@ class OverlayLook:
             show_skull=get(SETTING_OVERLAY_SHOW_SKULL),
             skull_size=get(SETTING_OVERLAY_SKULL_SIZE),
             align=get(SETTING_OVERLAY_ALIGN),
-            font=get(SETTING_OVERLAY_FONT),
-            text_color=get(SETTING_OVERLAY_TEXT_COLOR),
-            secondary_color=get(SETTING_OVERLAY_SECONDARY_COLOR),
-            bg_mode=get(SETTING_OVERLAY_BG_MODE),
-            card_color=get(SETTING_OVERLAY_CARD_COLOR) or DEFAULT_CARD_COLOR,
-            opacity=get(SETTING_OVERLAY_OPACITY),
-            corner_radius=get(SETTING_OVERLAY_CORNER_RADIUS),
             padding=get(SETTING_OVERLAY_PADDING),
-            text_edge=get(SETTING_OVERLAY_TEXT_OUTLINE),
             design=get(SETTING_OVERLAY_DESIGN),
             design_style=style_from_settings(settings),
         )
@@ -128,13 +108,22 @@ class OverlayLook:
     def skull_px(self) -> int:
         return round(self.font_size * self.skull_size / 100)
 
+    @property
+    def design_opacity(self) -> float:
+        """A drawn design has its own card, so Opacity fades all of it (never to nothing)."""
+        return max(0.1, min(1.0, self.opacity))
+
     def stream_state(self, active: bool) -> dict:
-        """What the stream page shows. ``skull`` and ``frame`` name the pictures it needs."""
-        card = ""
-        if self.bg_mode == "dark":
+        """What the stream page shows; ``skull``, ``frame`` and ``image`` name its pictures."""
+        card = border = image = ""
+        if self.background == "dark":
             red, green, blue = _rgb(self.card_color)
             card = f"rgba({red},{green},{blue},{self.opacity:.2f})"
-        automatic = "#101113" if self.bg_mode == "chroma" else "#dddddd"
+            if self.border:
+                *rgb, alpha = BORDER_COLOR
+                border = f"rgba({','.join(map(str, rgb))},{alpha / 255:.2f})"
+        elif self.background == "image":
+            image = hashlib.sha1(self.bg_image.encode()).hexdigest()[:12]  # the path stays private
         frame = ""
         if is_design(self.design):
             style = abs(hash((self.count_style.word, self.design_style)))
@@ -158,9 +147,11 @@ class OverlayLook:
             "font": self.font,
             "bold": self.count_style.bold,
             "spacing": self.count_style.letter_spacing,
-            "secondary": "#dddddd" if self.bg_mode == "chroma"
-            else self.secondary_color or automatic,
+            "secondary": "#dddddd" if self.background == "chroma" else self.secondary,
             "card": card,
+            "border": border,
+            "image": image,
+            "opacity": self.design_opacity if frame else self.opacity,
             "radius": self.corner_radius,
             "padding": self.padding,
             "shadow": self.text_edge,

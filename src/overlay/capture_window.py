@@ -41,27 +41,14 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.settings import Settings
+from src.overlay.card_look import BORDER_COLOR, CardLook
 from src.utils.backgrounds import cover, load_background
-from src.utils.constants import (
-    ACCENT_COLOR,
-    SETTING_OVERLAY_BG_IMAGE,
-    SETTING_OVERLAY_BG_MODE,
-    SETTING_OVERLAY_BORDER,
-    SETTING_OVERLAY_CARD_COLOR,
-    SETTING_OVERLAY_CORNER_RADIUS,
-    SETTING_OVERLAY_FONT,
-    SETTING_OVERLAY_OPACITY,
-    SETTING_OVERLAY_SECONDARY_COLOR,
-    SETTING_OVERLAY_TEXT_COLOR,
-    SETTING_OVERLAY_TEXT_OUTLINE,
-)
 from src.utils.logger import get_logger
 from src.utils.screens import fit_to_screens, place_in_corner
 
 logger = get_logger(__name__)
 
 CHROMA_GREEN = "#00ff00"
-DEFAULT_CARD_COLOR = "#141416"
 
 
 class CaptureWindow(QWidget):
@@ -88,19 +75,9 @@ class CaptureWindow(QWidget):
         # listed in OBS's Window Capture picker.
         self.setWindowTitle(title)
 
-        # Shared appearance (updated via apply_style_settings)
-        self._opacity = 0.85
-        self._bg_mode = "dark"
-        self._text_color = ACCENT_COLOR
-        self._font_family = ""
-        self._card_color = QColor(DEFAULT_CARD_COLOR)
-        self._secondary_color = ""  # "" = automatic for the background
+        self._card = CardLook()  # how it looks, until apply_card
         self._bg_image: QPixmap | None = None
         self._bg_scaled: QPixmap | None = None  # cache, rescaled only on resize
-        self._corner_radius = 12
-        self._text_outline = False  # any edge at all (the stream page's "shadow")
-        self._text_edge = "false"  # "outline", "true" (soft shadow) or "false"
-        self._border = True
 
         self.setWindowFlags(
             Qt.WindowType.Window
@@ -122,42 +99,28 @@ class CaptureWindow(QWidget):
     # ----------------------------------------------------------------
     def apply_style_settings(self, settings: Settings) -> None:
         """Read the shared overlay appearance settings (call before restyling)."""
-        self._opacity = settings.get(SETTING_OVERLAY_OPACITY)
-        self._bg_mode = settings.get(SETTING_OVERLAY_BG_MODE)
-        self._text_color = settings.get(SETTING_OVERLAY_TEXT_COLOR)
-        self._font_family = settings.get(SETTING_OVERLAY_FONT)
-        self._card_color = QColor(settings.get(SETTING_OVERLAY_CARD_COLOR) or DEFAULT_CARD_COLOR)
-        self._secondary_color = settings.get(SETTING_OVERLAY_SECONDARY_COLOR)
-        self._bg_image = load_background(settings.get(SETTING_OVERLAY_BG_IMAGE))
-        self._bg_scaled = None
-        self._corner_radius = settings.get(SETTING_OVERLAY_CORNER_RADIUS)
-        self._text_edge = settings.get(SETTING_OVERLAY_TEXT_OUTLINE)
-        self._text_outline = self._text_edge != "false"
-        self._border = settings.get(SETTING_OVERLAY_BORDER)
-        self.update()
+        self.apply_card(CardLook.from_settings(settings))
 
-    def secondary_color(self) -> str:
-        """Color for everything but the main number."""
-        automatic = "#101113" if self._bg_mode == "chroma" else "#dddddd"
-        return self._secondary_color or automatic
+    def apply_card(self, card: CardLook) -> None:
+        """Paint the background and style the text like this (call before restyling)."""
+        self._card = card
+        self._bg_image = load_background(card.bg_image) if card.background == "image" else None
+        self._bg_scaled = None
+        self.update()
 
     def font_css(self) -> str:
         """``font-family`` declaration for label stylesheets ("" for the default font)."""
-        family = self._font_family.replace('"', "")
+        family = self._card.font.replace('"', "")
         return f'font-family: "{family}";' if family else ""
-
-    @property
-    def text_edge(self) -> str:
-        return self._text_edge
 
     def apply_outline(self, labels: tuple[QLabel, ...]) -> None:
         """Add or remove the text's edge: a black outline or a soft shadow."""
         for label in labels:
             effect = label.graphicsEffect()
-            if self._text_edge == "outline":
+            if self._card.text_edge == "outline":
                 if not isinstance(effect, OutlineEffect):
                     label.setGraphicsEffect(OutlineEffect(label))
-            elif self._text_edge == "true":
+            elif self._card.text_edge == "true":
                 if not isinstance(effect, QGraphicsDropShadowEffect):
                     label.setGraphicsEffect(_make_outline(label))
             else:
@@ -167,17 +130,18 @@ class CaptureWindow(QWidget):
         """Draw the background: chroma green, the player's image, or the translucent card."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        opacity = max(0.0, min(1.0, self._opacity))
+        card = self._card
+        opacity = max(0.0, min(1.0, card.opacity))
         card_rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        radius = self._corner_radius
-        if self._bg_mode == "chroma":
+        radius = card.corner_radius
+        if card.background == "chroma":
             # Solid keyable green, square corners so OBS's Chroma Key is clean.
             painter.fillRect(self.rect(), QColor(CHROMA_GREEN))
-        elif self._bg_mode == "transparent":
+        elif card.background == "transparent":
             # Just the text. Alpha 1 instead of 0: fully clear pixels let
             # clicks fall through, and the window couldn't be dragged.
             painter.fillRect(self.rect(), QColor(0, 0, 0, 1))
-        elif self._bg_mode == "image" and self._bg_image is not None:
+        elif self._bg_image is not None:
             if self._bg_scaled is None or self._bg_scaled.size() != self.size():
                 self._bg_scaled = cover(self._bg_image, QSize(self.width(), self.height()))
             path = QPainterPath()
@@ -186,11 +150,11 @@ class CaptureWindow(QWidget):
             painter.setOpacity(opacity)
             painter.drawPixmap(0, 0, self._bg_scaled)
         else:
-            color = QColor(self._card_color)
+            color = QColor(card.card_color)
             color.setAlphaF(opacity)
             painter.setBrush(color)
-            if self._border:
-                painter.setPen(QPen(QColor(255, 77, 77, 120), 1))
+            if card.border:
+                painter.setPen(QPen(QColor(*BORDER_COLOR), 1))
             else:
                 painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(card_rect, radius, radius)
