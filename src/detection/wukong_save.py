@@ -14,6 +14,7 @@ import re
 from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
+from typing import NamedTuple
 
 from src.utils.platform_info import IS_WINDOWS
 
@@ -23,7 +24,15 @@ _NAME = re.compile(r"ArchiveSaveFile\.\d+\.sav", re.IGNORECASE)
 _SAVES = Path("b1", "Saved", "SaveGames")  # inside the game's folder, then one per account
 _PAYLOAD = 2  # the file's field with the save itself
 _PERSISTENT = 6  # in the save: the world's state...
-_DEATH_COUNT = (1, 5, 1)  # ...→ game data → player deaths → the count
+_DEATHS = (1, 5)  # ...→ game data → player deaths, whose field 1 is the count
+_SHRINES = (2, 3)  # ...→ player data → shrines, whose field 2 is each unlocked one
+
+
+class WukongSave(NamedTuple):
+    """What the app reads from a save."""
+
+    deaths: int
+    shrines: frozenset[bytes]  # the unlocked Keeper's Shrines
 
 
 def is_wukong_save(path: str | Path) -> bool:
@@ -59,9 +68,9 @@ def _steam_libraries() -> tuple[Path, ...]:
                  for found in re.findall(r'"path"\s+"([^"]+)"', text))
 
 
-def death_count(data: bytes) -> int:
+def read(data: bytes) -> WukongSave:
     """
-    The deaths in a save's contents.
+    The deaths and the unlocked shrines in a save's contents.
 
     Raises:
         ValueError: It isn't a Wukong save, or it's damaged or half written.
@@ -72,17 +81,22 @@ def death_count(data: bytes) -> int:
     state = _message(_unlock(payload), _PERSISTENT)
     if state is None:
         raise ValueError("no game state")
-    *messages, last = _DEATH_COUNT
-    for field in messages:
-        state = _message(state, field)
-        if state is None:
-            return 0  # the game leaves out what's still empty: no deaths yet
-    counts = [value for field, value in _fields(state) if field == last]
-    if not counts:
-        return 0
-    if not isinstance(counts[-1], int):
-        raise ValueError("the death count isn't a number")
-    return counts[-1]
+    deaths = 0
+    for field, value in _fields(_inside(state, _DEATHS)):
+        if field == 1:
+            if not isinstance(value, int):
+                raise ValueError("the death count isn't a number")
+            deaths = value
+    shrines = frozenset(value for field, value in _fields(_inside(state, _SHRINES))
+                        if field == 2 and isinstance(value, bytes))
+    return WukongSave(deaths, shrines)
+
+
+def _inside(data: bytes, path: tuple[int, ...]) -> bytes:
+    """The message at ``path``; empty if missing: the game leaves out what's still empty."""
+    for number in path:
+        data = _message(data, number) or b""
+    return data
 
 
 def _unlock(payload: bytes) -> bytes:

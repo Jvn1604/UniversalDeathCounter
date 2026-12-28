@@ -28,9 +28,10 @@ from src.detection.save_deaths import (
     SaveLocation,
     SaveReadError,
     has_known_count,
-    read_known_count,
+    read_known_save,
     read_save,
 )
+from src.detection.wukong_save import WukongSave
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -47,6 +48,10 @@ _GIVE_UP_DEATHS = 6
 # The game saves after every death, so more new ones than this at once is another
 # character's save (or an old one put back), not deaths that just happened.
 _MAX_NEW_DEATHS = 10
+# Unlocking a shrine can raise the game's number without a death. A real death is
+# saved as you respawn, long before you can reach a new shrine; so a rise saved with
+# a new shrine, or this soon after one (dying and respawning takes longer), isn't one.
+_SHRINE_SECONDS = 10.0
 
 
 def load_config(text: str) -> dict:
@@ -172,7 +177,8 @@ class SaveWatcher(QObject):
         self._location: SaveLocation | None = None
         self._learner = SaveLearner()
         self._deaths = 0
-        self._seen: tuple[int, int] | None = None  # the save's count and the app's, last read
+        self._seen: tuple[WukongSave, int] | None = None  # the save and the app's count, last read
+        self._shrine_at = float("-inf")  # when a new shrine was last seen
         self._last_death = 0.0
         self._checkpoint: int | None = None  # the app's count when the learner last looked
         self._learning_since: int | None = None  # the app's count when learning began
@@ -196,7 +202,7 @@ class SaveWatcher(QObject):
         self._config = count.config if count is not None else {}
         self._location = SaveLocation.from_json(self._config.get("location") or "")
         self._learner.reset()
-        self._seen = None
+        self._seen, self._shrine_at = None, float("-inf")
         self._deaths, self._last_death, self._checkpoint = deaths, 0.0, None
         self._learning_since, self._scrambled = None, False
         self._stamp, self._pending, self._reading = None, True, False
@@ -250,7 +256,7 @@ class SaveWatcher(QObject):
         def work() -> None:
             contents, error = None, ""
             try:
-                contents = read_known_count(path) if known else read_save(path)
+                contents = read_known_save(path) if known else read_save(path)
             except SaveReadError as exc:
                 error = str(exc)
             except Exception as exc:  # noqa: BLE001 - never crash the app over a save
@@ -267,8 +273,8 @@ class SaveWatcher(QObject):
         if error:
             self._set_status(error)
             return
-        if isinstance(contents, int):
-            self._store(contents)
+        if isinstance(contents, WukongSave):
+            self._store(contents.deaths)
             self._count_new(contents, deaths)
             return
         if self._location is not None:
@@ -298,15 +304,23 @@ class SaveWatcher(QObject):
         if value is not None:
             self._store(value)
 
-    def _count_new(self, value: int, deaths: int) -> None:
+    def _count_new(self, save: WukongSave, deaths: int) -> None:
         """Deaths the save gained since it was last read, minus those already counted by hand."""
-        seen, self._seen = self._seen, (value, deaths)
+        seen, self._seen = self._seen, (save, deaths)
         if seen is None or self._count is None:
             return  # the first look: deaths from before the app watched aren't new
-        rise = value - seen[0]
+        now = time.monotonic()
+        if save.shrines - seen[0].shrines:
+            self._shrine_at = now
+        rise = save.deaths - seen[0].deaths
+        if rise <= 0:
+            return
+        at_shrine = now - self._shrine_at < _SHRINE_SECONDS
+        logger.info("The save's death count went from %d to %d%s", seen[0].deaths, save.deaths,
+                    " with a new shrine: not a death" if at_shrine else "")
         new = rise - max(0, deaths - seen[1])
-        if rise <= _MAX_NEW_DEATHS and new > 0:
-            self._seen = (value, deaths + new)
+        if not at_shrine and rise <= _MAX_NEW_DEATHS and new > 0:
+            self._seen = (save, deaths + new)
             self.deaths_found.emit(self._count.game_id, new)
 
     def _show_learning(self) -> None:

@@ -35,12 +35,13 @@ def _field(number: int, value: int | bytes) -> bytes:
     return _varint(number << 3 | 2) + _varint(len(value)) + value
 
 
-def _save(deaths: int | None) -> bytes:
+def _save(deaths: int | None, shrines: int = 2) -> bytes:
     """A save as the game writes it (None: a character that never died)."""
     game = _field(1, b"groups") + _field(4, b"guide")
     if deaths is not None:
         game += _field(5, _field(1, deaths) + _field(2, _field(1, 1) + _field(2, deaths)))
-    world = _field(1, game) + _field(2, _field(1, 99999)) + _field(3, b"level" * 500)
+    places = b"".join(_field(2, _field(1, 100 + n)) for n in range(shrines))
+    world = _field(1, game) + _field(2, _field(3, places)) + _field(3, b"level" * 500)
     data = _field(1, _field(1, b"role")) + b"\x1d\0\0\0\0" + _field(5, 7) + _field(6, world)
     key = (4024806562674138235).to_bytes(8, "little")
     locked = bytes(byte ^ key[i % 8] for i, byte in enumerate(data))
@@ -49,22 +50,23 @@ def _save(deaths: int | None) -> bytes:
 
 @pytest.mark.parametrize("deaths", [0, 1, 127, 128, 300, 54_321])
 def test_the_death_count_is_read(deaths) -> None:
-    assert wukong_save.death_count(_save(deaths)) == deaths
+    save = wukong_save.read(_save(deaths, shrines=5))
+    assert save.deaths == deaths and len(save.shrines) == 5
 
 
 def test_a_character_that_never_died_has_none() -> None:
-    assert wukong_save.death_count(_save(None)) == 0
+    assert wukong_save.read(_save(None, shrines=0)) == (0, frozenset())
 
 
 def test_a_damaged_or_other_file_is_refused_not_guessed(tmp_path) -> None:
     good = _save(300)
     for bad in (b"", b"\0" * 100, b"not a save at all", good[:40], good[: len(good) // 2]):
         with pytest.raises(ValueError):
-            wukong_save.death_count(bad)
+            wukong_save.read(bad)
     path = tmp_path / NAME
     path.write_bytes(good[:40])
     with pytest.raises(save_deaths.SaveReadError, match="death count"):
-        save_deaths.read_known_count(path)
+        save_deaths.read_known_save(path)
 
 
 def test_saves_are_found_beside_the_game_and_in_steam(tmp_path, monkeypatch) -> None:
@@ -142,6 +144,22 @@ def test_a_death_also_added_by_hand_counts_once(play) -> None:
     play.watcher.note_deaths(0)  # an undo doesn't bring one back
     play.write(42)
     assert play.found == [1]
+
+
+def test_unlocking_a_shrine_is_not_a_death(play, monkeypatch) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(sw.time, "monotonic", lambda: clock[0])
+    play.write(_save(41, shrines=3))  # the number rises with the new shrine
+    clock[0] += 3
+    play.write(_save(42, shrines=3))  # or in a save right after it
+    assert play.found == [] and play.count.last == 42
+    clock[0] += 30
+    play.write(_save(43, shrines=3))  # a real death afterwards
+    assert play.found == [1]
+    play.write(_save(44, shrines=3))  # dying, then...
+    clock[0] += 30
+    play.write(_save(44, shrines=4))  # ...a shrine: the death stays counted
+    assert play.found == [1, 1]
 
 
 def test_another_characters_save_is_not_new_deaths(play) -> None:

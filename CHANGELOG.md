@@ -10,7 +10,8 @@ newest first. Downloads are on the
 - **Black Myth: Wukong counts deaths by itself.** The game has no death screen, but it
   keeps its own death count in its save. On the Detection page, under *In-game death count
   (save file)*, pick your character's save: each new death counts when the game saves,
-  usually as you come back to life.
+  usually as you come back to life. Unlocking a new shrine, which can raise the game's
+  own number, isn't counted as a death.
 
 ## [3.0.6] - 2026-12-28
 

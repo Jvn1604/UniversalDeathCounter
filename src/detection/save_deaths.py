@@ -86,11 +86,11 @@ def has_known_count(path: str | Path) -> bool:
     return wukong_save.is_wukong_save(path)
 
 
-def read_known_count(path: str | Path) -> int:
-    """The death count of a save :func:`has_known_count` knows."""
+def read_known_save(path: str | Path) -> wukong_save.WukongSave:
+    """The death count (and more) of a save :func:`has_known_count` knows."""
     path = Path(path)
     try:
-        return wukong_save.death_count(path.read_bytes())
+        return wukong_save.read(path.read_bytes())
     except OSError as exc:
         raise SaveReadError(f"Can't read {path.name}: {exc.strerror or exc}") from exc
     except ValueError as exc:
