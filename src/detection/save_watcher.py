@@ -5,6 +5,9 @@ Checks the save's timestamp every couple of seconds (cheap). When the game
 has written it, the save is read on a worker thread and either taught to the
 :class:`~src.detection.save_deaths.SaveLearner` (until the count is found)
 or read at the learned spot. Results reach the UI through Qt signals.
+
+Where a save's count is known for sure (Black Myth: Wukong, which has no death
+screen), a rise while the app watches counts as deaths, like a detected one.
 """
 
 from __future__ import annotations
@@ -24,6 +27,8 @@ from src.detection.save_deaths import (
     SaveLearner,
     SaveLocation,
     SaveReadError,
+    has_known_count,
+    read_known_count,
     read_save,
 )
 from src.utils.logger import get_logger
@@ -39,6 +44,9 @@ _POLL_MS = 2000
 _SETTLE_SECONDS = 10.0
 # Counted deaths without finding the count: the save probably doesn't keep one.
 _GIVE_UP_DEATHS = 6
+# The game saves after every death, so more new ones than this at once is another
+# character's save (or an old one put back), not deaths that just happened.
+_MAX_NEW_DEATHS = 10
 
 
 def load_config(text: str) -> dict:
@@ -76,6 +84,11 @@ class SaveCount:
     def path(self) -> str:
         path = self.config.get("path")
         return path if isinstance(path, str) else ""
+
+    @property
+    def counts_deaths(self) -> bool:
+        """Whether deaths are counted from this save (instead of from the screen)."""
+        return has_known_count(self.path)
 
     @property
     def last(self) -> int | None:
@@ -142,10 +155,13 @@ class SaveWatcher(QObject):
 
     Signals:
         count_changed: (game id): a new count was read and stored in its SaveCount.
+        deaths_found: (game id, how many): new deaths to count, from a save whose
+            count is known for sure.
         status_changed: What it's doing, for the Detection page.
     """
 
     count_changed = Signal(int)
+    deaths_found = Signal(int, int)
     status_changed = Signal(str)
     _loaded = Signal(int, object, str, int)  # token, contents, error text, deaths at read
 
@@ -156,6 +172,7 @@ class SaveWatcher(QObject):
         self._location: SaveLocation | None = None
         self._learner = SaveLearner()
         self._deaths = 0
+        self._seen: tuple[int, int] | None = None  # the save's count and the app's, last read
         self._last_death = 0.0
         self._checkpoint: int | None = None  # the app's count when the learner last looked
         self._learning_since: int | None = None  # the app's count when learning began
@@ -179,6 +196,7 @@ class SaveWatcher(QObject):
         self._config = count.config if count is not None else {}
         self._location = SaveLocation.from_json(self._config.get("location") or "")
         self._learner.reset()
+        self._seen = None
         self._deaths, self._last_death, self._checkpoint = deaths, 0.0, None
         self._learning_since, self._scrambled = None, False
         self._stamp, self._pending, self._reading = None, True, False
@@ -202,7 +220,8 @@ class SaveWatcher(QObject):
 
     @property
     def learning(self) -> bool:
-        return self._location is None and bool(self._config.get("path"))
+        path = self._config.get("path")
+        return self._location is None and bool(path) and not has_known_count(path)
 
     # ---------------------------------------------------------------- polling
     def _poll(self) -> None:
@@ -220,8 +239,9 @@ class SaveWatcher(QObject):
         # Learning: a death the app counted is a checkpoint, even if the game
         # wrote the save before it was counted (no write after it to notice).
         checkpoint_due = self.learning and self._deaths != self._checkpoint
+        known = has_known_count(path)
         if not (self._pending or checkpoint_due) or (
-            time.monotonic() - self._last_death < _SETTLE_SECONDS
+            not known and time.monotonic() - self._last_death < _SETTLE_SECONDS
         ):
             return
         self._pending, self._reading = False, True
@@ -230,7 +250,7 @@ class SaveWatcher(QObject):
         def work() -> None:
             contents, error = None, ""
             try:
-                contents = read_save(path)
+                contents = read_known_count(path) if known else read_save(path)
             except SaveReadError as exc:
                 error = str(exc)
             except Exception as exc:  # noqa: BLE001 - never crash the app over a save
@@ -246,6 +266,10 @@ class SaveWatcher(QObject):
         self._reading = False
         if error:
             self._set_status(error)
+            return
+        if isinstance(contents, int):
+            self._store(contents)
+            self._count_new(contents, deaths)
             return
         if self._location is not None:
             value = self._location.read(contents)
@@ -273,6 +297,17 @@ class SaveWatcher(QObject):
         self._config["location"] = None  # stored by _store, with the count
         if value is not None:
             self._store(value)
+
+    def _count_new(self, value: int, deaths: int) -> None:
+        """Deaths the save gained since it was last read, minus those already counted by hand."""
+        seen, self._seen = self._seen, (value, deaths)
+        if seen is None or self._count is None:
+            return  # the first look: deaths from before the app watched aren't new
+        rise = value - seen[0]
+        new = rise - max(0, deaths - seen[1])
+        if rise <= _MAX_NEW_DEATHS and new > 0:
+            self._seen = (value, deaths + new)
+            self.deaths_found.emit(self._count.game_id, new)
 
     def _show_learning(self) -> None:
         tried = self._deaths - (self._learning_since or 0)

@@ -112,12 +112,19 @@ def check(setup: DetectionSetup | None, history: ScoreHistory, status: str,
     if setup is None:
         return Finding("No game selected", "Pick or add a game on the Death Counter page first.")
     mode = setup.mode
-    if mode == DETECTION_MODE_OFF:
+    from_save = setup.counts_from_save
+    if mode == DETECTION_MODE_OFF and not from_save:
         return Finding("Auto-detect is off for this game",
                        "Turn it on in Set Up Detection.", ACTION_SETUP)
     if paused:
         return Finding("Auto-detect is paused", "Nothing counts until you resume it.",
                        ACTION_RESUME)
+    if from_save:
+        return Finding(
+            "Deaths are read from the game's save file",
+            "The screen isn't used. A death counts when the game next saves, usually as you "
+            "come back to life. If none do, look at In-game death count on the Detection "
+            "page: is it the save of the character you're playing?", good=True)
     if mode == DETECTION_MODE_LOG:
         return Finding("Deaths are read from the game's log file",
                        f"The screen isn't used. Its status now: {status}", ACTION_SETUP)

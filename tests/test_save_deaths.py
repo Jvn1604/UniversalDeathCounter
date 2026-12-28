@@ -251,7 +251,7 @@ def window(tmp_path, monkeypatch):
     monkeypatch.setattr(profiles, "DATABASE_PATH", tmp_path / "death_counter.db")
     monkeypatch.setattr(mw.ProfileManager.__init__, "__defaults__", (tmp_path,))
     monkeypatch.setattr(mw.UpdateChecker, "check_async", lambda self: None)
-    monkeypatch.setattr(mw, "find_known_saves", lambda: [])
+    monkeypatch.setattr(mw, "find_known_saves", lambda **_: [])
     app = QApplication.instance() or QApplication([])
     win = mw.MainWindow()
     game = win._database.create_game("Elden Ring")
@@ -302,7 +302,7 @@ def test_the_save_card_waits_for_a_game(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(profiles, "DATABASE_PATH", tmp_path / "death_counter.db")
     monkeypatch.setattr(mw.ProfileManager.__init__, "__defaults__", (tmp_path,))
     monkeypatch.setattr(mw.UpdateChecker, "check_async", lambda self: None)
-    monkeypatch.setattr(mw, "find_known_saves", lambda: [])
+    monkeypatch.setattr(mw, "find_known_saves", lambda **_: [])
     app = QApplication.instance() or QApplication([])
     win = mw.MainWindow()
     try:

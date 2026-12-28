@@ -30,6 +30,7 @@ def test_opening_the_window_does_not_load_numpy(tmp_path) -> None:
         "import src.ui.main_window as mw\n"
         "mw.ProfileManager.__init__.__defaults__ = (tmp,)\n"
         "mw.UpdateChecker.check_async = lambda self: None\n"
+        "mw.QMessageBox.warning = lambda *a: None\n"  # hotkeys taken: the app is open too
         "window = mw.MainWindow(); app.processEvents(); time.sleep(1.5); app.processEvents()\n"
         "print('numpy' in sys.modules, flush=True)\n"
         "import os; os._exit(0)\n"  # quick: the test is only about what loaded

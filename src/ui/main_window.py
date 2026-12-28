@@ -515,6 +515,7 @@ class MainWindow(QMainWindow):
         self._death_watcher = DeathWatcher(parent=self)
         self._save_watcher = SaveWatcher(self)
         self._save_watcher.count_changed.connect(self._on_save_count_changed)
+        self._save_watcher.deaths_found.connect(self._on_save_deaths)
         self._save_watcher.status_changed.connect(self._on_save_status)
         self._log_watcher = LogWatcher(parent=self)
         self._detection_paused = False  # not persisted: every launch starts active
@@ -1679,7 +1680,9 @@ class MainWindow(QMainWindow):
             "Shows the death total the game itself keeps in your save: every death of "
             "that character, from before you used this app too, and from earlier NG+ "
             "cycles. Pick the save, then play: after your next 2 deaths it knows where "
-            "the count is. Only the file is read."
+            "the count is. Only the file is read.<br>"
+            "<b>Black Myth: Wukong:</b> pick your character's save and new deaths count by "
+            "themselves when the game saves, a moment after you die. Don't press +1 too."
         )
         intro.setObjectName("Muted")
         intro.setWordWrap(True)
@@ -1747,6 +1750,13 @@ class MainWindow(QMainWindow):
             self._refresh_counters()
             self._refresh_save_card()
 
+    def _on_save_deaths(self, game_id: int, deaths: int) -> None:
+        """The save shows new deaths (a game whose save is where they're counted)."""
+        if self._detection_paused:
+            return
+        for _death in range(deaths):
+            self._on_death_detected(game_id)
+
     def _on_save_status(self, _text: str) -> None:
         self._refresh_save_card()
 
@@ -1760,7 +1770,8 @@ class MainWindow(QMainWindow):
         self._save_combo.blockSignals(True)
         self._save_combo.clear()
         self._save_combo.addItem("Choose this game's save…", userData="")
-        for game, found in find_known_saves():
+        exe_path = self._detection(game_id).exe_path if game_id is not None else None
+        for game, found in find_known_saves(exe_path=exe_path):
             self._save_combo.addItem(f"{game} ({found.name})", userData=str(found))
         if path and self._save_combo.findData(path) < 0:
             self._save_combo.addItem(Path(path).name, userData=path)
@@ -1773,8 +1784,8 @@ class MainWindow(QMainWindow):
         self._save_forget_btn.setVisible(bool(path))
         status = self._save_watcher.status if path else ""
         self._save_status.setText(status or (
-            "Not set up. Elden Ring, Sekiro and Dark Souls II/III saves are listed when "
-            "found; for other games choose the save file."
+            "Not set up. Elden Ring, Sekiro, Dark Souls II/III and Black Myth: Wukong saves "
+            "are listed when found; for other games choose the save file."
         ))
         has_count = count is not None and count.last is not None
         for widget in (self._save_cycle_check, self._save_cycle_btn, self._save_show_btn):
@@ -1793,8 +1804,14 @@ class MainWindow(QMainWindow):
         if count is None or not count.set_path(path):
             return
         self._configure_save_watcher()
+        self._configure_detection()  # some saves count the deaths instead of the screen
         self._refresh_counters()
-        if path:
+        if count.counts_deaths:
+            self._toast.show_message(
+                f"Reading {Path(path).name}. New deaths count by themselves when the game "
+                "saves.", seconds=6, icon="save",
+            )
+        elif path:
             self._toast.show_message(
                 f"Reading {Path(path).name}. Die as usual: after 2 deaths the game's "
                 "own count appears.", seconds=6, icon="save",
@@ -2476,9 +2493,11 @@ class MainWindow(QMainWindow):
         watched = f"Display {display} (no .exe)" if display else exe
         counts = {kind: setup.screen_count(kind)
                   for kind in (SCREEN_DEATH, SCREEN_VICTORY, SCREEN_PAUSE)}
+        method = "Save file" if setup.counts_from_save else _MODE_NAMES.get(mode, mode)
         self._detect_page_info.setText(
             f"{self._detection_next_step(game_id, mode, counts[SCREEN_DEATH])}"
-            f"<b>Method:</b> {_MODE_NAMES.get(mode, mode)} &nbsp; · &nbsp; "
+            f"<b>Method:</b> {method}"
+            " &nbsp; · &nbsp; "
             f"<b>Watching:</b> {watched}<br>"
             f"<b>Saved screens:</b> death {counts[SCREEN_DEATH]} · "
             f"boss victory {counts[SCREEN_VICTORY]} · pause/loading {counts[SCREEN_PAUSE]}"
@@ -2486,6 +2505,9 @@ class MainWindow(QMainWindow):
 
     def _detection_next_step(self, game_id: int, mode: str, death_screens: int) -> str:
         """Setting up auto-detect, in three steps: which one is next (a line of HTML)."""
+        if self._detection(game_id).counts_from_save:
+            return ("<b>Ready:</b> die once. The count goes up by itself when the game saves, "
+                    "usually as you come back to life.<br>")
         source = self._detection(game_id).has_source
         calibrate = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
         undo = self._prefs.get(SETTING_HOTKEY_UNDO).upper()

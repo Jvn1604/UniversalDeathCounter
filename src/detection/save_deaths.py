@@ -27,6 +27,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.detection import wukong_save
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_WINDOWS
 
@@ -57,13 +58,15 @@ class SaveReadError(OSError):
     """The save can't be read (missing, locked, encrypted, …)."""
 
 
-def find_known_saves(appdata: str | None = None) -> list[tuple[str, Path]]:
-    """``(game, path)`` for every known save on this PC, newest first."""
+def find_known_saves(appdata: str | None = None,
+                     exe_path: str | None = None) -> list[tuple[str, Path]]:
+    """
+    ``(game, path)`` for every known save on this PC, newest first.
+    ``exe_path``: the current game's, for saves kept in the game's own folder.
+    """
     base = Path(appdata or os.environ.get("APPDATA", ""))
-    found: list[tuple[str, Path]] = []
-    if not base.name:
-        return found
-    for game, folder, name, _key in KNOWN_SAVES:
+    found = [(wukong_save.GAME, path) for path in wukong_save.find_saves(exe_path)]
+    for game, folder, name, _key in KNOWN_SAVES if base.name else ():
         root = base / folder
         if root.is_dir():
             found += [(game, path) for path in root.glob(f"*/{name}")]
@@ -78,6 +81,25 @@ def _key_for(path: Path) -> bytes | None:
 
 
 # ---------------------------------------------------------------- reading
+def has_known_count(path: str | Path) -> bool:
+    """Whether where this save keeps its death count is known: nothing to learn."""
+    return wukong_save.is_wukong_save(path)
+
+
+def read_known_count(path: str | Path) -> int:
+    """The death count of a save :func:`has_known_count` knows."""
+    path = Path(path)
+    try:
+        return wukong_save.death_count(path.read_bytes())
+    except OSError as exc:
+        raise SaveReadError(f"Can't read {path.name}: {exc.strerror or exc}") from exc
+    except ValueError as exc:
+        logger.warning("Couldn't read the death count in %s: %s", path.name, exc)
+        raise SaveReadError(
+            f"Can't find the death count in {path.name}. The save may be damaged, or a game "
+            "update changed it.") from exc
+
+
 def read_save(path: str | Path) -> list[bytes] | str:
     """
     The save's contents: its parts (character slots) as bytes, or the text

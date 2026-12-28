@@ -177,8 +177,15 @@ class DetectionSetup:
         return len(self._db.get_death_templates(self.game_id, kind))
 
     @property
+    def counts_from_save(self) -> bool:
+        """Whether the game's save gives its deaths, so the screen isn't watched for them."""
+        return SaveCount(self._db, self.game_id).counts_deaths
+
+    @property
     def death_method(self) -> str:
         """How deaths count now, as the death-method choices name it."""
+        if self.counts_from_save:
+            return DEATH_SAVE
         mode = self.mode
         if mode == DETECTION_MODE_HEALTH:
             return DEATH_HEALTH
@@ -336,10 +343,13 @@ class DetectionSetup:
         log: LogWatchConfig | None = None
         status: str | None = None
         ask_permission = False
-        if mode == DETECTION_MODE_OFF:
+        from_save = self.counts_from_save
+        if mode == DETECTION_MODE_OFF and not from_save:
             status = "Auto-detect off"
         elif paused:
             status = "Auto-detect paused"
+        elif from_save:  # nothing else counts too: a death would count twice
+            status = "Watching the game's save file"
         elif mode == DETECTION_MODE_LOG:
             log, status = self._log_config()
         elif not can_capture:
