@@ -112,6 +112,20 @@ def test_sidebar_collapses_and_remembers(window) -> None:
     assert window._nav_buttons[1].text().strip() == "Death Counter"
 
 
+def test_the_stats_page_fits_its_smallest_window(window) -> None:
+    from src.ui.main_window import _PAGE_STATS
+
+    game = _game(window)
+    boss = window._database.create_boss(game, "Rennala, Queen of the Full Moon " * 2)
+    window._database.add_death_event(game, boss, window._session_manager.current_session_id, 1)
+    window.resize(window.minimumSize())
+    window._show_page(_PAGE_STATS)
+    window._fit_to_width(window._pages.width())
+    page = window._recent_list.parentWidget()
+    assert "RENNALA" in window._stat_tiles["worst"].caption.text()
+    assert page.minimumSizeHint().width() <= window._pages.width()
+
+
 def test_rows_rearrange_to_fit_a_narrow_window(window) -> None:
     _game(window)
     window._fit_to_width(1000)

@@ -53,7 +53,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -1325,11 +1324,9 @@ class MainWindow(QMainWindow):
             "rate": StatTile("Deaths per hour"),
             "everything": StatTile("Deaths, all games"),
         }
-        grid = QGridLayout()
-        grid.setSpacing(10)
-        for index, tile in enumerate(self._stat_tiles.values()):
-            grid.addWidget(tile, index // 4, index % 4)
-        layout.addLayout(grid)
+        grid = BentoGrid([(tile, 1) for tile in self._stat_tiles.values()], spacing=10)
+        self._responsive.append(grid)
+        layout.addWidget(grid)
 
         layout.addWidget(section_title("Recent deaths"))
         self._recent_list = QListWidget()
@@ -2320,9 +2317,7 @@ class MainWindow(QMainWindow):
         if totals:
             worst = max(totals, key=lambda row: row["total"])
             tiles["worst"].set_value(f"{worst['total']}", tooltip=worst["name"])
-            name = worst["name"].upper()
-            name = name if len(name) <= 22 else name[:21].rstrip() + "…"
-            tiles["worst"].caption.setText(f"MOST DEATHS: {name}")
+            tiles["worst"].caption.setText(f"MOST DEATHS: {worst['name'].upper()}")
         else:
             tiles["worst"].set_value("–")
             tiles["worst"].caption.setText("MOST DEATHS ON")

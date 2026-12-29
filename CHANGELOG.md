@@ -70,6 +70,7 @@ newest first. Downloads are on the
   black in OBS, OBS errors, and a log file that can't be read.
 - **A black picture is noticed in a normal window on Windows 11 too.** The thin border
   Windows draws around it made the picture look not quite black, so the dot stayed green.
+- The Stats page fits narrower windows: a long boss name pushed its cards past the edge.
 - The Detection page no longer says "All set" while the status above it shows a failure.
 - Check Detection works in Tamil: it could say the screen isn't being read when it was.
 - **DUDC no longer guesses a save's death count.** If several different numbers went up with

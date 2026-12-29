@@ -51,6 +51,21 @@ _DOT_STATES = {
 }
 
 
+class _Caption(QLabel):
+    """One line that ends in "…" when there's no room, instead of making its card wider."""
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        text = self.fontMetrics().elidedText(
+            self.text(), Qt.TextElideMode.ElideRight, self.width())
+        painter.setPen(self.palette().windowText().color())
+        painter.drawText(self.rect(), self.alignment(), text)
+        painter.end()
+
+
 class StatTile(QFrame):
     """A small card: a caption over one value (e.g. "THIS BOSS" / "12")."""
 
@@ -60,7 +75,7 @@ class StatTile(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 10, 14, 10)
         layout.setSpacing(2)
-        self.caption = QLabel(caption.upper())
+        self.caption = _Caption(caption.upper())
         self.caption.setObjectName("StatLabel")
         self.value = QLabel(value)
         self.value.setObjectName("StatValue")
