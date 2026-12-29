@@ -49,6 +49,20 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 
 </details>
 
+## Coming in the next version
+
+These are finished and described below, but not in the 3.0.6 download yet. The pictures show them too.
+
+- **Black Myth: Wukong** counts deaths by itself, from the game's own save.
+- **Fewer missed and false deaths:** death screens are recognized better, above all over changing scenes, in fixed-camera games and through OBS, and the health bar works in many more games.
+- **Report a wrong or missed death with its picture** from Check Detection.
+- **Clearer skulls:** each of the 16 steps now looks different, also at the overlay's size.
+- **Easier to start:** pick your game from a list of open windows, and an overlay design from pictures.
+- **Safer data:** a death still counts while another program holds the data file, and a damaged file no longer stops the app.
+- **The speedrun timer is gone:** DUDC is a death counter only. Your deaths, bosses and sessions stay.
+
+The full list is in the [changelog](CHANGELOG.md).
+
 ## Screenshots
 
 <p align="center">
@@ -69,6 +83,8 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 | **Statistics & graphs** | **Built-in OBS guide** |
 | <img src="docs/screenshots/statistics.png" alt="Statistics" width="420"> | <img src="docs/screenshots/obs-guide.png" alt="OBS setup guide" width="420"> |
 
+<sub>The deaths in these pictures are made-up examples.</sub>
+
 ## Features
 
 ### 💀 Automatic death detection
@@ -82,6 +98,9 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 - **Setups Library:** ready-made auto-detect setups shared by other players (Detection → **Setups Library**). Pick your game and deaths count with no calibrating; when you add a game from its `.exe` and the library has it, the app offers it. **Share My Setup…** saves yours as a small file to give a friend or add to the library (`presets/` in this repository; see its README). Setups hold only the captured screens and detection settings, nothing personal.
 - **Missed a death?** Add another death screen in two clicks. Any saved one counts.
 - **Counted wrong? Report it with the picture.** Check Detection shows the last ten decisions: counted deaths, near misses and deaths you added yourself. Pick a wrong one, look at the picture, and DUDC saves a small report file for you to attach on GitHub. The pictures stay in memory until you save a report, and the app never sends anything itself.
+
+  <img src="docs/screenshots/check-detection.png" alt="Check Detection: how alike the screen was in the last 10 minutes, and pictures of the last decisions, each with a button to report it" width="560">
+
 - **The game's own death count, from your save file (experimental)** (Detection page): every death the game has recorded for that character, including deaths from before you installed DUDC and from earlier NG+ cycles, with an optional *this cycle only* count. Elden Ring, Sekiro, Dark Souls II/III and Black Myth: Wukong saves are found by themselves; for other games, pick the save. It learns where the count is from your next two deaths (counted as usual), then shows it as the big number if you like (*In-Game (Save File, Experimental)*). Works with any save that isn't encrypted (Dark Souls II/III's are decrypted on Windows). Once the count is found, tick **Count deaths from this save** and new deaths count by themselves when the game saves, instead of from the screen. Only the file is read.
 - **Switches to the right game** when you launch it. A new session starts after a break of 16 hours or more; a restart, crash or update in between continues the same session, and the **Sessions** button next to Undo brings back any earlier one.
 - **Works in exclusive fullscreen on Windows:** if the normal capture comes out black, the app switches by itself to Desktop Duplication (what OBS's Display Capture uses), which sees fullscreen games too.
@@ -106,6 +125,9 @@ Every 10 deaths your skull earns something new: a crack, horns, blood, fangs, a 
 - **OBS Setup** (sidebar) walks you through every method, with one-click setup buttons. Best: the **Browser Source**. OBS shows the counter straight from the app, truly transparent (no green screen), and the number pops on every death. Only this PC can open its link.
 - **Right-click the overlay** to count from it, switch what the big number shows, change the background or number size, lock it in place, keep it on top, make it click-through, or move it to another display. **Hide From My Screen** moves it behind your other windows (your game covers it) and lets clicks through, while it keeps counting live for OBS (Window Capture or the Browser Source); the overlay key, the sidebar or *Bring Back* puts it in front again. **Turn Overlay Off** turns it off everywhere. It comes back the way you left it next time you start the app. Double-click it for all its settings.
 - **Overlay designs:** besides the classic card, five complete looks drawn by the app: **Kanji Seal** (a red 死 seal), **Neon Sign** (glowing neon tubes and a neon skull), **Tombstone** (an R.I.P. gravestone with candles, a pumpkin and a ghost), **Death Banner** (a gothic title with ornate swirls) and **HUD Panel** (an angular black-and-white game HUD). Pick one in Settings → Overlay or the overlay's right-click menu; it shows the same in the OBS Browser Source. Give any of them your own accent, number and word colours and font (Settings → Overlay → Design). No image files: they stay sharp at any size.
+
+  <img src="docs/screenshots/overlay-designs.png" alt="The five drawn overlay designs: Kanji Seal, Neon Sign, Tombstone, Death Banner and HUD Panel" width="760">
+
 - **Backgrounds:** card, green screen (for OBS Chroma Key), **transparent** (just the text floating over your game) or your own image.
 - **Overlay settings** (Settings → Overlay): font, number size and colour, the **death word** (DEATH, TRIES, or none) with its **own colour and size**, before or after the number, what goes between them (-, :, ×, ·, | or nothing), bold, letter spacing, skull size, space inside the card, alignment, card border and roundness, which lines show, always on top, lock position, and click-through (turn it off from the tray menu).
 - **Multi-monitor:** move the overlay to any display. The overlay remembers its place and size as soon as you move it; if its monitor isn't on yet when the app starts, it goes back once it is. Watching a whole display, F8 on a death screen switches to the monitor the game is on.
@@ -133,6 +155,7 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 - Every button has a clear icon ([Lucide](https://lucide.dev), ISC licence).
 
 ### ✨ Comfort
+- **English or Tamil** (Settings → General → Language). A few of the newest messages are still in English only.
 - **Home dashboard** in a bento layout (cards of different sizes fitted together; two columns on a narrow window): a friendly greeting, **Now playing** (the game, its count and whether auto-detect is hooked, one click from counting), today / this session / all-time / bosses beaten, this week's deaths per day (and versus last week), and boss progress with the bosses that killed you most.
 - **Death Counter page:** everything for counting in one place: game and boss, the big number with your skull, +1 / −1 / Undo / Sessions (all one height), auto-detect status, Set Exact Count and resets. Hover −1 and Undo to see the difference: −1 is logged as a death taken off, Undo takes back the last +1 or −1 as if it never happened.
 - **Auto-detect status at a glance:** a coloured dot: green = watching the game, yellow = waiting (for the game to start, or paused), red = needs attention, grey = off.
@@ -142,7 +165,7 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 - **Error log** (⋮ → Error Log): a summary (errors and warnings since the app started), errors in red and warnings in orange, a search box, only-problems filter, Clear, Copy, Open log file. **Report a problem** shows the full report before anything leaves: copy it, or open it on GitHub.
 - **Settings save with Undo:** after Save, a message says your settings are saved with an **Undo** button for 5 seconds. Closing the app with unsaved settings asks first. Scrolling the page never changes a drop-down or number box by accident.
 - **You always see what happened:** adding, renaming or deleting games and bosses, resets, exact counts, saves, detection changes and more each show a short message in the window.
-- **Saving is automatic:** every death is saved the moment it happens, and a full save file follows shortly after any change and when you close (*✓ Auto-saved* at the top shows when). **Save Progress** only makes an extra copy.
+- **Saving is automatic:** every death is saved the moment it happens, and a full save file follows shortly after any change and when you close (*✓ Auto-saved* at the top shows when). **Save Progress** only makes an extra copy. If another program holds the data file, a death still counts at once and is saved as soon as the file is free. A damaged data file is kept under another name, and the app still opens.
 - **Found a bug?** The bug icon writes a report you can paste into the **[bug sheet](https://docs.google.com/spreadsheets/d/1pvzlu8mhHzvvKCHb-E5NDlmtqT-gW0ZHRZUMq2xmtaw/edit?usp=sharing)** (⋮ → Bug Sheet), or open it on GitHub.
 - **Only what you use:** switch off Stats, the Console page or mini mode in **Settings → General → Features**. They disappear from the sidebar, menus and tray, and their background work stops. Your data stays, and switching one back on brings it all back.
 - **Mini mode:** a tiny always-on-top window with the count, +1 and Undo, for one-monitor setups. Sidebar or tray.
@@ -205,9 +228,10 @@ The **Detection** page always shows the next step and the button for it. To chan
 | **Calibrated death screen** | Any game with a death screen | Press `F8` on the death screen and box the death text |
 | **Souls preset** | Elden Ring, Dark Souls I–III, Sekiro | None |
 | **Health bar empties** | Games without a death screen | At full health, press `F8` and box your health bar |
+| **The game's save file** | Black Myth: Wukong, and (experimental) games whose save holds a death count DUDC can find | Pick your character's save on the Detection page; for other games, die twice, then tick **Count deaths from this save** |
 | **Game log file** | Games that write deaths to a log (e.g. Minecraft) | Choose the log file and the death text, then click **Test** |
 
-**Death screens:** DUDC grabs the game's window a few times per second. It compares the area where the death text appears with the death screens you've saved, using a contrast-independent image match, so fade-ins and brightness changes don't matter. It also remembers the color of the death text or symbol: the same colored mark in the same spot counts, whatever the scene behind it looks like. And it compares the outline of the letters, which finds see-through, dark, slightly moved or resized text.
+**Death screens:** DUDC grabs the game's window a few times per second. It compares the area where the death text appears with the death screens you've saved, using a contrast-independent image match, so fade-ins and brightness changes don't matter. It also remembers the color of the death text or symbol: the same colored mark in the same spot counts, whatever the scene behind it looks like. And it compares the outline of the letters, which finds see-through, dark, slightly moved or resized text. The text must also stand out from what's around it, so the same view without it doesn't count.
 
 **Health bar:** a death counts when the bar stays empty for a second, one-hit kills included. While you play, DUDC learns what the empty part of your bar looks like, so it can tell an empty bar from one that a menu, map or cutscene hides, covers or darkens. A bar that turns yellow or red as it drains, or flashes white, is still your bar. The catch: a bar with a see-through background leaves nothing to recognize, so there a death counts only from low health (about a third or less), and in a very dark scene a one-hit kill can be missed: press `F9` for those. Death screens you add still count in this mode too.
 
@@ -224,7 +248,9 @@ To keep the count accurate:
 **Limitations:**
 - On Windows, exclusive-fullscreen games are read through Desktop Duplication when the normal capture is black. On a Mac or Linux, or if a game still captures as black (some protected or very old games), use borderless or windowed mode, or read the game from OBS (Console page). The app tells you if this happens.
 - Games with no death screen, no health bar and no death log can't be detected. Use the hotkeys there.
-- The Souls preset is a color heuristic. If it ever misfires, calibrate that game instead.
+- The Souls preset looks for red in the middle of the screen, so a big red object there (a cape, blood) can count as a death. If it misfires, teach that game's death screen and use that instead.
+- A death screen shown for less than a second is usually missed, and one over a scene of nearly the same color can be.
+- Deaths read from a save count when the game saves, not at the moment you die.
 
 ## Troubleshooting
 
@@ -311,7 +337,7 @@ src/
 └── utils/            # Constants, platform info, profiles, startup, phone remote, updater
 packaging/            # PyInstaller spec, Inno Setup script, AppImage script, signing, icon/screenshot tools
 themes/               # Downloadable themes (Synthwave, Bonfire), fetched by the app on request
-tests/                # pytest suite (750+ tests, run on Windows, macOS and Linux)
+tests/                # pytest suite (790+ tests, run on Windows, macOS and Linux)
 ```
 
 Design notes:
