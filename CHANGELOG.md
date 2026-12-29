@@ -13,6 +13,13 @@ newest first. Downloads are on the
   usually as you come back to life. Unlocking a new shrine, which can raise the game's
   own number, isn't counted as a death.
 
+### Changed
+- **The health bar works in many more games.** One-hit kills count now, from any health.
+  A bar that changes color as it drains (green, yellow, red) no longer counts a death that
+  didn't happen, and its real deaths are seen. A menu, map or loading screen that hides
+  the bar at medium health is no longer mistaken for a death, and two deaths a few seconds
+  apart both count.
+
 ### Removed
 - **The speedrun timer.** DUDC is only a death counter now: the Timer page and window,
   splits, run history, the number-pad keys, "Deaths this run", Settings → Speedrun, and

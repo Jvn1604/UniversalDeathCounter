@@ -148,9 +148,9 @@ def check(setup: DetectionSetup | None, history: ScoreHistory, status: str,
     if mode == DETECTION_MODE_HEALTH:
         return Finding(
             "Your health bar is being watched",
-            "A death counts when the bar was already below 60% and then runs out. A single "
-            "hit from higher health isn't counted: add those with the +1 key. If other "
-            "deaths are missed, mark the bar again at full health.", ACTION_SETUP, good=True)
+            "A death counts when the bar runs out, not when a menu hides it. If deaths are "
+            "missed, mark the bar again at full health, with the box close around it.",
+            ACTION_SETUP, good=True)
     if mode != DETECTION_MODE_TEMPLATE:
         return Finding(
             "It's watching for red death text",

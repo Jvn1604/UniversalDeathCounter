@@ -34,7 +34,6 @@ BLACK_SECONDS: float = 5.0
 # Black this long: ask for another capture (on Windows, Desktop Duplication,
 # which also sees exclusive-fullscreen games the normal capture shows as black).
 DUPLICATION_AFTER_SECONDS: float = 1.0
-# Solid black for longer than this is a capture problem, not a load.
 SCORE_INTERVAL: float = 0.5  # the score goes to the Detection page twice a second at most
 CLOSE_MARGIN: float = 0.10  # a death screen this far below its threshold nearly matched
 

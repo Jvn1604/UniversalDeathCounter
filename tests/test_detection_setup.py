@@ -303,3 +303,12 @@ def test_no_picture_where_capture_cant_run(db, game, monkeypatch) -> None:
 
     monkeypatch.setattr(setup_module, "detection_available", lambda: False)
     assert DetectionSetup(db, game).capture_frame() is None
+
+
+def test_quick_deaths_count_on_a_health_bar_without_a_death_screen(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    setup.set(EXE, DETECTION_MODE_HEALTH)
+    setup.mark_health_bar(HealthBar((0.1, 0.9, 0.3, 0.02), (200, 30, 30), 0.9))
+    assert setup.watch().cooldown < setup.cooldown()
+    _screen(db, game)  # the bar and the screen: one death, not two
+    assert setup.watch().cooldown == setup.cooldown()

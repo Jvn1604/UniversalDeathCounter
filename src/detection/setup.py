@@ -55,6 +55,8 @@ from src.utils.constants import (
     SETTING_OBS_PORT,
 )
 
+HEALTH_COOLDOWN_SECONDS: float = 4.0
+
 # How the player knows they died: the choices of the add-game guide and of
 # Detection → No Death Screen?.
 DEATH_SCREEN, DEATH_HEALTH, DEATH_LOG, DEATH_SAVE, DEATH_KEYS = (
@@ -322,7 +324,7 @@ class DetectionSetup:
         return capture_game_frame(self.exe_path, self.window_title, self.screen_display)
 
     def cooldown(self) -> float:
-        """Seconds between two counted deaths (app-wide)."""
+        """Seconds between two counted deaths, as the player set it."""
         return float(Settings(self._db).get(SETTING_DETECTION_COOLDOWN))
 
     def watch(self, *, paused: bool = False, can_capture: bool = True,
@@ -369,7 +371,12 @@ class DetectionSetup:
                 screen, window_title=self.window_title, screen_display=self.screen_display,
                 obs_source=self.obs_source, obs_host=host, obs_port=port, obs_password=password,
             )
-        return Watch(screen, log, status, self.cooldown(), ask_permission)
+        cooldown = self.cooldown()
+        if mode == DETECTION_MODE_HEALTH and not self.screens():
+            # Between two deaths the bar has to fill up again, so a quick retry is a
+            # new death. (With a death screen saved too, one death could count twice.)
+            cooldown = min(cooldown, HEALTH_COOLDOWN_SECONDS)
+        return Watch(screen, log, status, cooldown, ask_permission)
 
     def _screen_config(self, mode: str, exe_path: str | None) -> WatchConfig:
         # A None matcher still watches the window, buffering recent frames so

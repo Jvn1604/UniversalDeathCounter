@@ -515,9 +515,8 @@ class AutoDetectWindow(QDialog):
         increment = self._prefs.get(SETTING_HOTKEY_INCREMENT).upper()
         self._health_hint = self._hint(
             f"At full health, press {hotkey} in-game and box the health bar. A death counts "
-            "when the bar empties after your health was below about 60%, so opening a menu "
-            "at high health never counts. One-hit kills from high health are missed: press "
-            f"{increment} for those."
+            "when the bar runs out, not when a menu hides it. A bar you can see the game "
+            f"through is harder: if a one-hit kill is missed, press {increment}."
         )
         form.addRow("", self._health_hint)
 
