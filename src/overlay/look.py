@@ -20,6 +20,7 @@ from src.overlay.card_look import BORDER_COLOR, CardLook
 from src.overlay.count_text import CountStyle
 from src.overlay.designs import DesignStyle, design_size, is_design, style_from_settings
 from src.overlay.designs.lines import Line, Lines
+from src.overlay.effects import DURATION_MS
 from src.ui.skulls import TIERS, tier_index
 from src.utils.constants import (
     OVERLAY_LINES,
@@ -27,6 +28,8 @@ from src.utils.constants import (
     SETTING_OVERLAY_COUNTER_SOURCE,
     SETTING_OVERLAY_DESIGN,
     SETTING_OVERLAY_DESIGN_BG_MODE,
+    SETTING_OVERLAY_EFFECT,
+    SETTING_OVERLAY_EFFECT_SPEED,
     SETTING_OVERLAY_FONT_SIZE,
     SETTING_OVERLAY_LINE_COLOR_PREFIX,
     SETTING_OVERLAY_LINE_PLACE_PREFIX,
@@ -87,6 +90,8 @@ class OverlayLook(CardLook):
     skull_size: int = 150  # % of the number's size
     align: str = "left"
     padding: int = 16
+    effect: str = "pop"
+    effect_speed: str = "normal"
     design: str = "classic"
     design_style: DesignStyle = DesignStyle()
     # From the Snapshot
@@ -122,6 +127,8 @@ class OverlayLook(CardLook):
             skull_size=get(SETTING_OVERLAY_SKULL_SIZE),
             align=get(SETTING_OVERLAY_ALIGN),
             padding=get(SETTING_OVERLAY_PADDING),
+            effect=get(SETTING_OVERLAY_EFFECT),
+            effect_speed=get(SETTING_OVERLAY_EFFECT_SPEED),
             design=get(SETTING_OVERLAY_DESIGN),
             design_style=style_from_settings(settings),
         )
@@ -141,6 +148,15 @@ class OverlayLook(CardLook):
             stats=f"Session {snapshot.session_deaths}  •  All-time {snapshot.total_deaths}",
             own=render_template(self.own_template, snapshot, self.counter_source).strip(),
         )
+
+    @property
+    def counting(self) -> str:
+        """What the number counts: only while that's the same does a higher one mean a death."""
+        return "\n".join((self.counter_source, self.game, self.boss))
+
+    @property
+    def effect_ms(self) -> int:
+        return DURATION_MS[self.effect_speed]
 
     @property
     def skull_px(self) -> int:
@@ -263,6 +279,8 @@ class OverlayLook(CardLook):
             "shadow": self.text_edge,
             "skull": skull,
             "skull_px": self.skull_px,
-            "animate": True,
+            "counting": self.counting,
+            "effect": self.effect,
+            "effect_ms": self.effect_ms,
             "frame": frame,
         }

@@ -206,6 +206,8 @@ SETTING_OVERLAY_DESIGN_WORD: str = "overlay_design_word"
 SETTING_OVERLAY_DESIGN_FONT: str = "overlay_design_font"
 SETTING_OVERLAY_DESIGN_PANEL: str = "overlay_design_panel"  # the dark panel's colour
 SETTING_OVERLAY_DESIGN_BG_MODE: str = "overlay_design_bg_mode"  # what's behind a design
+SETTING_OVERLAY_EFFECT: str = "overlay_effect"  # when a death counts (src.overlay.effects)
+SETTING_OVERLAY_EFFECT_SPEED: str = "overlay_effect_speed"
 SETTING_OVERLAY_LOOK: str = "overlay_look"  # the saved look shown; "" = the design's own
 SETTING_OVERLAY_USUAL_LOOK: str = "overlay_usual_look"  # to go back to after a game's look
 SETTING_OVERLAY_DESIGN_LAYOUT: str = "overlay_design_layout"  # JSON: the parts the player moved

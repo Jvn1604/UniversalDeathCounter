@@ -2267,6 +2267,7 @@ class MainWindow(QMainWindow):
             self._settings.settings_changed.connect(self._on_settings_changed)
             self._settings.preview_changed.connect(self._preview_appearance)
             self._settings.saved.connect(self._on_settings_saved)
+            self._settings.effect_requested.connect(self._overlay.play_effect)
             self._settings.features_previewed.connect(self._show_feature_pages)
             self._settings_host.layout().addWidget(self._settings)
         return self._settings

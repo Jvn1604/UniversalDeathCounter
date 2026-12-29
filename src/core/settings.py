@@ -66,6 +66,8 @@ from src.utils.constants import (
     SETTING_OVERLAY_DESIGN_NUMBER,
     SETTING_OVERLAY_DESIGN_PANEL,
     SETTING_OVERLAY_DESIGN_WORD,
+    SETTING_OVERLAY_EFFECT,
+    SETTING_OVERLAY_EFFECT_SPEED,
     SETTING_OVERLAY_EVER_SHOWN,
     SETTING_OVERLAY_FONT,
     SETTING_OVERLAY_FONT_SIZE,
@@ -274,6 +276,8 @@ TABLE: dict[str, Kind] = {
         "transparent", ("transparent", "dark", "chroma", "image")
     ),
     SETTING_OVERLAY_DESIGN_LAYOUT: Text(),
+    SETTING_OVERLAY_EFFECT: Choice("pop", ("none", "pop", "shake", "glow", "blood")),
+    SETTING_OVERLAY_EFFECT_SPEED: Choice("normal", ("slow", "normal", "fast")),
     SETTING_OVERLAY_LOOK: Text(),
     SETTING_OVERLAY_USUAL_LOOK: Text(),
     SETTING_OVERLAY_LOOKS: Text(),  # read by src.overlay.looks

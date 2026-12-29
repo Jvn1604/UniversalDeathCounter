@@ -29,6 +29,15 @@ newest first. Downloads are on the
     skull can also be hidden.
   - **Something behind the design:** your own image, a colored card or a green screen.
   - Your own text on the seal and the gravestone, and the panel's color.
+  - **Move and resize every part:** drag it in the Settings preview. The overlay itself
+    can't be changed by accident while you play.
+  - **Each design remembers its own** colors, pictures, text and layout.
+- **Save your own looks** under a name, share one as a file with its pictures, and let a game
+  always use its own look.
+- **Control over each line of text:** color, size, and above or below the count. Plus one
+  line of your own, such as `{game} - try {deaths}`.
+- **An effect when you die:** Pop, Shake, Glow or Blood splash, on the overlay and in OBS.
+  Pop is on by default; choose None to turn it off.
 
 ### Changed
 - **Everything under Show works in every overlay design.** Game name, boss name, what it

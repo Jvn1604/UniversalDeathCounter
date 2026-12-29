@@ -19,7 +19,7 @@ window behavior and background come from
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
@@ -28,6 +28,7 @@ from PySide6.QtGui import (
     QPaintEvent,
     QPen,
     QPixmap,
+    QRegion,
     QTransform,
 )
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
@@ -42,6 +43,7 @@ from src.overlay.designs import (
     paint_design,
 )
 from src.overlay.designs.drawing import picture_pixmap
+from src.overlay.effects import paint_effect
 from src.overlay.look import OverlayLook
 from src.ui.skulls import SKULL_BODY, skull_pixmap
 from src.utils.logger import get_logger
@@ -78,9 +80,17 @@ class OverlayWindow(CaptureWindow):
         self._design_art: QPixmap | None = None
         self._sized_for: tuple = ()  # (design, size) the window was last sized for
         self._flashing = False
+        self._only_content = False  # painting for the effect: without the background
+        self._effect_art: QPixmap | None = None  # what the running effect moves
+        self._effect = QVariantAnimation(self)
+        self._effect.setStartValue(0.0)
+        self._effect.setEndValue(1.0)
+        self._effect.valueChanged.connect(lambda _t: self.update())
+        self._effect.finished.connect(self._end_effect)
         self._skull_art: QPixmap | None = None
 
         self._last_snapshot: CounterSnapshot | None = None
+        self._counted: tuple[str, int] | None = None  # what the number counted, and it
         # What's shown and how; the card's part of it goes to CaptureWindow.
         self._look = OverlayLook.from_settings(Settings())  # the defaults, until applied
 
@@ -175,20 +185,73 @@ class OverlayWindow(CaptureWindow):
             row.addStretch(1)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
-        super().paintEvent(event)  # the card, picture or nothing behind
-        if is_design(self._look.design):
+        if not self._only_content:
+            super().paintEvent(event)  # the card, picture or nothing behind
+        if self._effect_art is not None:
+            painter = QPainter(self)
+            painter.setOpacity(self._look.art_opacity if is_design(self._look.design) else 1.0)
+            paint_effect(painter, self._look.effect, self._effect_art, QRectF(self.rect()),
+                         float(self._effect.currentValue()))
+            painter.end()
+        elif is_design(self._look.design):
             painter = QPainter(self)
             # The finished pictures fade, as on the stream page: fading each
             # shape as it's drawn would let the ones under it show through.
             painter.setOpacity(self._look.art_opacity)
             painter.drawPixmap(0, 0, self._design_pixmap())
             painter.end()
-        if self._flashing:  # an auto-counted death: a red ring for a moment
+        # An auto-counted death: a red ring for a moment.
+        if self._flashing and not self._only_content:
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(QPen(QColor("#ff3d55"), 5))
             painter.drawRoundedRect(QRectF(self.rect()).adjusted(3, 3, -3, -3), 14, 14)
             painter.end()
+
+    def play_effect(self) -> None:
+        """The chosen effect for a counted death; again from the start if one is running."""
+        self._end_effect()
+        if not self.isVisible() or self._look.effect == "none":
+            return
+        if is_design(self._look.design):
+            self._effect_art = self._design_pixmap()
+        else:
+            self._effect_art = self._text_pixmap()
+            self._show_text(False)
+        self._effect.setDuration(self._look.effect_ms)
+        self._effect.start()
+
+    def _end_effect(self) -> None:
+        self._effect.stop()
+        if self._effect_art is not None:
+            self._effect_art = None
+            self._show_text(True)
+            self.update()
+
+    def _show_text(self, on: bool) -> None:
+        """The Classic card's text and skull: hidden, in their places, while the effect runs."""
+        drawn = is_design(self._look.design)
+        shown = {label: not drawn and self._look.shows(name)
+                 for name, label in self._lines.items()}
+        shown |= {self._skull_label: not drawn and self._look.show_skull,
+                  self._death_label: not drawn}
+        for label, wanted in shown.items():
+            policy = label.sizePolicy()
+            policy.setRetainSizeWhenHidden(wanted and not on)
+            label.setSizePolicy(policy)
+            label.setVisible(wanted and on)
+
+    def _text_pixmap(self) -> QPixmap:
+        """The Classic card's text and skull, without the card."""
+        self._layout.activate()
+        ratio = self.devicePixelRatioF()
+        art = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
+        art.setDevicePixelRatio(ratio)
+        art.fill(Qt.GlobalColor.transparent)
+        self._only_content = True
+        self.render(art, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+        self._only_content = False
+        return art
 
     def flash(self) -> None:
         """Show that an auto-counted death landed (a red ring, briefly)."""
@@ -258,6 +321,8 @@ class OverlayWindow(CaptureWindow):
     # ----------------------------------------------------------------
     def apply_display_settings(self, settings: Settings) -> None:
         """Apply the overlay's settings live."""
+        self._end_effect()
+        self._counted = None  # a number that changes with the settings is no death
         self._look = look = OverlayLook.from_settings(settings)  # counts: update_counters below
         self.apply_card(look)
         grow = self._fit_design()
@@ -298,6 +363,7 @@ class OverlayWindow(CaptureWindow):
         """
         self._last_snapshot = snapshot
         look = self._look = self._look.showing(snapshot)
+        before, self._counted = self._counted, (look.counting, look.number)
         for name, label in self._lines.items():
             label.setText(getattr(look, name))
         style = look.count_style
@@ -313,11 +379,12 @@ class OverlayWindow(CaptureWindow):
             if art is not self._skull_art:  # only when the tier, size or color changes
                 self._skull_art = art
                 self._skull_label.setPixmap(art)
-        if is_design(look.design):
-            self.update()
-            return
-        for name in ("boss", "own"):
-            self._lines[name].setVisible(look.shows(name))  # no empty line
+        self.update()
+        if not is_design(look.design) and self._effect_art is None:
+            for name in ("boss", "own"):
+                self._lines[name].setVisible(look.shows(name))  # no empty line
+        if before is not None and before[0] == look.counting and look.number > before[1]:
+            self.play_effect()
 
     def _own_skull(self, look: OverlayLook) -> QPixmap | None:
         """The player's picture in place of the skull (classic card), if they chose one."""

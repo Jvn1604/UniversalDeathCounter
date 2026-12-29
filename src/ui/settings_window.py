@@ -49,6 +49,7 @@ from src.hotkeys.hotkey_manager import HotkeyManager, global_hotkeys_available
 from src.overlay import look_file, looks
 from src.overlay.count_text import SEPARATORS
 from src.overlay.designs import DESIGNS, PARTS, has_panel, is_design, swappable_parts
+from src.overlay.effects import EFFECTS, SPEEDS
 from src.overlay.overlay_window import OverlayWindow
 from src.ui import dashboard, icons
 from src.ui.design_editor import DesignEditor
@@ -90,6 +91,8 @@ from src.utils.constants import (
     SETTING_OVERLAY_DESIGN_NUMBER,
     SETTING_OVERLAY_DESIGN_PANEL,
     SETTING_OVERLAY_DESIGN_WORD,
+    SETTING_OVERLAY_EFFECT,
+    SETTING_OVERLAY_EFFECT_SPEED,
     SETTING_OVERLAY_FONT,
     SETTING_OVERLAY_FONT_SIZE,
     SETTING_OVERLAY_LETTER_SPACING,
@@ -360,6 +363,7 @@ class SettingsWindow(QDialog):
     settings_changed = Signal()
     preview_changed = Signal(dict)
     features_previewed = Signal(dict)  # {feature setting: on} as ticked, before saving
+    effect_requested = Signal()  # play the death effect on the real overlay
     saved = Signal(dict)  # the settings from before this save (for Undo)
     TAB_GENERAL, TAB_APPEARANCE, TAB_OVERLAY, TAB_CONTROLS = range(4)
 
@@ -958,6 +962,22 @@ class SettingsWindow(QDialog):
         show_grid.addWidget(self._show_skull_check, 7, 0, 1, 4)
         layout.addWidget(show_group)
 
+        effect_group = QGroupBox("When You Die")
+        effect_form = QFormLayout(effect_group)
+        self._effect_combo = QComboBox()
+        for value, label in EFFECTS:
+            self._effect_combo.addItem(label, userData=value)
+        self._effect_speed_combo = QComboBox()
+        for value, label in SPEEDS:
+            self._effect_speed_combo.addItem(label, userData=value)
+        self._play_effect = QPushButton("Play It")
+        self._play_effect.setToolTip("Shows it on your overlay, if that's on, and in the preview.")
+        self._play_effect.clicked.connect(self._show_effect)
+        effect_form.addRow("Effect", self._effect_combo)
+        effect_form.addRow("Speed", self._effect_speed_combo)
+        effect_form.addRow(self._play_effect)
+        layout.addWidget(effect_group)
+
         window_group = QGroupBox("Window")
         window_layout = QVBoxLayout(window_group)
         self._always_on_top_check = QCheckBox("Always on top of other windows")
@@ -1003,6 +1023,8 @@ class SettingsWindow(QDialog):
             combo.currentIndexChanged.connect(self._schedule_preview)
         self._align_combo.currentIndexChanged.connect(self._schedule_preview)
         self._design_editor.changed.connect(self._schedule_preview)
+        for combo in (self._effect_combo, self._effect_speed_combo):
+            combo.currentIndexChanged.connect(self._schedule_preview)
         for edit in (self._count_label_edit, self._seal_text, self._stone_text):
             edit.textChanged.connect(self._schedule_preview)
         for combo in (self._word_position_combo, self._separator_combo):
@@ -1171,6 +1193,8 @@ class SettingsWindow(QDialog):
             SETTING_OVERLAY_SKULL_SIZE: str(self._skull_size_spin.value()),
             SETTING_OVERLAY_PADDING: str(self._padding_spin.value()),
             SETTING_OVERLAY_ALIGN: self._align_combo.currentData(),
+            SETTING_OVERLAY_EFFECT: self._effect_combo.currentData(),
+            SETTING_OVERLAY_EFFECT_SPEED: self._effect_speed_combo.currentData(),
             SETTING_OVERLAY_OWN_LINE: self._own_line_edit.text().strip(),
             **{prefix + line: value
                for line, (place, size, color) in self._line_controls.items()
@@ -1521,6 +1545,8 @@ class SettingsWindow(QDialog):
             spin.setValue(settings.get(key))
         self._bold_check.setChecked(settings.get(SETTING_OVERLAY_NUMBER_BOLD))
         _select_data(self._align_combo, settings.get(SETTING_OVERLAY_ALIGN))
+        _select_data(self._effect_combo, settings.get(SETTING_OVERLAY_EFFECT))
+        _select_data(self._effect_speed_combo, settings.get(SETTING_OVERLAY_EFFECT_SPEED))
         self._own_line_edit.setText(settings.get(SETTING_OVERLAY_OWN_LINE))
         for line, (place, size, color) in self._line_controls.items():
             _select_data(place, settings.get(SETTING_OVERLAY_LINE_PLACE_PREFIX + line))
@@ -1560,6 +1586,13 @@ class SettingsWindow(QDialog):
             name = str(self._game["name"]).replace("&", "&&")
             self._game_look_check.setText(f"Always use this look for {name}")
             self._game_look_check.setChecked(self._game_slot == self._slot)
+
+    def _show_effect(self) -> None:
+        if self._preview_timer.isActive():  # a change not shown yet: that first
+            self._preview_timer.stop()
+            self._send_preview()
+        self._overlay_preview.play_effect()
+        self.effect_requested.emit()
 
     def _use_for_game(self, on: bool) -> None:
         self._game_slot = self._slot if on else ""

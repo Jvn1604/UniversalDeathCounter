@@ -4,7 +4,7 @@ Stream overlay: the death counter as a web page for an OBS Browser Source.
 OBS shows the page with a truly transparent background (no green screen), and
 it keeps showing while the overlay window is hidden from the player's own
 screen ("Hide From My Screen"). The page asks for the counts a few times a
-second and pops the number when it changes.
+second and plays the chosen effect when a death counts.
 
 Only this PC can open it (it listens on 127.0.0.1), it serves nothing but the
 counter, and it runs only while turned on. Pure standard library, like the
@@ -24,6 +24,7 @@ from PySide6.QtCore import QObject
 
 from src.overlay.designs import png_bytes, render_png
 from src.overlay.designs.drawing import picture_pixmap
+from src.overlay.effects import splash
 from src.overlay.look import OverlayLook
 from src.ui.skulls import SKULL_BODY, skull_pixmap
 from src.utils.logger import get_logger
@@ -47,23 +48,38 @@ PAGE = """<!doctype html>
            background: center / cover no-repeat; }
   #count { display: flex; align-items: center; gap: 10px; font-weight: 800; }
   #skull { display: none; }
-  .pop { animation: pop .45s ease-out; }
-  @keyframes pop { 0% { transform: scale(1); } 35% { transform: scale(1.22); }
-                   100% { transform: scale(1); } }
+  /* When a death counts: the same as src/overlay/effects.py; the card stays still. */
+  .pop { animation: pop var(--ms) ease-in-out; }
+  @keyframes pop { 50% { transform: scale(.82); } }
+  .shake { animation: shake var(--ms) linear; }
+  @keyframes shake { 8% { transform: translateX(3%); } 25% { transform: translateX(-2.3%); }
+                     42% { transform: translateX(1.7%); } 58% { transform: translateX(-1.2%); }
+                     75% { transform: translateX(.7%); } 92% { transform: translateX(-.2%); } }
+  .glow { animation: glow var(--ms) ease-in-out; }
+  @keyframes glow { 50% { filter: brightness(1.6) drop-shadow(0 0 10px #ff5468); } }
+  #blood { position: absolute; left: 50%; top: 50%; height: auto; opacity: 0;
+           width: min(100%, 200vh); transform: translate(-50%, -50%); pointer-events: none; }
+  .blood { animation: blood var(--ms) ease-out; }
+  @keyframes blood { 0% { opacity: 1; transform: translate(-50%, -50%) scale(.5); }
+                     25% { transform: translate(-50%, -50%) scale(1); } 50% { opacity: 1; }
+                     100% { opacity: 0; transform: translate(-50%, -46%) scale(1); } }
   .hidden { display: none !important; }
   #frame { display: block; }
 </style></head>
 <body>
 <div id="card">
   <div id="image" class="hidden"></div>
+  <div id="content">
   <img id="frame" class="hidden" alt="">
   <div id="above"><div id="game" class="line"></div><div id="boss" class="line"></div></div>
   <div id="count" class="line"><img id="skull" alt=""><span id="text"></span></div>
   <div id="below"><div id="caption" class="line"></div><div id="stats" class="line"></div>
     <div id="own" class="line"></div></div>
+  </div>
+  <img id="blood" alt="">
 </div>
 <script>
-let last = "", lastNumber = null, lastSkull = "", lastFrame = "", lastImage = "";
+let last = "", lastNumber = null, lastCounting = "", lastSkull = "", lastFrame = "", lastImage = "";
 async function tick() {
   try {
     const response = await fetch("/state", {cache: "no-store"});
@@ -78,6 +94,18 @@ function show(id, on, text) {
   el.classList.toggle("hidden", !on);
   if (text !== undefined) el.textContent = text;
   return el;
+}
+function playEffect(s) {
+  // A higher number of the same thing: a death. Another game or setting isn't.
+  const died = lastNumber !== null && s.counting === lastCounting && s.number > lastNumber;
+  lastNumber = s.number; lastCounting = s.counting;
+  const blood = document.getElementById("blood");
+  if (s.effect === "blood" && !blood.src) blood.src = "/blood.png";  // ready for the first one
+  if (!died || s.effect === "none") return;
+  const el = s.effect === "blood" ? blood : document.getElementById("content");
+  el.className = ""; void el.offsetWidth;
+  el.style.setProperty("--ms", s.effect_ms + "ms");
+  el.className = s.effect;
 }
 function render(s) {
   const card = document.getElementById("card");
@@ -102,10 +130,7 @@ function render(s) {
     frame.style.maxWidth = `calc(100vw - ${2 * s.padding}px)`;
     frame.style.maxHeight = `calc(100vh - ${2 * s.padding}px)`;
     if (s.frame !== lastFrame) { lastFrame = s.frame; frame.src = "/frame.png?v=" + s.frame; }
-    if (lastNumber !== null && s.number !== lastNumber && s.animate) {
-      frame.classList.remove("pop"); void frame.offsetWidth; frame.classList.add("pop");
-    }
-    lastNumber = s.number;
+    playEffect(s);
     return;
   }
   for (const id of ["above", "count", "below"]) show(id, true);
@@ -135,10 +160,7 @@ function render(s) {
     lastSkull = s.skull; skull.src = "/skull.png?v=" + s.skull;
   }
   skull.style.height = s.skull_px + "px";
-  if (lastNumber !== null && s.number !== lastNumber && s.animate) {
-    count.classList.remove("pop"); void count.offsetWidth; count.classList.add("pop");
-  }
-  lastNumber = s.number;
+  playEffect(s);
 }
 tick();
 </script>
@@ -175,6 +197,7 @@ class StreamOverlay(QObject):
         self._state: dict[str, object] = {"active": False}
         self._skull_png = b""
         self._frame_png = b""
+        self._blood_png = b""
         self._frame_key = ""  # the design picture made last
         self._files: dict[str, Path] = {}  # served as they are, read when asked for
 
@@ -254,6 +277,11 @@ class StreamOverlay(QObject):
         with self._lock:
             return self._frame_png
 
+    def blood_png(self) -> bytes:
+        with self._lock:  # drawn once, when the page first asks for it
+            self._blood_png = self._blood_png or png_bytes(splash())
+            return self._blood_png
+
     def skull_png(self) -> bytes:
         with self._lock:
             return self._skull_png
@@ -291,6 +319,8 @@ def _handler_for(overlay: StreamOverlay) -> type[BaseHTTPRequestHandler]:
                 self._send(json.dumps(overlay.state()).encode("utf-8"), "application/json")
             elif path == "/skull.png" and overlay.skull_png():
                 self._send(overlay.skull_png(), "image/png")
+            elif path == "/blood.png":
+                self._send(overlay.blood_png(), "image/png")
             elif path == "/frame.png" and overlay.frame_png():
                 self._send(overlay.frame_png(), "image/png")
             else:
