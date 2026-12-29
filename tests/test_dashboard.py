@@ -55,6 +55,29 @@ def test_skull_art_is_drawn_once_and_differs_by_tier() -> None:
     assert gold.toImage() != skull_pixmap(100, 64).toImage()
 
 
+def test_every_skull_looks_different_at_the_overlays_size() -> None:
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+
+    from src.ui.auto_detect_window import qimage_to_frame
+
+    QApplication.instance() or QApplication([])
+    pictures = [qimage_to_frame(skull_pixmap(tier.deaths, 56).toImage()).astype(int)
+                for tier in TIERS]
+    for tier, before, now in zip(TIERS[1:], pictures[:-1], pictures[1:], strict=True):
+        changed = (np.abs(now - before).max(axis=-1) > 60).mean()
+        assert changed > 0.012, f"{tier.name}: {changed:.1%} of the picture changed"
+
+
+def test_the_skull_stays_inside_its_square() -> None:
+    from PySide6.QtCore import QRectF
+
+    from src.ui.skulls import skull_shape
+
+    for tier in TIERS:
+        assert QRectF(0, 0, 100, 100).contains(skull_shape(tier.deaths).boundingRect()), tier
+
+
 def test_overlay_shows_death_dash_number_with_its_skull(window) -> None:
     db = window._database
     window._reload_games(select_game_id=db.create_game("Sekiro"))

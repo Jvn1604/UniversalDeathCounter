@@ -30,6 +30,11 @@ newest first. Downloads are on the
   - Classic card: the lines sit together, there's no empty line without a boss, the small
     text is larger and grows with the number, and choosing a bigger number makes the card
     big enough for it. An overlay you've already placed keeps its size and place.
+- **Every step of the skull is now easy to see,** also at the overlay's size. Some steps, such
+  as 80, 90 and 100 deaths, looked almost the same. Now Bruised is cracked, Bloodied bleeds,
+  the flames look like flames, and there are fangs, tusks and a red crown. Past 100 the horns
+  and crown take the new color too, with shards, icicles, a ring and golden rays. The names
+  and the deaths they need are the same.
 - **Easier to start and to understand.**
   - Adding a game: start it and click it in a list of your open windows. Finding the .exe
     still works.

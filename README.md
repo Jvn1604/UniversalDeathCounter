@@ -93,7 +93,7 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 - **Keybind editor with live conflict detection.** It flags duplicates, keys that would block typing, keys another program already took, and overlapping combos.
 
 ### 💀 A skull that evolves as you die
-Every 10 deaths your skull earns something new: horns, a nose ring, blades, a crown, a third eye, burning eyes, flames and an aura. Past 100 it changes colour, up to a golden **God of Death** at 1000. It sits next to the counter on the Death Counter page (with how many deaths until the next one) and on the stream overlay.
+Every 10 deaths your skull earns something new: a crack, horns, blood, fangs, a third eye, burning eyes, flames, tusks, an aura and a red crown. Past 100 its horns, crown and flames change colour, with floating shards, icicles or a ring, up to a golden **God of Death** at 1000. It sits next to the counter on the Death Counter page (with how many deaths until the next one) and on the stream overlay.
 
 <p align="center">
   <img src="docs/screenshots/skull-tiers.png" alt="The 16 skull tiers, from Fresh Spawn at 0 deaths to God of Death at 1000" width="760">
