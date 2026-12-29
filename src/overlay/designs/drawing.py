@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
+import math
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -26,6 +29,39 @@ from src.utils.constants import OVERLAY_PICTURE_HIDDEN
 SANS = ["Segoe UI", "Helvetica Neue", "Arial", "DejaVu Sans"]
 
 
+# (part, right, down, size) for each part the player moved, in the canvas's units.
+Layout = tuple[tuple[str, float, float, float], ...]
+SMALLEST_PART, BIGGEST_PART = 0.3, 3.0
+_FARTHEST = 600  # wider than any canvas
+
+
+def parse_layout(text: str) -> Layout:
+    """The stored layout ({part: [right, down, size]}); anything unreadable is left out."""
+    try:
+        stored = json.loads(text or "{}")
+    except ValueError:
+        return ()
+    layout = []
+    for part, place in stored.items() if isinstance(stored, dict) else ():
+        try:
+            dx, dy, size = (float(value) for value in place)
+        except (TypeError, ValueError):
+            continue
+        if not all(map(math.isfinite, (dx, dy, size))):
+            continue
+        layout.append((part, min(max(dx, -_FARTHEST), _FARTHEST),
+                       min(max(dy, -_FARTHEST), _FARTHEST),
+                       min(max(size, SMALLEST_PART), BIGGEST_PART)))
+    return tuple(layout)
+
+
+def layout_text(layout: Layout) -> str:
+    """As stored, without the parts that are where the design has them ("" for none)."""
+    moved = {part: [round(dx, 1), round(dy, 1), round(size, 2)]
+             for part, dx, dy, size in layout if (dx, dy, size) != (0, 0, 1)}
+    return json.dumps(moved, sort_keys=True) if moved else ""
+
+
 @dataclass(frozen=True)
 class DesignStyle:
     """
@@ -39,10 +75,10 @@ class DesignStyle:
     word: str = ""
     font: str = ""
     panel: str = ""  # the dark panel behind the text
-    skull_scale: float = 1.0
     seal_text: str = ""
     stone_text: str = ""
     pictures: tuple[tuple[str, str], ...] = ()  # (part, path or "hidden")
+    layout: Layout = ()
 
     def color(self, value: str, default: str) -> QColor:
         color = QColor(value) if value else QColor()
@@ -75,11 +111,24 @@ class DesignStyle:
             draw_picture(painter, image, rect)
         return True
 
-    def skull_rect(self, *rect: float) -> QRectF:
-        """The skull's place, as big as the player's Skull size says."""
-        place = QRectF(*rect)
-        extra = place.size() * (self.skull_scale - 1) / 2
-        return place.adjusted(-extra.width(), -extra.height(), extra.width(), extra.height())
+    def moved(self, part: str) -> tuple[float, float, float]:
+        """How far right and down the player moved ``part``, and its size (1 = the design's)."""
+        return next((tuple(place) for name, *place in self.layout if name == part), (0, 0, 1))
+
+    @contextmanager
+    def at(self, painter: QPainter, part: str, place: QRectF) -> Iterator[None]:
+        """Draw ``part`` (at ``place`` in the design) where and as big as the player put it."""
+        dx, dy, size = self.moved(part)
+        if (dx, dy, size) == (0, 0, 1):
+            yield
+            return
+        painter.save()
+        middle = place.center()
+        painter.translate(middle.x() + dx, middle.y() + dy)
+        painter.scale(size, size)
+        painter.translate(-middle.x(), -middle.y())
+        yield
+        painter.restore()
 
 
 # Draws the word, count and skull (if on) in the player's style, on the design's canvas.
@@ -94,7 +143,10 @@ class Design:
     label: str
     canvas: tuple[int, int]  # width, height: it's scaled to fit, keeping its shape
     still: Paint  # the whole picture
+    # Where each part is drawn, back to front: every one can be moved and resized.
+    places: dict[str, QRectF]
     parts: tuple[tuple[str, str], ...] = ()  # (part, label) the player can swap or hide
+    places_without_skull: dict[str, QRectF] | None = None  # if the others move up for it
     has_panel: bool = False  # a dark panel, whose colour can be changed
 
 

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QImage
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 import src.ui.main_window as mw
@@ -11,7 +15,8 @@ import src.utils.profiles as profiles
 from src.core.counter_manager import CounterSnapshot
 from src.core.settings import TABLE, Settings
 from src.overlay import looks
-from src.overlay.designs import PARTS, is_design, render_png, swappable_parts
+from src.overlay.designs import PARTS, is_design, part_places, render_png, swappable_parts
+from src.overlay.designs.drawing import layout_text, parse_layout
 from src.overlay.look import OverlayLook
 from src.overlay.overlay_window import OverlayWindow
 
@@ -228,3 +233,71 @@ def test_settings_show_only_what_the_design_uses(start, green) -> None:
     settings._save()
     assert window._overlay.design_style.picture("seal") == green
     assert _greens(window._overlay.grab().toImage()) > 20
+
+
+# ----------------------------------------------------------------
+# Moving and resizing the parts
+# ----------------------------------------------------------------
+@pytest.mark.parametrize("design", DRAWN)
+def test_every_part_can_be_moved_and_resized(design: str) -> None:
+    def drawn(layout: str = "", **settings: str) -> QImage:
+        look = _look(design, overlay_design_layout=layout, **NO_LINES, **settings)
+        return QImage.fromData(render_png(design, "Deaths", 47, style=look.design_style,
+                                          skull=look.show_skull))
+
+    plain = drawn()
+    for part in part_places(design):
+        assert drawn(json.dumps({part: [12, 8, 1]})) != plain, part
+        assert drawn(json.dumps({part: [0, 0, 0.5]})) != plain, part
+    # Without the skull as well, where a design may move its number up for it.
+    alone = drawn(overlay_show_skull="false")
+    assert drawn('{"number": [10, 0, 1]}', overlay_show_skull="false") != alone
+
+
+def test_a_damaged_layout_is_ignored() -> None:
+    for text in ("{", "[1]", '{"skull": 3}', '{"skull": [1, 2]}', '{"skull": ["a", 0, 1]}',
+                 '{"skull": [NaN, 0, 1]}', '{"skull": [Infinity, 0, 1]}'):
+        assert parse_layout(text) == ()
+    assert parse_layout('{"skull": [9999, 0, 50]}') == (("skull", 600, 0, 3.0),)
+    assert layout_text((("skull", 0, 0, 1), ("word", 1.234, 0, 1))) == '{"word": [1.2, 0, 1]}'
+
+
+def test_parts_are_dragged_in_the_settings_preview(start) -> None:
+    window = start()
+    window._set_overlay_setting("overlay_design", "tombstone")
+    window._show_page(mw._PAGE_SETTINGS)
+    settings = window._settings
+    editor, handles = settings._design_editor, settings._design_editor._handles
+    to_window = settings._overlay_preview.design_transform()
+
+    def at(part: str) -> QPoint:
+        return to_window.map(editor.boxes()[part].center()).toPoint()
+
+    left, here = Qt.MouseButton.LeftButton, at("skull")  # on the stone: the skull is taken
+    QTest.mousePress(handles, left, pos=here)
+    QTest.mouseMove(handles, here + QPoint(20, 10))
+    QTest.mouseMove(handles, here + QPoint(40, 10))
+    QTest.mouseRelease(handles, left, pos=here + QPoint(40, 10))
+    assert editor.part() == "skull"
+    moved = at("skull") - here
+    assert abs(moved.x() - 40) <= 2 and abs(moved.y() - 10) <= 2
+    editor._size.setValue(150)
+    QTest.keyClick(handles, Qt.Key.Key_Right)
+    assert window._overlay.design_style.layout == ()  # until the preview is sent
+    settings._send_preview()
+    (part, dx, _dy, size), = window._overlay.design_style.layout
+    assert part == "skull" and dx > 0 and size == 1.5
+    assert settings._apply()
+    assert parse_layout(window._prefs.get("overlay_design_layout"))[0][0] == "skull"
+
+    for _ in range(40):  # never out of the picture
+        QTest.keyClick(handles, Qt.Key.Key_Up, Qt.KeyboardModifier.ShiftModifier)
+    assert editor.boxes()["skull"].center().y() == pytest.approx(0)
+    editor._reset_all.click()
+    assert editor.layout_text() == "" and not editor._reset_all.isEnabled()
+
+    combo = settings._design_combo
+    combo.setCurrentIndex(combo.findData("classic"))
+    assert not editor.isVisibleTo(settings._overlay_preview.parentWidget())
+    assert handles.isHidden()
+    settings.reject()

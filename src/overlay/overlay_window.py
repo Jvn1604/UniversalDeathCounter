@@ -28,6 +28,7 @@ from PySide6.QtGui import (
     QPaintEvent,
     QPen,
     QPixmap,
+    QTransform,
 )
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -36,6 +37,7 @@ from src.core.settings import Settings
 from src.overlay.capture_window import CaptureWindow
 from src.overlay.designs import (
     DesignStyle,
+    design_transform,
     is_design,
     paint_design,
 )
@@ -203,6 +205,15 @@ class OverlayWindow(CaptureWindow):
         self._flashing = False
         self.update()
 
+    def _design_rect(self) -> QRectF:
+        """Inside the card. A window made very small keeps most of its room for the design."""
+        pad = min(self._look.art_padding, self.width() // 6, self.height() // 6)
+        return QRectF(self.rect()).adjusted(pad, pad, -pad, -pad)
+
+    def design_transform(self) -> QTransform:
+        """From the drawn design's canvas to this window."""
+        return design_transform(self._design_rect(), self._look.design, self._look.lines())
+
     def _design_pixmap(self) -> QPixmap:
         """
         The drawn design, painted once per change (count, size, look) and then
@@ -210,17 +221,14 @@ class OverlayWindow(CaptureWindow):
         """
         ratio = self.devicePixelRatioF()
         look = self._look
-        lines = look.lines()
-        # A window made very small keeps most of its room for the design.
-        pad = min(look.art_padding, self.width() // 6, self.height() // 6)
+        lines, inside = look.lines(), self._design_rect()
         key = (look.design, look.count_style.word, look.number, look.show_skull,
-               look.design_style, lines, pad, self.width(), self.height(), ratio)
+               look.design_style, lines, inside.x(), self.width(), self.height(), ratio)
         if key != self._design_key or self._design_art is None:
             art = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
             art.setDevicePixelRatio(ratio)
             art.fill(Qt.GlobalColor.transparent)
             painter = QPainter(art)
-            inside = QRectF(self.rect()).adjusted(pad, pad, -pad, -pad)
             paint_design(painter, inside, look.design, look.count_style.word, look.number,
                          skull=look.show_skull, style=look.design_style, lines=lines)
             painter.end()

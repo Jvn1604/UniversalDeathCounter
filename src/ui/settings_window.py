@@ -50,6 +50,7 @@ from src.overlay.count_text import SEPARATORS
 from src.overlay.designs import DESIGNS, PARTS, has_panel, is_design, swappable_parts
 from src.overlay.overlay_window import OverlayWindow
 from src.ui import dashboard, icons
+from src.ui.design_editor import DesignEditor
 from src.ui.design_picker import DesignPicker
 from src.ui.theme_picker import ThemeGallery
 from src.ui.widgets import guard_wheel
@@ -83,6 +84,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_DESIGN_ACCENT,
     SETTING_OVERLAY_DESIGN_BG_MODE,
     SETTING_OVERLAY_DESIGN_FONT,
+    SETTING_OVERLAY_DESIGN_LAYOUT,
     SETTING_OVERLAY_DESIGN_NUMBER,
     SETTING_OVERLAY_DESIGN_PANEL,
     SETTING_OVERLAY_DESIGN_WORD,
@@ -715,7 +717,12 @@ class SettingsWindow(QDialog):
         preview_tip.setWordWrap(True)
         preview_layout.addWidget(self._overlay_preview)
         preview_layout.addSpacing(10)
-        preview_layout.addWidget(preview_tip, 1)
+        self._design_editor = DesignEditor(self._overlay_preview)
+        beside = QVBoxLayout()
+        beside.addWidget(self._design_editor)
+        beside.addWidget(preview_tip)
+        beside.addStretch(1)
+        preview_layout.addLayout(beside, 1)
         layout.addWidget(preview_group)
 
         design_group = QGroupBox("Design")
@@ -936,6 +943,7 @@ class SettingsWindow(QDialog):
         ):
             combo.currentIndexChanged.connect(self._schedule_preview)
         self._align_combo.currentIndexChanged.connect(self._schedule_preview)
+        self._design_editor.changed.connect(self._schedule_preview)
         for edit in (self._count_label_edit, self._seal_text, self._stone_text):
             edit.textChanged.connect(self._schedule_preview)
         for combo in (self._word_position_combo, self._separator_combo):
@@ -1001,7 +1009,7 @@ class SettingsWindow(QDialog):
         overlay_form.setRowVisible(self._transparent_note, not drawn)
         for row in (self._overlay_font_combo, self._number_color_row, self._word_position_combo,
                     self._separator_combo, self._word_color, self._word_size_spin,
-                    self._bold_check, self._spacing_spin):
+                    self._bold_check, self._spacing_spin, self._skull_size_spin):
             text_form.setRowVisible(row, not drawn)
 
     def _schedule_preview(self, *_args) -> None:
@@ -1022,10 +1030,11 @@ class SettingsWindow(QDialog):
         size = QSize(280, 150)
         if is_design(preview.design):  # its own shape, with its lines
             size = QSize(*preview.look.design_size).scaled(
-                340, 230, Qt.AspectRatioMode.KeepAspectRatio)
+                420, 300, Qt.AspectRatioMode.KeepAspectRatio)
         else:  # a big number needs more room, up to a point
             size = size.expandedTo(preview.layout().sizeHint()).boundedTo(QSize(520, 320))
         preview.setFixedSize(size)
+        self._design_editor.refresh()
 
     def _look_values(self) -> dict[str, str]:
         """The look settings as the form has them now (strings, like the settings table)."""
@@ -1071,6 +1080,7 @@ class SettingsWindow(QDialog):
             SETTING_OVERLAY_DESIGN_NUMBER: self._design_number.color(),
             SETTING_OVERLAY_DESIGN_WORD: self._design_word.color(),
             SETTING_OVERLAY_DESIGN_FONT: self._design_font_combo.currentData() or "",
+            SETTING_OVERLAY_DESIGN_LAYOUT: self._design_editor.layout_text(),
             SETTING_OVERLAY_DESIGN_PANEL: self._design_panel.color(),
             SETTING_OVERLAY_DESIGN_BG_MODE: self._design_bg_combo.currentData(),
             SETTING_OVERLAY_SEAL_TEXT: self._seal_text.text().strip(),
@@ -1398,6 +1408,7 @@ class SettingsWindow(QDialog):
         self._design_number.set_color(settings.get(SETTING_OVERLAY_DESIGN_NUMBER))
         self._design_word.set_color(settings.get(SETTING_OVERLAY_DESIGN_WORD))
         _select_data(self._design_font_combo, settings.get(SETTING_OVERLAY_DESIGN_FONT))
+        self._design_editor.set_layout_text(settings.get(SETTING_OVERLAY_DESIGN_LAYOUT))
         self._design_panel.set_color(settings.get(SETTING_OVERLAY_DESIGN_PANEL))
         _select_data(self._design_bg_combo, settings.get(SETTING_OVERLAY_DESIGN_BG_MODE))
         self._seal_text.setText(settings.get(SETTING_OVERLAY_SEAL_TEXT))

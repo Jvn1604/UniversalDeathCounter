@@ -61,6 +61,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_DESIGN_ACCENT,
     SETTING_OVERLAY_DESIGN_BG_MODE,
     SETTING_OVERLAY_DESIGN_FONT,
+    SETTING_OVERLAY_DESIGN_LAYOUT,
     SETTING_OVERLAY_DESIGN_NUMBER,
     SETTING_OVERLAY_DESIGN_PANEL,
     SETTING_OVERLAY_DESIGN_WORD,
@@ -264,6 +265,7 @@ TABLE: dict[str, Kind] = {
     SETTING_OVERLAY_DESIGN_BG_MODE: Choice(
         "transparent", ("transparent", "dark", "chroma", "image")
     ),
+    SETTING_OVERLAY_DESIGN_LAYOUT: Text(),
     SETTING_OVERLAY_LOOKS: Text(),  # read by src.overlay.looks
     SETTING_OVERLAY_SEAL_TEXT: Text(),
     SETTING_OVERLAY_STONE_TEXT: Text(),

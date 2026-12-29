@@ -13,6 +13,14 @@ _KANJI = ["Yu Mincho", "MS Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP",
 _ACCENT = "#c4161c"
 
 
+_PLACES = {
+    "seal": QRectF(14, 13, 74, 74),
+    "word": QRectF(102, 19, 134, 22),
+    "number": QRectF(100, 42, 134, 50),
+    "skull": QRectF(240, 17, 66, 66),
+}
+
+
 def _seal(painter: QPainter, word: str, deaths: int, skull: bool,
           style: DesignStyle) -> None:
     strip = QLinearGradient(0, 0, 320, 0)
@@ -22,9 +30,10 @@ def _seal(painter: QPainter, word: str, deaths: int, skull: bool,
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(strip)
     painter.drawRect(QRectF(0, 6, 320, 88))
-    seal = QRectF(14, 13, 74, 74)
-    if not style.replaced(painter, "seal", seal):
-        _stamp(painter, seal, style)
+    seal = _PLACES["seal"]
+    with style.at(painter, "seal", seal):
+        if not style.replaced(painter, "seal", seal):
+            _stamp(painter, seal, style)
     _seal_text(painter, word, deaths, skull, style)
 
 
@@ -57,14 +66,17 @@ def _seal_text(painter: QPainter, word: str, deaths: int, skull: bool,
         label.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 4.5)
         painter.setFont(label)
         painter.setPen(style.color(style.word, "#d9d4cf"))
-        painter.drawText(QPointF(104, 36), word.upper())
+        with style.at(painter, "word", _PLACES["word"]):
+            painter.drawText(QPointF(104, 36), word.upper())
     painter.setFont(fit_font(style.families(SANS), number, 52, 128))
     painter.setPen(style.color(style.number, "#ffffff"))
-    painter.drawText(QPointF(102, 86), number)
-    place = style.skull_rect(240, 17, 66, 66)
-    if skull and not style.replaced(painter, "skull", place):  # white with the seal's red
-        draw_skull(painter, deaths, place, "#f4efea",
-                   style.color(style.accent, "#e0262e").name())
+    with style.at(painter, "number", _PLACES["number"]):
+        painter.drawText(QPointF(102, 86), number)
+    place = _PLACES["skull"]
+    with style.at(painter, "skull", place):
+        if skull and not style.replaced(painter, "skull", place):  # white with the seal's red
+            draw_skull(painter, deaths, place, "#f4efea",
+                       style.color(style.accent, "#e0262e").name())
 
 
 DESIGN = Design(
@@ -72,6 +84,7 @@ DESIGN = Design(
     label="Kanji Seal",
     canvas=(320, 100),
     still=_seal,
+    places=_PLACES,
     parts=(("seal", "Seal"),),
     has_panel=True,
 )

@@ -16,22 +16,22 @@ The same drawing makes the picture the OBS Browser Source page shows.
 from __future__ import annotations
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QImage, QPainter, QTransform
 
 from src.core.settings import Settings
 from src.overlay.designs import banner, hud, neon, seal, tombstone
-from src.overlay.designs.drawing import Design, DesignStyle
+from src.overlay.designs.drawing import Design, DesignStyle, parse_layout
 from src.overlay.designs.lines import Lines
 from src.utils.constants import (
     OVERLAY_PICTURE_PARTS,
     SETTING_OVERLAY_DESIGN_ACCENT,
     SETTING_OVERLAY_DESIGN_FONT,
+    SETTING_OVERLAY_DESIGN_LAYOUT,
     SETTING_OVERLAY_DESIGN_NUMBER,
     SETTING_OVERLAY_DESIGN_PANEL,
     SETTING_OVERLAY_DESIGN_WORD,
     SETTING_OVERLAY_PICTURE_PREFIX,
     SETTING_OVERLAY_SEAL_TEXT,
-    SETTING_OVERLAY_SKULL_SIZE,
     SETTING_OVERLAY_STONE_TEXT,
 )
 
@@ -55,11 +55,10 @@ def style_from_settings(settings: Settings) -> DesignStyle:
         word=settings.get(SETTING_OVERLAY_DESIGN_WORD),
         font=settings.get(SETTING_OVERLAY_DESIGN_FONT),
         panel=settings.get(SETTING_OVERLAY_DESIGN_PANEL),
-        # 150 % (the default) is a design's own size; much bigger covers the number.
-        skull_scale=min(max(settings.get(SETTING_OVERLAY_SKULL_SIZE) / 150, 0.5), 1.25),
         seal_text=settings.get(SETTING_OVERLAY_SEAL_TEXT).strip(),
         stone_text=settings.get(SETTING_OVERLAY_STONE_TEXT).strip(),
         pictures=tuple((part, value) for part, value in pictures if value),
+        layout=parse_layout(settings.get(SETTING_OVERLAY_DESIGN_LAYOUT)),
     )
 
 
@@ -76,6 +75,25 @@ def has_panel(name: str) -> bool:
 PARTS: tuple[tuple[str, str], ...] = tuple(
     part for design in _DRAWN.values() for part in design.parts
 )
+
+
+_PART_LABELS = dict(PARTS) | {
+    "skull": "Skull", "number": "Number", "word": "Word", "text": "Text on the stone",
+}
+
+
+def part_places(name: str, skull: bool = True) -> dict[str, tuple[str, QRectF]]:
+    """The label and place of every part that can be moved, back to front."""
+    if not is_design(name):
+        return {}
+    design = _DRAWN[name]
+    places = design.places if skull else design.places_without_skull or design.places
+    return {part: (_PART_LABELS[part], place) for part, place in places.items()
+            if skull or part != "skull"}
+
+
+def canvas_size(name: str) -> tuple[int, int]:
+    return _DRAWN[name].canvas
 
 
 def is_design(name: str) -> bool:
@@ -100,21 +118,25 @@ def word_for(word: str) -> str:
     return "Deaths" if word.strip().upper() == "DEATH" else word.strip()
 
 
+def design_transform(rect: QRectF, design: str, lines: Lines) -> QTransform:
+    """From the design's canvas to where :func:`paint_design` draws it in ``rect``."""
+    width, height = _whole(design, lines)
+    scale = min(rect.width() / width, rect.height() / height)
+    return (QTransform.fromTranslate(rect.center().x() - width * scale / 2,
+                                     rect.center().y() - height * scale / 2)
+            .scale(scale, scale).translate(0, lines.height_above))
+
+
 def paint_design(
     painter: QPainter, rect: QRectF, design: str, word: str, number: int, skull: bool = True,
     style: DesignStyle | None = None, lines: Lines | None = None,
 ) -> None:
     """Draw ``design`` centered in ``rect``, as large as fits (``skull``: with the skull)."""
     lines = lines or Lines()
-    width, height = _whole(design, lines)
-    scale = min(rect.width() / width, rect.height() / height)
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-    painter.translate(rect.center().x() - width * scale / 2,
-                      rect.center().y() - height * scale / 2)
-    painter.scale(scale, scale)
-    painter.translate(0, lines.height_above)
+    painter.setTransform(design_transform(rect, design, lines), True)
     painter.save()
     _DRAWN[design].still(painter, word_for(word), number, skull, style or DesignStyle())
     painter.restore()
