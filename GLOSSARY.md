@@ -43,6 +43,13 @@ Save a screen of one kind from a frame (`DetectionSetup.teach`), or mark the
 health bar (`mark_health_bar`). Teaching a death screen also turns detection on
 if it was off, at once, wherever it is taught.
 
+**Detection status**
+What auto-detect is doing now (`Status`, `src/detection/status.py`): its kind (off,
+waiting, watching, interrupted or failed) and the line shown to the player. *Interrupted*
+passes by itself (a minimized game); *failed* means deaths aren't counted until something
+is done. The status dot, the bell and Check Detection go by the kind; nothing reads the
+line, which holds game names and is translated when shown.
+
 **Watch config**
 What the watchers are handed for the current game (`WatchConfig` for the
 screen watcher, `LogWatchConfig` for the log watcher), built by

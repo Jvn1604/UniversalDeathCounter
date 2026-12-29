@@ -43,6 +43,7 @@ from src.detection.screen_watch import (
     ScreenWatch,
     WatchConfig,
 )
+from src.detection.status import AUTO_DETECT_OFF, FAILED, Status
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_WINDOWS
 
@@ -104,7 +105,7 @@ class DeathWatcher(QObject):
 
     Signals:
         death_detected: Emitted with the game id when a death screen appears.
-        status_changed: Emitted with a short human-readable status line.
+        status_changed: Emitted with what it is doing now (a Status).
         boss_defeated: Emitted with the game id when a saved victory screen
             (a boss-kill banner) appears.
     """
@@ -113,7 +114,7 @@ class DeathWatcher(QObject):
     # How alike the screen is to the saved death screen right now (0-1), twice
     # a second at most: the Detection page shows it next to the threshold.
     score_changed = Signal(float)
-    status_changed = Signal(str)
+    status_changed = Signal(object)
     boss_defeated = Signal(int)
 
     def __init__(self, cooldown_seconds: float = 8.0, parent: QObject | None = None) -> None:
@@ -124,7 +125,7 @@ class DeathWatcher(QObject):
         self._cooldown_seconds = cooldown_seconds
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
-        self._last_status = ""
+        self._last_status: Status | None = None
         self._recent_frames: deque[tuple[float, np.ndarray]] = deque(maxlen=RECENT_FRAME_COUNT)
         self._obs: ObsClient | None = None  # worker thread only
 
@@ -166,17 +167,17 @@ class DeathWatcher(QObject):
                 self._cooldown_seconds = cooldown_seconds
         # The main window may have overwritten the status label; make the
         # worker re-announce its status even if it is unchanged.
-        self._last_status = ""
+        self._last_status = None
         if config is None:
-            self._set_status("Auto-detect off")
+            self._set_status(AUTO_DETECT_OFF)
 
     # ----------------------------------------------------------------
     # Worker thread
     # ----------------------------------------------------------------
-    def _set_status(self, text: str) -> None:
-        if text != self._last_status:
-            self._last_status = text
-            self.status_changed.emit(text)
+    def _set_status(self, status: Status) -> None:
+        if status != self._last_status:
+            self._last_status = status
+            self.status_changed.emit(status)
 
     def _run(self) -> None:
         failures = 0
@@ -203,14 +204,15 @@ class DeathWatcher(QObject):
                             "Screen capture failed (%s); trying again in %.0f s",
                             exc, _CAPTURE_RETRY_SECONDS,
                         )
-                    self._set_status(
+                    self._set_status(Status(
+                        FAILED,
                         "Screen capture blocked for a moment (lock screen, admin prompt "
-                        "or display change): trying again…"
-                    )
+                        "or display change): trying again…",
+                    ))
                     self._stop_event.wait(_CAPTURE_RETRY_SECONDS)
         except Exception:  # noqa: BLE001 - detection must never crash the app
             logger.exception("Death watcher stopped unexpectedly")
-            self._set_status("Auto-detect stopped (error, see log)")
+            self._set_status(Status(FAILED, "Auto-detect stopped (error, see log)"))
         finally:
             if self._obs is not None:
                 self._obs.close()

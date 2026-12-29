@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.detection import screen_watch as sw  # noqa: E402
 from src.detection.screen_watch import WatchConfig  # noqa: E402
+from src.detection.status import FAILED, INTERRUPTED, WAITING, Status  # noqa: E402
 
 GAME = np.full((40, 64, 3), 120, dtype=np.uint8)  # an ordinary lit frame
 BLACK = np.zeros((40, 64, 3), dtype=np.uint8)
@@ -39,26 +40,28 @@ def _watch(**config) -> sw.ScreenWatch:
 # ---------------------------------------------------------------- the game's window
 def test_no_window_is_waiting_for_the_game() -> None:
     look = _watch().missing(sw.NOT_RUNNING, 0.0)
-    assert look.status == "Waiting for eldenring.exe to start…"
+    assert look.status == Status(WAITING, "Waiting for eldenring.exe to start…")
     assert look.wait == sw.PROCESS_POLL_SECONDS
 
 
 def test_not_responding_and_minimized() -> None:
     watch = _watch()
     look = watch.missing(sw.NOT_RESPONDING, 0.0)
-    assert look.status == "eldenring.exe is not responding" and look.wait == sw.IDLE_POLL_SECONDS
+    assert look.status == Status(INTERRUPTED, "eldenring.exe is not responding")
+    assert look.wait == sw.IDLE_POLL_SECONDS
     look = watch.missing(sw.MINIMIZED, 1.0)
-    assert look.status == "eldenring.exe is minimized"
+    assert look.status == Status(INTERRUPTED, "eldenring.exe is minimized")
 
 
 def test_an_obs_error_is_the_status() -> None:
     look = _watch(obs_source="Elgato").missing(sw.OBS_ERROR, 0.0, "OBS isn't running")
-    assert look.status == "OBS isn't running" and look.wait == sw.PROCESS_POLL_SECONDS
+    assert look.status == Status(FAILED, "OBS isn't running")
+    assert look.wait == sw.PROCESS_POLL_SECONDS
 
 
 def test_names_and_statuses() -> None:
-    assert _watch().seen(GAME, 0.0).status.startswith("Watching eldenring.exe: after you die")
-    assert _watch(matcher=Fake()).seen(GAME, 0.0).status == "Watching eldenring.exe for deaths"
+    assert _watch().seen(GAME, 0.0).status.text.startswith("Watching eldenring.exe: after you die")
+    assert _watch(matcher=Fake()).seen(GAME, 0.0).status.text == "Watching eldenring.exe for deaths"
     assert _watch(screen_display=2).name == "Display 2"
     assert _watch(window_title="PS Remote Play").name == "PS Remote Play"
     assert _watch(obs_source="Elgato", window_title="x").name == "Elgato"
@@ -71,11 +74,11 @@ def test_a_black_picture_asks_for_another_capture_then_says_so() -> None:
     looks = [watch.seen(BLACK, t) for t in times]
     asked = [t for t, look in zip(times, looks, strict=True) if look.try_other_capture]
     assert asked[0] == pytest.approx(sw.DUPLICATION_AFTER_SECONDS)
-    hint = [t for t, look in zip(times, looks, strict=True) if "is black" in look.status]
+    hint = [t for t, look in zip(times, looks, strict=True) if "is black" in look.status.text]
     assert hint[0] == pytest.approx(sw.BLACK_SECONDS)
-    assert "borderless" in looks[-1].status
+    assert "borderless" in looks[-1].status.text and looks[-1].status.kind == FAILED
     assert not watch.seen(GAME, 7.0).try_other_capture  # a picture again: all clear
-    assert watch.seen(GAME, 7.2).status == "Watching eldenring.exe for deaths"
+    assert watch.seen(GAME, 7.2).status.text == "Watching eldenring.exe for deaths"
 
 
 def test_switching_capture_starts_the_black_count_again() -> None:
@@ -84,7 +87,7 @@ def test_switching_capture_starts_the_black_count_again() -> None:
         watch.seen(BLACK, i * 0.2)
     watch.capture_switched()
     assert not watch.seen(BLACK, 6.0).try_other_capture
-    assert "is black" not in watch.seen(BLACK, 6.2).status
+    assert "is black" not in watch.seen(BLACK, 6.2).status.text
 
 
 def test_only_a_whole_frame_judges_black() -> None:
@@ -94,14 +97,14 @@ def test_only_a_whole_frame_judges_black() -> None:
         look = watch.seen(BLACK, i * 0.2, whole=i % 10 == 0)  # a whole, lit frame every 2 s
         if i % 10 == 0:
             watch.seen(GAME, i * 0.2)
-        assert not look.try_other_capture and "is black" not in look.status
+        assert not look.try_other_capture and "is black" not in look.status.text
 
 
 def test_black_in_obs_says_check_the_console() -> None:
     watch = _watch(obs_source="Elgato", matcher=Fake())
     for i in range(30):
         look = watch.seen(BLACK, i * 0.2)
-    assert look.status.startswith("Elgato is black in OBS")
+    assert look.status.text.startswith("Elgato is black in OBS") and look.status.kind == FAILED
 
 
 # ---------------------------------------------------------------- deaths and victories
@@ -187,7 +190,7 @@ def test_the_whole_story_of_one_death() -> None:
     deaths = sum(watch.seen(GAME, 2.2 + 0.2 * i).death for i in range(20))
     matcher.hit = False
     watch.seen(GAME, 7.0)
-    assert watch.missing(sw.NOT_RUNNING, 9.0).status.startswith("Waiting for")
+    assert watch.missing(sw.NOT_RUNNING, 9.0).status.text.startswith("Waiting for")
     assert deaths == 1
 
 

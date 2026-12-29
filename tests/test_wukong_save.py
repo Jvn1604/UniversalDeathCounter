@@ -187,8 +187,8 @@ def test_the_screen_is_not_watched_as_well(tmp_path) -> None:
     assert setup.watch().screen is not None
     count.set_path(str(tmp_path / NAME))
     watch = setup.watch()
-    assert watch.screen is None and watch.status == "Watching the game's save file"
-    assert setup.watch(paused=True).status == "Auto-detect paused"
+    assert watch.screen is None and watch.status.text == "Watching the game's save file"
+    assert setup.watch(paused=True).status.text == "Auto-detect paused"
     assert setup.death_method == DEATH_SAVE
     assert "save file" in check(setup, ScoreHistory(), watch.status).title
     database.close()

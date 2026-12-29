@@ -29,6 +29,7 @@ from src.detection.setup import (  # noqa: E402
     READY,
     DetectionSetup,
 )
+from src.detection.status import AUTO_DETECT_OFF  # noqa: E402
 from src.utils.constants import (  # noqa: E402
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
@@ -71,7 +72,7 @@ def test_a_new_game_watches_nothing(db, game) -> None:
     setup = DetectionSetup(db, game)
     assert not setup.exists and not setup.has_source
     watch = setup.watch()
-    assert watch.screen is None and watch.log is None and watch.status == "Auto-detect off"
+    assert watch.screen is None and watch.log is None and watch.status == AUTO_DETECT_OFF
     assert setup.death_method == DEATH_KEYS
 
 
@@ -99,23 +100,23 @@ def test_watching_a_whole_display_needs_no_exe(db, game) -> None:
 def test_nothing_to_watch_says_off(db, game) -> None:
     db.set_game_detection(game, None, DETECTION_MODE_TEMPLATE)
     watch = DetectionSetup(db, game).watch()
-    assert watch.screen is None and watch.status == "Auto-detect off"
+    assert watch.screen is None and watch.status == AUTO_DETECT_OFF
 
 
 def test_paused_and_no_capture_say_why(db, game) -> None:
     db.set_game_detection(game, EXE, DETECTION_MODE_TEMPLATE)
     setup = DetectionSetup(db, game)
-    assert setup.watch(paused=True).status == "Auto-detect paused"
+    assert setup.watch(paused=True).status.text == "Auto-detect paused"
     assert setup.watch(paused=True).screen is None
-    assert setup.watch(can_capture=False).status == "Auto-detect can't run here"
+    assert setup.watch(can_capture=False).status.text == "Auto-detect can't run here"
 
 
 def test_the_log_file_needs_a_path_and_a_death_text(db, game) -> None:
     db.set_game_detection(game, None, DETECTION_MODE_LOG)
     setup = DetectionSetup(db, game)
-    assert setup.watch().log is None and "choose the game's log file" in setup.watch().status
+    assert setup.watch().log is None and "choose the game's log file" in setup.watch().status.text
     db.update_detection_options(game, log_path="C:/game/latest.log", log_pattern="")
-    assert "type the death text" in setup.watch().status
+    assert "type the death text" in setup.watch().status.text
     db.update_detection_options(game, log_pattern="was slain")
     watch = setup.watch()
     assert watch.log is not None and watch.log.log_path == "C:/game/latest.log"

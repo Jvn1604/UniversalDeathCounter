@@ -19,6 +19,7 @@ from src.detection.setup import (
     NEEDS_SOURCE,
     DetectionSetup,
 )
+from src.detection.status import FAILED, WATCHING, Status
 from src.utils.constants import (
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
@@ -108,9 +109,9 @@ class ScoreHistory:
         return peaks
 
 
-def check(setup: DetectionSetup | None, history: ScoreHistory, status: str,
+def check(setup: DetectionSetup | None, history: ScoreHistory, status: Status,
           *, paused: bool = False, can_capture: bool = True) -> Finding:
-    """What keeps deaths from counting; ``status`` is auto-detect's status line."""
+    """What keeps deaths from counting; ``status`` is what auto-detect does now."""
     if setup is None:
         return Finding("No game selected", "Pick or add a game on the Death Counter page first.")
     mode = setup.mode
@@ -133,7 +134,7 @@ def check(setup: DetectionSetup | None, history: ScoreHistory, status: str,
                        "in Set Up Detection.", ACTION_SETUP)
     if mode == DETECTION_MODE_LOG:
         return Finding("Deaths are read from the game's log file",
-                       f"The screen isn't used. Its status now: {status}", ACTION_SETUP)
+                       f"The screen isn't used. Its status now: {status.text}", ACTION_SETUP)
     if not can_capture:
         return Finding("The screen can't be read here",
                        "Use another way to count: No Death Screen? on the Detection page.")
@@ -148,9 +149,8 @@ def check(setup: DetectionSetup | None, history: ScoreHistory, status: str,
     if readiness == NEEDS_HEALTH_BAR:
         return Finding("Your health bar isn't marked yet",
                        "Mark it at full health in Set Up Detection.", ACTION_SETUP)
-    if not status.startswith("Watching ") and (
-            not history.scores or "black" in status or "stopped" in status):
-        return Finding("The game's screen isn't being read", status, ACTION_SETUP)
+    if status.kind != WATCHING and (not history.scores or status.kind == FAILED):
+        return Finding("The game's screen isn't being read", status.text, ACTION_SETUP)
     if mode == DETECTION_MODE_HEALTH:
         return Finding(
             "Your health bar is being watched",

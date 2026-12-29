@@ -68,6 +68,7 @@ def test_the_app_files_what_matters(tmp_path, monkeypatch) -> None:
 
     import src.ui.main_window as mw
     import src.utils.profiles as profiles
+    from src.detection.status import FAILED, INTERRUPTED, WATCHING, Status
 
     monkeypatch.setattr(profiles, "SAVES_DIR", tmp_path)
     monkeypatch.setattr(profiles, "DATABASE_PATH", tmp_path / "death_counter.db")
@@ -79,12 +80,15 @@ def test_the_app_files_what_matters(tmp_path, monkeypatch) -> None:
     try:
         window._on_update_available("9.9.9", "https://example.com")
         window._on_hotkeys_failed([("increment", "f9")])
-        window._note_detection_trouble("Watching game.exe for deaths")  # routine: not kept
-        window._note_detection_trouble("Auto-detect stopped (error, see log)")
+        # Routine ones aren't kept; a failure is, from either watcher.
+        window._death_watcher.status_changed.emit(Status(WATCHING, "Watching game.exe for deaths"))
+        window._death_watcher.status_changed.emit(Status(INTERRUPTED, "game.exe is minimized"))
+        window._death_watcher.status_changed.emit(Status(FAILED, "Elgato is black in OBS"))
+        window._log_watcher.status_changed.emit(Status(FAILED, "Log detection stopped"))
         texts = [item.text for item in window._bell.items]
-        assert texts[0] == "Auto-detect stopped (error, see log)"
+        assert texts[:2] == ["Log detection stopped", "Elgato is black in OBS"]
         assert any("F9" in t for t in texts) and any("9.9.9" in t for t in texts)
-        assert len(texts) == 3
+        assert len(texts) == 4
         labels = {item.action_label for item in window._bell.items}
         assert labels == {"Update", "Change Keys", "Detection"}
     finally:

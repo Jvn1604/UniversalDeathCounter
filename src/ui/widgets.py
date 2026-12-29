@@ -39,15 +39,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.detection import status as detection_status
+from src.detection.status import AUTO_DETECT_OFF, Status
 from src.ui import icons
 
-# Words in a detection status that mean "working", "waiting" or "needs attention".
-_ACTIVE_WORDS = ("watching",)
-_WAITING_WORDS = ("waiting", "paused", "starting")
-_WARNING_WORDS = ("black", "not responding", "needs", "error", "can't", "minimized", "stopped",
-                  "blocked", "obs")  # "obs": what OBS answers when it can't be read
 # The status dot: green = hooked, yellow = waiting, red = needs attention, grey = off.
 _DOT_COLORS = {"active": "#3ad07a", "waiting": "#f5c84c", "warning": "#ff5c5c", "": "#7a7d88"}
+_DOT_STATES = {
+    detection_status.WATCHING: "active", detection_status.WAITING: "waiting",
+    detection_status.INTERRUPTED: "warning", detection_status.FAILED: "warning",
+}
 
 
 class StatTile(QFrame):
@@ -73,50 +74,34 @@ class StatTile(QFrame):
 
 class StatusPill(QLabel):
     """
-    A rounded status label that colors itself from its text.
+    Auto-detect's status: its text, and a dot in its kind's color.
 
-    Mirrors (other labels) receive the same text, so one status shows on
-    several pages while the code keeps setting a single label.
+    Mirrors (other pills) show the same status, so it's on several pages while the
+    code keeps setting a single one.
     """
 
-    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
-        super().__init__(text, parent)
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
         self.setObjectName("StatusPill")
         self._mirrors: list[StatusPill] = []
-        self._apply_state(text)
         # Room for the dot (QSS padding-left would be overwritten by themes).
         self.setIndent(14)
+        self.show_status(AUTO_DETECT_OFF)
 
     def add_mirror(self, mirror: StatusPill) -> None:
         self._mirrors.append(mirror)
-        mirror.setText(self.text())
+        mirror.show_status(self.status)
 
-    def setText(self, text: str) -> None:  # noqa: N802 - Qt override
-        super().setText(text)
-        self._apply_state(text)
-        for mirror in self._mirrors:
-            mirror.setText(text)
-
-    def _apply_state(self, text: str) -> None:
-        lowered = text.lower()
-        # First: the game's name follows, and it may hold any word ("BlackDesert64.exe").
-        if lowered.startswith("watching "):
-            state = "active"
-        elif lowered.startswith("waiting for "):
-            state = "waiting"
-        elif any(word in lowered for word in _WARNING_WORDS):
-            state = "warning"
-        elif any(word in lowered for word in _ACTIVE_WORDS):
-            state = "active"
-        elif any(word in lowered for word in _WAITING_WORDS):
-            state = "waiting"
-        else:
-            state = ""
+    def show_status(self, status: Status) -> None:
+        self.status = status  # the label's own text may be translated
+        self.setText(status.text)
+        state = _DOT_STATES.get(status.kind, "")
         if self.property("state") != state:
             self.setProperty("state", state)
             self.style().unpolish(self)  # re-evaluate [state=...] selectors
             self.style().polish(self)
-
+        for mirror in self._mirrors:
+            mirror.show_status(status)
 
     def state(self) -> str:
         return self.property("state") or ""

@@ -240,12 +240,14 @@ def test_stats_page_shows_this_games_numbers(window) -> None:
 
 
 def test_detection_status_shows_on_both_pages(window) -> None:
+    from src.detection.status import FAILED, WATCHING, Status
     from src.ui.main_window import _PAGE_DETECTION
 
-    window._detect_status_label.setText("Watching game.exe for deaths")
+    window._detect_status_label.show_status(
+        Status(WATCHING, "Watching game.exe for deaths"))
     assert window._detect_status_label_mirror.text() == "Watching game.exe for deaths"
     assert window._detect_status_label.property("state") == "active"
-    window._detect_status_label.setText("Capture of game.exe is black.")
+    window._detect_status_label.show_status(Status(FAILED, "Capture of game.exe is black."))
     assert window._detect_status_label_mirror.property("state") == "warning"
     window._toggle_detection_pause()
     assert window._pause_btn.text() == " Resume"

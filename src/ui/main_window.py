@@ -116,6 +116,7 @@ from src.detection.setup import (
     DetectionSetup,
     obs_settings,
 )
+from src.detection.status import AUTO_DETECT_OFF, FAILED, Status
 from src.hotkeys.gamepad import GamepadManager, combo_label
 from src.hotkeys.hotkey_manager import HotkeyManager
 from src.overlay.capture_window import available_screen_rects
@@ -1018,7 +1019,7 @@ class MainWindow(QMainWindow):
 
         detect, detect_layout = card(margins=16)
         detect_layout.addWidget(section_title("Auto-detect"))
-        self._home_detect = StatusPill("Auto-detect off")
+        self._home_detect = StatusPill()
         self._home_detect.setWordWrap(True)
         detect_layout.addWidget(self._home_detect)  # no alignment: long text wraps
         detect_layout.addStretch()
@@ -1250,7 +1251,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(actions)
 
         status, status_layout = card(margins=14)
-        self._detect_status_label = StatusPill("Auto-detect off")
+        self._detect_status_label = StatusPill()
         self._detect_last_label = AutoHideLabel()
         self._detect_last_label.setObjectName("Muted")
         self._detect_last_label.setWordWrap(True)
@@ -2565,10 +2566,10 @@ class MainWindow(QMainWindow):
             if button is not None:
                 button.mark_key_taken(taken)
 
-    def _note_detection_trouble(self, status: str) -> None:
-        """Auto-detect statuses worth keeping in the bell (the rest only show on the page)."""
-        if status.startswith(("Auto-detect stopped", "Screen capture blocked", "Capture of ")):
-            self._note(status, "scan-eye", "Detection", lambda: self._go_to(_PAGE_DETECTION))
+    def _note_detection_trouble(self, status: Status) -> None:
+        """A failure is worth keeping in the bell (the rest only shows on the page)."""
+        if status.kind == FAILED:
+            self._note(status.text, "scan-eye", "Detection", lambda: self._go_to(_PAGE_DETECTION))
 
     def _on_hotkeys_failed(self, failures: list) -> None:
         labels = {action: label for action, label, _key, _default in CONTROL_ACTIONS}
@@ -2597,12 +2598,13 @@ class MainWindow(QMainWindow):
     # Auto death detection
     # ----------------------------------------------------------------
     def _setup_death_watcher(self) -> None:
-        self._death_watcher.status_changed.connect(self._detect_status_label.setText)
+        self._death_watcher.status_changed.connect(self._detect_status_label.show_status)
         self._death_watcher.score_changed.connect(self._show_match_score)
         self._death_watcher.status_changed.connect(self._note_detection_trouble)
         self._death_watcher.death_detected.connect(self._on_death_detected)
         self._death_watcher.boss_defeated.connect(self._on_boss_victory_detected)
-        self._log_watcher.status_changed.connect(self._detect_status_label.setText)
+        self._log_watcher.status_changed.connect(self._detect_status_label.show_status)
+        self._log_watcher.status_changed.connect(self._note_detection_trouble)
         self._log_watcher.death_detected.connect(self._on_death_detected)
         self._death_watcher.start()
         # Switch to a configured game automatically when its exe starts.
@@ -2626,7 +2628,7 @@ class MainWindow(QMainWindow):
         """Point the screen and log watchers at the current game's detection config."""
         game_id = self._counter_manager.current_game_id
         if game_id is None:
-            screen_config, log_config, status = None, None, "Auto-detect off"
+            screen_config, log_config, status = None, None, AUTO_DETECT_OFF
             cooldown = DetectionSetup(self._database, -1).cooldown()
         else:
             setup = self._detection(game_id)
@@ -2644,7 +2646,7 @@ class MainWindow(QMainWindow):
         self._death_watcher.configure(screen_config, cooldown_seconds=cooldown)
         self._log_watcher.configure(log_config)
         if status is not None:  # shown when neither watcher reports its own
-            self._detect_status_label.setText(status)
+            self._detect_status_label.show_status(status)
         if self._pages.currentIndex() == _PAGE_DETECTION:
             self._refresh_detection_page()
 
@@ -2821,11 +2823,11 @@ class MainWindow(QMainWindow):
         def look():
             game_id = self._counter_manager.current_game_id
             setup = self._detection(game_id) if game_id is not None else None
-            status = self._detect_status_label.text()
+            status = self._detect_status_label.status
             taught = setup is not None and setup.mode == DETECTION_MODE_TEMPLATE
             return (check(setup, self._score_history, status, paused=self._detection_paused,
                           can_capture=detection_available()),
-                    status, setup.threshold if taught else None)
+                    status.text, setup.threshold if taught else None)
 
         dialog = CheckDetectionDialog(look, self._score_history, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:

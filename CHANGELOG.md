@@ -48,6 +48,9 @@ newest first. Downloads are on the
 - **The status dot shows the right color.** A game with a word like "black" in its name
   turned it red while everything worked, and it stayed grey when the screen capture was
   blocked or OBS refused the connection.
+- **The bell keeps every problem that stops deaths from counting**: also a source that is
+  black in OBS, OBS errors, and a log file that can't be read.
+- Check Detection works in Tamil: it could say the screen isn't being read when it was.
 - Opening an empty profile stops reading the last game's save file, which caused an error
   the next time that game saved.
 

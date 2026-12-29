@@ -13,10 +13,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.database.database import Database  # noqa: E402
-from src.detection import checkup  # noqa: E402
+from src.detection import checkup, status  # noqa: E402
 from src.detection.checkup import Finding, ScoreHistory, check  # noqa: E402
 from src.detection.matchers import DeathTemplate  # noqa: E402
 from src.detection.setup import DetectionSetup  # noqa: E402
+from src.detection.status import AUTO_DETECT_OFF, Status  # noqa: E402
 from src.utils.constants import (  # noqa: E402
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
@@ -24,7 +25,7 @@ from src.utils.constants import (  # noqa: E402
     DETECTION_MODE_TEMPLATE,
 )
 
-WATCHING = "Watching game.exe for deaths"
+WATCHING = Status(status.WATCHING, "Watching game.exe for deaths")
 
 
 @pytest.fixture()
@@ -51,10 +52,10 @@ def _history(scores: list[float], deaths: tuple[float, ...] = ()) -> ScoreHistor
 
 def test_what_is_missing_in_the_setup_comes_first(setup) -> None:
     empty = ScoreHistory()
-    assert check(None, empty, "").title == "No game selected"
-    assert "off" in check(setup, empty, "Auto-detect off").title
+    assert check(None, empty, AUTO_DETECT_OFF).title == "No game selected"
+    assert "off" in check(setup, empty, AUTO_DETECT_OFF).title
     setup.set(None, DETECTION_MODE_TEMPLATE)
-    assert "which game" in check(setup, empty, "Auto-detect off").title
+    assert "which game" in check(setup, empty, AUTO_DETECT_OFF).title
     setup.set(r"C:\Games\game.exe", DETECTION_MODE_TEMPLATE)
     assert check(setup, empty, WATCHING).action == checkup.ACTION_CAPTURE  # no death screen yet
     assert check(setup, empty, WATCHING, paused=True).action == checkup.ACTION_RESUME
@@ -64,18 +65,19 @@ def test_what_is_missing_in_the_setup_comes_first(setup) -> None:
     setup.set_mode(DETECTION_MODE_SOULS)
     assert check(setup, empty, WATCHING).good
     setup.set_mode(DETECTION_MODE_LOG)
-    assert "isn't set up yet" in check(setup, empty, "").title
+    assert "isn't set up yet" in check(setup, empty, AUTO_DETECT_OFF).title
     setup.set_options(log_path="log.txt", log_pattern="died")
-    assert "log file" in check(setup, empty, "Watching log.txt").title
+    assert "log file" in check(setup, empty, WATCHING).title
 
 
 def test_a_game_that_is_not_read(setup) -> None:
     _teach(setup)
-    waiting = "Waiting for game.exe to start…"
-    assert check(setup, ScoreHistory(), waiting).text == waiting
+    waiting = Status(status.WAITING, "Waiting for blackgame.exe to start…")
+    assert check(setup, ScoreHistory(), waiting).text == waiting.text
     # Closed after playing: what was seen matters more. A black capture always comes first.
     assert "Nothing looked" in check(setup, _history([0.3]), waiting).title
-    assert "isn't being read" in check(setup, _history([0.0]), "Capture of game is black.").title
+    black = Status(status.FAILED, "Capture of game is black.")
+    assert "isn't being read" in check(setup, _history([0.0]), black).title
 
 
 def test_what_the_scores_say(setup) -> None:
@@ -146,7 +148,7 @@ def test_the_dialog_offers_the_fix_and_the_window_does_it(window, monkeypatch) -
     _teach(window._detection(game_id))
     monkeypatch.setattr(mw, "detection_available", lambda: True)
     window._configure_detection()
-    window._detect_status_label.setText(WATCHING)
+    window._detect_status_label.show_status(WATCHING)
     for score in (0.1, 0.78, 0.1):
         window._show_match_score(score)
     seen: list[Finding] = []

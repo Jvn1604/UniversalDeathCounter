@@ -38,6 +38,7 @@ from src.detection.obs_client import DEFAULT_PORT as OBS_DEFAULT_PORT
 from src.detection.obs_client import ObsClient
 from src.detection.save_watcher import SaveCount
 from src.detection.screen_watch import WatchConfig
+from src.detection.status import AUTO_DETECT_OFF, FAILED, OFF, WAITING, WATCHING, Status
 from src.utils.constants import (
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
@@ -89,7 +90,7 @@ class Watch:
 
     screen: WatchConfig | None = None
     log: LogWatchConfig | None = None
-    status: str | None = None  # None: the watchers report their own live status
+    status: Status | None = None  # None: the watchers report their own live status
     cooldown: float = 8.0
     ask_capture_permission: bool = False  # macOS asks once for Screen Recording
 
@@ -367,21 +368,21 @@ class DetectionSetup:
         exe_path = self.exe_path
         screen: WatchConfig | None = None
         log: LogWatchConfig | None = None
-        status: str | None = None
+        status: Status | None = None
         ask_permission = False
         readiness = self.readiness
         if readiness == NEEDS_METHOD:
-            status = "Auto-detect off"
+            status = AUTO_DETECT_OFF
         elif paused:
-            status = "Auto-detect paused"
+            status = Status(WAITING, "Auto-detect paused")
         elif self.counts_from_save:  # nothing else counts too: a death would count twice
-            status = "Watching the game's save file"
+            status = Status(WATCHING, "Watching the game's save file")
         elif mode == DETECTION_MODE_LOG:
             log, status = self._log_config()
         elif not can_capture:
-            status = "Auto-detect can't run here"
+            status = Status(FAILED, "Auto-detect can't run here")
         elif readiness == NEEDS_SOURCE:
-            status = "Auto-detect off"
+            status = AUTO_DETECT_OFF
         else:
             screen = self._screen_config(mode, exe_path)
             ask_permission = bool(exe_path or self.screen_display)
@@ -420,16 +421,17 @@ class DetectionSetup:
             setup_hint=f"at full health, press {hotkey} to mark your health bar",
         )
 
-    def _log_config(self) -> tuple[LogWatchConfig | None, str | None]:
+    def _log_config(self) -> tuple[LogWatchConfig | None, Status | None]:
         """The log watcher's config, or ``(None, status)`` explaining what's missing."""
         options = self.options
         log_path = str(options.get("log_path") or "")
         if not log_path:
-            return None, "Log detection: choose the game's log file in Set Up Detection."
+            return None, Status(
+                OFF, "Log detection: choose the game's log file in Set Up Detection.")
         try:
             pattern = compile_death_pattern(str(options.get("log_pattern") or ""))
         except ValueError:
-            return None, "Log detection: type the death text in Set Up Detection."
+            return None, Status(OFF, "Log detection: type the death text in Set Up Detection.")
         return LogWatchConfig(game_id=self.game_id, log_path=log_path, pattern=pattern), None
 
     def _victory_matcher(self, boss_id: int | None, paused: bool, can_capture: bool):

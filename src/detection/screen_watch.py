@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from src.detection.game_window import file_name, is_black
 from src.detection.matchers import DeathDebouncer, Matcher, NearMissLog
+from src.detection.status import FAILED, INTERRUPTED, WAITING, WATCHING, Status
 
 if TYPE_CHECKING:
     import numpy as np
@@ -86,7 +87,7 @@ OBS_ERROR = "obs error"  # the detail is the reason, shown as the status
 class Look:
     """What one look decided."""
 
-    status: str
+    status: Status
     wait: float  # seconds before the next look
     death: bool = False
     victory: bool = False
@@ -126,12 +127,14 @@ class ScreenWatch:
     def missing(self, why: str, now: float, detail: str = "") -> Look:
         """A look that found no frame, and why (``NOT_RUNNING``, ``MINIMIZED``, …)."""
         if why == OBS_ERROR:
-            return Look(detail, PROCESS_POLL_SECONDS)
+            return Look(Status(FAILED, detail), PROCESS_POLL_SECONDS)
         if why == NOT_RUNNING:
-            return Look(f"Waiting for {self.name} to start…", PROCESS_POLL_SECONDS)
+            return Look(Status(WAITING, f"Waiting for {self.name} to start…"),
+                        PROCESS_POLL_SECONDS)
         if why == NOT_RESPONDING:
-            return Look(f"{self.name} is not responding", IDLE_POLL_SECONDS)
-        return Look(f"{self.name} is minimized", IDLE_POLL_SECONDS)
+            return Look(Status(INTERRUPTED, f"{self.name} is not responding"),
+                        IDLE_POLL_SECONDS)
+        return Look(Status(INTERRUPTED, f"{self.name} is minimized"), IDLE_POLL_SECONDS)
 
     def capture_switched(self) -> None:
         """The thread captures another way now: judge its picture afresh."""
@@ -182,12 +185,13 @@ class ScreenWatch:
             look.wait *= CALM_SLOWDOWN
         return look
 
-    def _status(self, black_for: float) -> str:
+    def _status(self, black_for: float) -> Status:
         if black_for >= BLACK_SECONDS and self._config.obs_source:
-            return f"{self.name} is black in OBS: is the console on and the card showing it?"
+            return Status(FAILED, f"{self.name} is black in OBS: is the console on and the card "
+                                  "showing it?")
         if black_for >= BLACK_SECONDS:
-            return (f"Capture of {self.name} is black. Switch the game to borderless/windowed, "
-                    "or read it from OBS (Console page).")
+            return Status(FAILED, f"Capture of {self.name} is black. Switch the game to "
+                                  "borderless/windowed, or read it from OBS (Console page).")
         if self._config.matcher is None:
-            return f"Watching {self.name}: {self._config.setup_hint}"
-        return f"Watching {self.name} for deaths"
+            return Status(WATCHING, f"Watching {self.name}: {self._config.setup_hint}")
+        return Status(WATCHING, f"Watching {self.name} for deaths")

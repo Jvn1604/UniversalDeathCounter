@@ -121,22 +121,19 @@ def test_rows_rearrange_to_fit_a_narrow_window(window) -> None:
     assert not window._skull_badge.isVisibleTo(window)
 
 
-def test_status_pill_dot_follows_the_state() -> None:
+def test_status_pill_dot_follows_the_kind_not_the_text() -> None:
+    from src.detection.status import FAILED, INTERRUPTED, OFF, WAITING, WATCHING, Status
     from src.ui.widgets import StatusPill
 
-    pill = StatusPill()
-    for text, state in (
-        ("Auto-detect off", ""),
-        ("Waiting for PBZ.exe to start…", "waiting"),
-        ("Watching PBZ.exe", "active"),
-        ("The game window is black", "warning"),
-        ("Watching BlackDesert64.exe for deaths", "active"),  # words in a game's name
-        ("Waiting for Terror.exe to start…", "waiting"),
-        ("Screen capture blocked for a moment (lock screen): trying again…", "warning"),
-        ("OBS refused the password.", "warning"),
-    ):
-        pill.setText(text)
-        assert pill.state() == state
+    pill, mirror, later = StatusPill(), StatusPill(), StatusPill()
+    assert pill.text() == "Auto-detect off" and pill.state() == ""
+    pill.add_mirror(mirror)
+    for kind, state in ((OFF, ""), (WAITING, "waiting"), (WATCHING, "active"),
+                        (INTERRUPTED, "warning"), (FAILED, "warning")):
+        pill.show_status(Status(kind, "Watching Black Error.exe for deaths"))
+        assert pill.state() == mirror.state() == state
+    pill.add_mirror(later)
+    assert later.state() == "warning" and later.text() == pill.text()
 
 
 def test_minus_one_and_undo_explain_the_difference(window) -> None:
