@@ -14,6 +14,11 @@ newest first. Downloads are on the
   own number, isn't counted as a death.
 
 ### Changed
+- **Death screens are recognized better, and with less work.** DUDC now also compares the
+  outline of the death text. In tests, half see-through text over a changing scene was
+  found 97 times in 100 (28 before), white text over a busy scene 97 (71 before), and text
+  that moved and changed size about twice as often. A look takes about half as long.
+  Screens you've already saved get this too; very old ones need teaching again.
 - **The health bar works in many more games.** One-hit kills count now, from any health.
   A bar that changes color as it drains (green, yellow, red) no longer counts a death that
   didn't happen, and its real deaths are seen. A menu, map or loading screen that hides

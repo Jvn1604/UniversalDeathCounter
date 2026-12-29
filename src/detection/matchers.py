@@ -15,7 +15,9 @@ Three strategies are provided:
   colors also give a "mark": the pixels of the color that fills the
   selection but not its edge (the death text or symbol itself). A frame
   whose mark pixels show that color again, and whose surroundings don't,
-  matches too, whatever the scene behind the mark looks like.
+  matches too, whatever the scene behind the mark looks like. And the text's
+  outline (which way the colors change at its edges) finds see-through, dark,
+  moved and resized text.
 * :class:`SoulsPresetMatcher` — zero-setup heuristic for FromSoftware
   games, whose death screens show red text in the middle of the screen.
 * :class:`HealthBarMatcher` — for games with no death screen. The player
@@ -177,11 +179,17 @@ def resize_area(image: np.ndarray, height: int, width: int) -> np.ndarray:
     Downscale an image (2-D, or with a trailing channel axis) by averaging
     source pixels over each output cell.
 
-    Uses an integral image so it stays fast for large crops. Upscaling
-    falls back to nearest-neighbor sampling of the same cells.
+    Upscaling falls back to nearest-neighbor sampling of the same cells.
     """
     import numpy as np
     src_h, src_w = image.shape[:2]
+    if src_h >= height and src_w >= width:  # every cell has pixels: add them up row- and columnwise
+        rows = np.linspace(0, src_h, height + 1).astype(np.int64)
+        cols = np.linspace(0, src_w, width + 1).astype(np.int64)
+        total = np.add.reduceat(image, rows[:-1], axis=0, dtype=np.float32)
+        total = np.add.reduceat(total, cols[:-1], axis=1)
+        area = np.outer(np.diff(rows), np.diff(cols)).astype(np.float32)
+        return total / area.reshape(height, width, *([1] * (image.ndim - 2)))
     integral = np.zeros((src_h + 1, src_w + 1, *image.shape[2:]), dtype=np.float64)
     integral[1:, 1:] = image.astype(np.float64).cumsum(0).cumsum(1)
 
@@ -477,10 +485,91 @@ def _fitted(region: Region, taught: float, live: float) -> Region:
     return center_x - w * sx / 2, center_y - h * sy / 2, w * sx, h * sy
 
 
+# Outline matching: how surely the text's outline is there, 0-1, at which it counts.
+# Measured over 1,400 scenes without the text: 0.18 at most; with it, mostly 0.7 and up.
+_OUTLINE_MATCH: float = 0.60
+_OUTLINE_PART: float = 0.38  # ... and every part of the text at least this: not "YOU LIVED"
+_OUTLINE_NOTHING: float = 0.26  # below this nothing like the text is there: stop looking
+_OUTLINE_PARTS: int = 5
+_OUTLINE_POINTS: int = 300
+
+
+def _color_steps(colors: np.ndarray) -> np.ndarray:
+    """How each colour channel changes across and down every pixel: (H, W, 6)."""
+    import numpy as np
+    steps = np.zeros((*colors.shape[:2], 6), dtype=np.float32)
+    steps[:, 1:-1, :3] = colors[:, 2:] - colors[:, :-2]
+    steps[1:-1, :, 3:] = colors[2:] - colors[:-2]
+    return steps
+
+
+def _color_ways(colors: np.ndarray) -> np.ndarray:
+    """:func:`_color_steps` without their strength; flat areas and noise: hardly any."""
+    import numpy as np
+    steps = _color_steps(colors)
+    strength = np.sqrt(np.einsum("ijk,ijk->ij", steps, steps))
+    steps /= np.maximum(strength, 15.0)[..., None]
+    return steps
+
+
+class _Outline:
+    """
+    The outline of the taught text: at its strongest edges, which way the colors
+    change. That survives another scene behind the text, see-through letters,
+    dark letters and a fade-in, which all change the text's brightness.
+    """
+
+    def __init__(self, color: np.ndarray) -> None:
+        import numpy as np
+        steps = _color_steps(color)
+        strength = np.sqrt((steps * steps).sum(axis=-1))
+        strength[:2] = strength[-2:] = 0
+        strength[:, :2] = strength[:, -2:] = 0
+        strong = strength >= max(20.0, 0.35 * float(np.percentile(strength, 97)))
+        cols, rows = np.nonzero(strong.T)  # left to right, so parts are parts of the text
+        if len(rows) > _OUTLINE_POINTS:
+            chosen = np.linspace(0, len(rows) - 1, _OUTLINE_POINTS).astype(int)
+            rows, cols = rows[chosen], cols[chosen]
+        self.usable = len(rows) >= 60
+        self._rows, self._cols, self.shape = rows, cols, color.shape[:2]
+        self._ways = steps[rows, cols] / strength[rows, cols][:, None]
+
+    def find(self, ways: np.ndarray) -> tuple[float, float]:
+        """
+        ``(score, weakest part)`` at the best spot in ``ways``: the
+        :func:`_color_ways` of a picture at least as big as the taught one.
+        """
+        import numpy as np
+        height, width = ways.shape[0] - self.shape[0] + 1, ways.shape[1] - self.shape[1] + 1
+        if height < 1 or width < 1 or not len(self._rows):
+            return 0.0, 0.0
+        flat, across = ways.reshape(-1, 6), ways.shape[1]
+
+        def fits(offsets: np.ndarray, points: slice) -> np.ndarray:
+            at = (self._rows[points] * across + self._cols[points])[:, None] + offsets
+            return np.einsum("nkc,nc->nk", flat[at], self._ways[points])
+
+        # Every second spot with a quarter of the points, then all points around the best.
+        rows, cols = np.mgrid[0:height:2, 0:width:2]
+        offsets = (rows * across + cols).ravel()
+        rough = fits(offsets, slice(None, None, 4)).mean(axis=0)
+        best = int(rough.argmax())
+        if rough[best] < _OUTLINE_NOTHING:
+            return max(float(rough[best]), 0.0), 0.0
+        row, col = divmod(int(offsets[best]), across)
+        rows, cols = np.mgrid[max(row - 1, 0): min(row + 2, height),
+                              max(col - 1, 0): min(col + 2, width)]
+        exact = fits((rows * across + cols).ravel(), slice(None))
+        spot = exact[:, int(exact.mean(axis=0).argmax())]
+        parts = [float(part.mean()) for part in np.array_split(spot, _OUTLINE_PARTS)]
+        return float(spot.mean()), min(parts)
+
+
 class TemplateMatcher:
     """
     Compares the calibrated region of each frame with the reference patch,
-    and, when that misses, a little around it and at slightly other sizes.
+    and, when that misses, looks for the text's outline and its color a little
+    around it and at slightly other sizes.
     On a screen of another shape than the screenshot (21:9 vs 16:9), it also
     looks where games that keep their UI in proportion put the text.
     """
@@ -495,6 +584,13 @@ class TemplateMatcher:
         height, width = template.patch.shape
         self._half = resize_area(template.patch, max(height // 2, 4), max(width // 2, 4))
         found = mark_mask(template.color) if template.color is not None else None
+        outline = _Outline(template.color) if template.color is not None else None
+        self._outline = outline if outline is not None and outline.usable else None
+        if self._outline is not None:
+            self._small_outlines = {
+                scale: _Outline(resize_area(
+                    template.color, round(height * scale), round(width * scale)))
+                for scale in SEARCH_SCALES}
         self._mask = None
         if found is not None:
             mask, self._mark_color = found
@@ -543,7 +639,16 @@ class TemplateMatcher:
         patch = shrink_gray(crop_region(frame, region), height, width)
         if float(patch.std()) < _MIN_PATCH_STD:
             return False, 0.0  # black/loading screen: nothing to compare
-        matched, score = self._match_shape(frame, region, patch)
+        score = normalized_correlation(patch, self._template.patch)
+        matched = nothing = False
+        if self._outline is not None and score < self._threshold:
+            outline, nothing = self._search_outline(frame, region)
+            if outline >= self._threshold:
+                return True, outline
+            score = max(score, outline)
+        if not nothing:  # with nothing like its outline there, the shape isn't either
+            matched, shape = self._match_shape(frame, region, patch)
+            score = max(score, shape)
         if matched or self._mask is None:
             return matched, score
         # Another scene behind the text changes the shape: look for the text's
@@ -553,6 +658,33 @@ class TemplateMatcher:
             return True, mark
         mark = max(mark, self._search_mark(frame, region))
         return mark >= self._shifted, max(mark, score)
+
+    def _search_outline(self, frame: np.ndarray, region: Region) -> tuple[float, bool]:
+        """
+        How surely the text's outline is around ``region``, on the threshold's
+        scale, and whether nothing there is even remotely like it.
+        """
+        # A small picture first: quick, and it doesn't mind a slightly other size.
+        near, rough = 1.0, 0.0
+        for area, _px, _py, out_h, out_w in self._areas(frame, region, (1.0,)):
+            ways = _color_ways(shrink_rgb(area, out_h, out_w))
+            for scale, outline in self._small_outlines.items():
+                score = outline.find(ways)[0]
+                if score > rough:
+                    near, rough = scale, score
+        if rough < _OUTLINE_NOTHING:
+            return 0.0, True
+        best = 0.0
+        sizes = [near * step for step in (1.0, 0.96, 1.04) if near * step <= max(SEARCH_SCALES)]
+        for area, _px, _py, out_h, out_w in self._areas(frame, region, sizes):
+            score, weakest = self._outline.find(
+                _color_ways(shrink_rgb(area, out_h * COLOR_SCALE, out_w * COLOR_SCALE)))
+            if weakest < _OUTLINE_PART:
+                score = min(score, 0.44)  # part is other text: no, at any chosen threshold
+            best = max(best, score)
+            if best >= _OUTLINE_MATCH:
+                break
+        return min(best / _OUTLINE_MATCH * TEMPLATE_MATCH_THRESHOLD, 1.0), False
 
     def _match_shape(
         self, frame: np.ndarray, region: Region, patch: np.ndarray
@@ -624,7 +756,7 @@ class TemplateMatcher:
         return best
 
     def _areas(
-        self, frame: np.ndarray, region: Region
+        self, frame: np.ndarray, region: Region, scales: Iterable[float] = SEARCH_SCALES
     ) -> Iterator[tuple[np.ndarray, float, float, int, int]]:
         """
         Where to look around ``region``, per size: the pixels, how many of them make
@@ -633,7 +765,7 @@ class TemplateMatcher:
         frame_h, frame_w = frame.shape[:2]
         x, y, w, h = region
         th, tw = self._template.patch.shape
-        for scale in SEARCH_SCALES:
+        for scale in scales:
             # Frame pixels per template pixel, at this size.
             px = w * scale * frame_w / tw
             py = h * scale * frame_h / th
