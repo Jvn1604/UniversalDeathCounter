@@ -50,6 +50,9 @@ newest first. Downloads are on the
   blocked or OBS refused the connection.
 - **The bell keeps every problem that stops deaths from counting**: also a source that is
   black in OBS, OBS errors, and a log file that can't be read.
+- **A black picture is noticed in a normal window on Windows 11 too.** The thin border
+  Windows draws around it made the picture look not quite black, so the dot stayed green.
+- The Detection page no longer says "All set" while the status above it shows a failure.
 - Check Detection works in Tamil: it could say the screen isn't being read when it was.
 - Opening an empty profile stops reading the last game's save file, which caused an error
   the next time that game saved.

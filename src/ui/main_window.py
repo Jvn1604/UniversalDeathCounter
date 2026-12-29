@@ -2272,15 +2272,7 @@ class MainWindow(QMainWindow):
         self._detect_page_info.setVisible(game_id is not None)
         self._detect_more.setVisible(game_id is not None and self._detect_more_btn.isChecked())
         self._refresh_save_card()  # hidden without a game; saves found since are listed
-        text, label, icon_name, action = self._detection_next_step(game_id)
-        self._detect_step.setText(text)
-        self._detect_step_btn.setVisible(bool(label))
-        if label:
-            self._detect_step_btn.setText(f" {label}")
-            icons.set_icon(self._detect_step_btn, icon_name, icons.ACCENT, size=16)
-            self._detect_step_action = action
-        # The same button twice only makes people wonder which one is right.
-        self._capture_btn.setVisible(label != "Capture Screen")
+        self._refresh_detection_step()
         if game_id is None:
             return
         if not self._watch_display_combo.count():  # listing displays takes a moment
@@ -2328,11 +2320,25 @@ class MainWindow(QMainWindow):
             f"boss victory {counts[SCREEN_VICTORY]}"
         )
 
+    def _refresh_detection_step(self) -> None:
+        text, label, icon_name, action = self._detection_next_step(
+            self._counter_manager.current_game_id)
+        self._detect_step.setText(text)
+        self._detect_step.setVisible(bool(text))
+        self._detect_step_btn.setVisible(bool(label))
+        if label:
+            self._detect_step_btn.setText(f" {label}")
+            icons.set_icon(self._detect_step_btn, icon_name, icons.ACCENT, size=16)
+            self._detect_step_action = action
+        # The same button twice only makes people wonder which one is right.
+        self._capture_btn.setVisible(label != "Capture Screen")
+
     def _detection_next_step(
             self, game_id: int | None) -> tuple[str, str, str, Callable[[], object]]:
         """
         What to do next so deaths count by themselves: a line of HTML, and the
         button that does it as (label, icon, action). No label: nothing to do.
+        No line either while detection fails: the status above says what to do.
         """
         if game_id is None:
             return ("<b>Start here:</b> add the game you're playing.",
@@ -2372,6 +2378,8 @@ class MainWindow(QMainWindow):
                     f"<b>{calibrate}</b> and drag a box around the death text. Too late? Pick "
                     "it from the last few seconds:",
                     "Capture Screen", "camera", self._open_death_screen_dialog)
+        if self._detect_status_label.status.kind == FAILED:
+            return ("", *nothing)
         return (f"<b>All set:</b> die once and the count goes up by itself. <b>{undo}</b> takes "
                 "back a wrong one.", *nothing)
 
@@ -2601,10 +2609,12 @@ class MainWindow(QMainWindow):
         self._death_watcher.status_changed.connect(self._detect_status_label.show_status)
         self._death_watcher.score_changed.connect(self._show_match_score)
         self._death_watcher.status_changed.connect(self._note_detection_trouble)
+        self._death_watcher.status_changed.connect(self._refresh_detection_step)
         self._death_watcher.death_detected.connect(self._on_death_detected)
         self._death_watcher.boss_defeated.connect(self._on_boss_victory_detected)
         self._log_watcher.status_changed.connect(self._detect_status_label.show_status)
         self._log_watcher.status_changed.connect(self._note_detection_trouble)
+        self._log_watcher.status_changed.connect(self._refresh_detection_step)
         self._log_watcher.death_detected.connect(self._on_death_detected)
         self._death_watcher.start()
         # Switch to a configured game automatically when its exe starts.

@@ -222,6 +222,12 @@ def test_detection_page_names_the_next_setup_step(window, monkeypatch) -> None:
     assert not window._capture_btn.isVisibleTo(window._detect_actions)  # it's the big button
     window._database.add_death_template(game, "[0.3, 0.4, 0.4, 0.15]", b"\x01\x00\x01\x00\x80")
     assert "All set" in now() and button.isHidden()
+    # While detection fails, "All set" would contradict the status right above it.
+    from src.detection.status import FAILED, WATCHING, Status
+    window._death_watcher.status_changed.emit(Status(FAILED, "Capture of LOP.exe is black."))
+    assert step.isHidden() and not step.text()
+    window._death_watcher.status_changed.emit(Status(WATCHING, "Watching LOP.exe for deaths"))
+    assert "All set" in step.text() and not step.isHidden()
     assert window._capture_btn.isVisibleTo(window._detect_actions)
 
 

@@ -81,6 +81,19 @@ def test_a_black_picture_asks_for_another_capture_then_says_so() -> None:
     assert watch.seen(GAME, 7.2).status.text == "Watching eldenring.exe for deaths"
 
 
+def test_the_border_windows_draws_does_not_hide_a_black_picture() -> None:
+    from src.detection.game_window import is_black
+
+    frame = np.zeros((540, 960, 3), dtype=np.uint8)
+    frame[:2] = frame[-2:] = frame[:, :2] = frame[:, -2:] = 78  # Windows 11's thin border
+    frame[-12:, :12] = 78  # and a round corner
+    assert is_black(frame)
+    frame[260:280, 400:560] = 78  # something in the picture itself
+    assert not is_black(frame)
+    assert is_black(BLACK) and not is_black(GAME)
+    assert is_black(np.zeros((1, 1, 3), dtype=np.uint8))
+
+
 def test_switching_capture_starts_the_black_count_again() -> None:
     watch = _watch(matcher=Fake())
     for i in range(30):

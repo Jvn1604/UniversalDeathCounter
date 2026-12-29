@@ -542,7 +542,10 @@ def desktop_clip(sct: mss.base.MSSBase, rect: Rect) -> Rect:
 
 def is_black(frame: np.ndarray) -> bool:
     """Whether a captured frame is (all but) black: a blocked or exclusive-fullscreen capture."""
-    return int(frame[::4, ::4].max()) < 8
+    # Not the edge: Windows 11 draws a thin border and round corners over a window's picture.
+    edge = min(16, min(frame.shape[:2]) // 4)
+    height, width = frame.shape[:2]
+    return int(frame[edge:height - edge:4, edge:width - edge:4].max()) < 8
 
 
 def grab_rect(sct: mss.base.MSSBase, rect: Rect) -> np.ndarray:
