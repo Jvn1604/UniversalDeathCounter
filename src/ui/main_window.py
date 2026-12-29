@@ -3958,6 +3958,7 @@ class MainWindow(QMainWindow):
             self._reload_bosses(None)
             self._refresh_counters()
             self._configure_detection()
+            self._configure_save_watcher()  # or it keeps the last game's, in a closed profile
             self._first_game_btn.show()
             self._show_has_game(False)
 

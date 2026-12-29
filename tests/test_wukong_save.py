@@ -231,6 +231,10 @@ def test_the_window_counts_them(tmp_path, monkeypatch) -> None:
         assert die(44) == 3
         window._show_page(mw._PAGE_DETECTION)
         assert "Save file" in window._detect_page_info.text()
+
+        window._profiles.create("Empty")  # no games: nothing may read on into the closed profile
+        window._switch_profile("Empty")
+        assert window._save_watcher._count is None and not window._save_watcher._timer.isActive()
     finally:
         window._quit_app()
         app.processEvents()

@@ -45,6 +45,11 @@ newest first. Downloads are on the
   stayed unticked for Black Myth: Wukong, and was ticked for a health bar you hadn't
   marked or a log file you hadn't chosen.
 - **Check Detection says when the game's log file isn't set up yet.**
+- **The status dot shows the right color.** A game with a word like "black" in its name
+  turned it red while everything worked, and it stayed grey when the screen capture was
+  blocked or OBS refused the connection.
+- Opening an empty profile stops reading the last game's save file, which caused an error
+  the next time that game saved.
 
 ### Removed
 - **The speedrun timer.** DUDC is only a death counter now: the Timer page and window,

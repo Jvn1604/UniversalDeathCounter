@@ -44,7 +44,8 @@ from src.ui import icons
 # Words in a detection status that mean "working", "waiting" or "needs attention".
 _ACTIVE_WORDS = ("watching",)
 _WAITING_WORDS = ("waiting", "paused", "starting")
-_WARNING_WORDS = ("black", "not responding", "needs", "error", "can't", "minimized", "stopped")
+_WARNING_WORDS = ("black", "not responding", "needs", "error", "can't", "minimized", "stopped",
+                  "blocked", "obs")  # "obs": what OBS answers when it can't be read
 # The status dot: green = hooked, yellow = waiting, red = needs attention, grey = off.
 _DOT_COLORS = {"active": "#3ad07a", "waiting": "#f5c84c", "warning": "#ff5c5c", "": "#7a7d88"}
 
@@ -98,7 +99,12 @@ class StatusPill(QLabel):
 
     def _apply_state(self, text: str) -> None:
         lowered = text.lower()
-        if any(word in lowered for word in _WARNING_WORDS):
+        # First: the game's name follows, and it may hold any word ("BlackDesert64.exe").
+        if lowered.startswith("watching "):
+            state = "active"
+        elif lowered.startswith("waiting for "):
+            state = "waiting"
+        elif any(word in lowered for word in _WARNING_WORDS):
             state = "warning"
         elif any(word in lowered for word in _ACTIVE_WORDS):
             state = "active"

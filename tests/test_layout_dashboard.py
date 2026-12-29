@@ -130,6 +130,10 @@ def test_status_pill_dot_follows_the_state() -> None:
         ("Waiting for PBZ.exe to start…", "waiting"),
         ("Watching PBZ.exe", "active"),
         ("The game window is black", "warning"),
+        ("Watching BlackDesert64.exe for deaths", "active"),  # words in a game's name
+        ("Waiting for Terror.exe to start…", "waiting"),
+        ("Screen capture blocked for a moment (lock screen): trying again…", "warning"),
+        ("OBS refused the password.", "warning"),
     ):
         pill.setText(text)
         assert pill.state() == state
