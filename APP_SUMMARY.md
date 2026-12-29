@@ -13,7 +13,7 @@
 | | State |
 |---|---|
 | Released | 3.0.6 for Windows, macOS and Linux, on the [Releases page](https://github.com/Jvn1604/UniversalDeathCounter/releases) |
-| Finished, only on this computer | Everything marked **(new)** below: 16 commits on the local branch `release/next-6`, not pushed |
+| Finished, only on this computer | Everything marked **(new)** below: 19 commits on the local branch `release/next-6`, not pushed |
 | On hold | Animated overlay designs, kept on the local branch `keep/animated-full-history` |
 
 ### What's new since 3.0.6
@@ -25,7 +25,7 @@
 | **Smarter death-screen matching** | Also compares the outline of the death text, and takes about half the time per look. |
 | **Easier to start** | Pick your game from a list of open windows. The Detection page shows one next step. |
 | **Clearer detection status** | The status dot, the bell, Quick Start and Check Detection now tell the truth in cases they got wrong (see 3.2). |
-| **Safer data** | A death is really tried again when it can't be saved, and damaged files no longer stop the app or fail without a message (see 3.9). |
+| **Safer data** | A death counts at once even while another program holds the data file, a failed save is really tried again, and damaged files no longer stop the app or fail without a message (see 3.9). |
 | **Better overlays** | Pick a design from pictures. The designs are easier to read on bright scenes. |
 | **Speedrun timer removed** | DUDC is only a death counter now. Deaths, bosses, sessions and settings stay. |
 
@@ -181,9 +181,10 @@ There are 16 skulls. A new one comes every 10 deaths up to 100, then at 150, 200
 - **Only what you use:** Stats, the Console page and mini mode can be switched off.
 
 ### 3.9 Saving and safety
-- Every death is saved the moment it happens. A full save file follows shortly after and on close.
+- Every death is saved the moment it happens, unless another program holds the data file (next point). A full save file follows shortly after and on close.
 - **Save Progress (Ctrl+S)** and **Load Save…** let you keep and bring back extra copies. A save loads completely or changes nothing.
-- A death that can't be saved is tried again, and the app tells you if it still fails. In 3.0.6 the second try never ran **(fixed, new)**.
+- **If another program holds the data file (new):** a death still counts, in about 0.4 seconds, and is saved with its original time once the file is free. The bell adds a note after 30 seconds. Undo takes back a waiting death first. Closing the app tries for about 5 seconds, then says how many counts weren't saved.
+- If saving a death fails for another reason, it's tried again, and the app tells you if it still fails. In 3.0.6 the second try never ran **(fixed, new)**.
 - A damaged data file is kept under another name, and the app still opens. Some kinds of damage used to stop it **(fixed, new)**.
 - A file that isn't a save, or is damaged, always gets a message when you load it **(new)**.
 
@@ -244,10 +245,10 @@ tests/             Automatic tests
 ---
 
 ## 6. Quality and releases
-- **Tests:** 751 automatic tests (8 are skipped on Windows). GitHub runs them on Windows, macOS and Linux for every pull request.
-- **Latest run (29 December 2026, on this Windows PC):** 742 passed, 8 skipped, 1 failed. The failed one (opening the window doesn't load numpy) crashed once in its helper program and then passed 12 of 12 repeats. The cause isn't proven.
+- **Tests:** 762 automatic tests (8 are skipped on Windows). GitHub runs them on Windows, macOS and Linux for every pull request.
+- **Latest run (29 December 2026, on this Windows PC):** 754 passed, 8 skipped, none failed. An earlier run had one crash, in a test's helper program as it closed. The helper now closes the way the app does, and 400 runs of it had no crash. The old way didn't crash in 400 runs either, so the crash is rare and the fix isn't fully proven.
 
-**Speed and memory (29 December 2026, run from source on this Windows PC)**
+**Speed and memory (29 December 2026, run from source on this Windows PC, before the change for a held data file)**
 
 | Measured | Result |
 |---|---|
@@ -263,6 +264,7 @@ tests/             Automatic tests
 - Force-closed 10 times while counting: none of 161,097 saved deaths was lost.
 - 300 randomly damaged data files: the app's data opened every time (28 failed before the fix).
 - 3,000 damaged Wukong saves: none gave a wrong count.
+- Another program holding the data file: 3 of 3 deaths counted in about 0.4 seconds each and were saved once it let go. It was up to 11 seconds, and the death was lost.
 - Damaged saves, setups and profile lists, wrong phone keys and a silent OBS were all handled without a crash.
 
 **Death screens on made-up scenes**
@@ -301,7 +303,7 @@ tests/             Automatic tests
 - **Wukong, catching up:** deaths from before DUDC started watching aren't added, and a jump of more than 10 deaths at once is ignored.
 - **Black picture:** exclusive fullscreen is handled only on Windows. On macOS and Linux, and for some protected or very old games, use borderless or windowed mode, or read the game from OBS.
 - **Fixed-camera games that don't darken the screen for the death text:** the same view without the text can count as a death (49 of 120 in a made-up test). 3.0.6 does this too.
-- **A locked data file:** if another program holds it, the window can freeze for up to about 11 seconds while the app waits. If it's still locked then, the death isn't counted and the app says so.
+- **A held data file:** while another program holds it, saving anything else, such as a setting or a boss, can still freeze the window for about 5 seconds. Deaths still waiting are lost if the app crashes, or is closed while the file is still held; the log file lists them. The new messages about this are in English only.
 - **Log text:** a repeat inside a repeat, like `(a+)+`, is refused because it could freeze the app. A few rarer slow patterns, like `(a|aa)+`, aren't caught. Plain words are never affected.
 - **Long black screens:** a game that stays fully black for 5 seconds, such as on a long loading screen, turns the dot red and adds a bell note. The dot goes green again when the picture returns.
 - **Reading from OBS:** the bell also adds a note when OBS isn't open.
