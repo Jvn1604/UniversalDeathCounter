@@ -45,6 +45,7 @@ from src.database.database import Database
 from src.hotkeys.conflicts import ERROR, WARNING, Conflict, find_conflicts, has_errors
 from src.hotkeys.gamepad import GamepadManager, combo_label, controllers_supported
 from src.hotkeys.hotkey_manager import HotkeyManager, global_hotkeys_available
+from src.overlay import looks
 from src.overlay.count_text import SEPARATORS
 from src.overlay.designs import DESIGNS, PARTS, has_panel, is_design, swappable_parts
 from src.overlay.overlay_window import OverlayWindow
@@ -89,6 +90,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_FONT_SIZE,
     SETTING_OVERLAY_LETTER_SPACING,
     SETTING_OVERLAY_LOCKED,
+    SETTING_OVERLAY_LOOKS,
     SETTING_OVERLAY_NUMBER_BOLD,
     SETTING_OVERLAY_OPACITY,
     SETTING_OVERLAY_PADDING,
@@ -372,6 +374,7 @@ class SettingsWindow(QDialog):
         self._availability: dict[str, bool] = {}
         self._recording_action: str | None = None
         self._text_color = "#ff4d4d"
+        self._loading = True  # until the saved values are in the controls
         self.previewed = False  # True once the main window showed unsaved looks
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
@@ -767,7 +770,7 @@ class SettingsWindow(QDialog):
         design_note.setObjectName("Muted")
         design_note.setWordWrap(True)
         design_form.addRow(design_note)
-        self._design_combo.currentIndexChanged.connect(self._show_design_rows)
+        self._design_combo.currentIndexChanged.connect(self._on_design_chosen)
         layout.addWidget(design_group)
 
         overlay_group = QGroupBox("Background")
@@ -975,13 +978,13 @@ class SettingsWindow(QDialog):
 
     def _show_chosen_image(self) -> None:
         """Choosing a background image also turns it on."""
-        if self._overlay_image.path():
-            drawn = is_design(self._design_combo.currentData())
+        if self._overlay_image.path() and not self._loading:
+            drawn = is_design(self._form_design)
             _select_data(self._design_bg_combo if drawn else self._bg_mode_combo, "image")
 
     def _show_design_rows(self, *_args) -> None:
         """Only the rows that do something in the chosen design."""
-        design = self._design_combo.currentData()
+        design = self._form_design
         drawn = is_design(design)
         parts = swappable_parts(design)
         design_form, overlay_form, text_form = self._look_forms
@@ -1002,6 +1005,8 @@ class SettingsWindow(QDialog):
             text_form.setRowVisible(row, not drawn)
 
     def _schedule_preview(self, *_args) -> None:
+        if self._loading:
+            return
         self._dirty_timer.start()  # colours, images and themes change looks too
         self._update_overlay_preview()
         self._preview_timer.start()
@@ -1024,10 +1029,7 @@ class SettingsWindow(QDialog):
 
     def _look_values(self) -> dict[str, str]:
         """The look settings as the form has them now (strings, like the settings table)."""
-
-        def flag(check: QCheckBox) -> str:
-            return "true" if check.isChecked() else "false"
-
+        look = self._form_look()
         return {
             SETTING_THEME: self._gallery.theme(),
             SETTING_UI_TEXT_COLOR: self._ui_text_color.color(),
@@ -1036,6 +1038,28 @@ class SettingsWindow(QDialog):
             SETTING_UI_BG_IMAGE: self._ui_bg_image.path(),
             SETTING_UI_BG_DIM: str(self._ui_bg_dim.value()),
             SETTING_GAME_ARTWORK: "true" if self._artwork_check.isChecked() else "false",
+            SETTING_OVERLAY_COUNTER_SOURCE: self._counter_source_combo.currentData(),
+            SETTING_OVERLAY_DESIGN: self._form_design,
+            SETTING_OVERLAY_LOOKS: looks.dump(self._all_looks()),
+            **look,
+        }
+
+    @property
+    def _form_design(self) -> str:
+        return self._looks[self._slot].design
+
+    def _all_looks(self) -> dict[str, looks.Look]:
+        """Every slot's look, with the form's changes in the chosen one."""
+        shown = looks.Look(self._form_design, looks.whole(self._form_look()))
+        return {**self._looks, self._slot: shown}
+
+    def _form_look(self) -> dict[str, str]:
+        """The chosen design's own look (``looks.LOOK_KEYS``) as the form has it."""
+
+        def flag(check: QCheckBox) -> str:
+            return "true" if check.isChecked() else "false"
+
+        return {
             SETTING_OVERLAY_CARD_COLOR: self._card_color.color(),
             SETTING_OVERLAY_BG_IMAGE: self._overlay_image.path(),
             SETTING_OVERLAY_CORNER_RADIUS: str(self._radius_spin.value()),
@@ -1043,7 +1067,6 @@ class SettingsWindow(QDialog):
             SETTING_OVERLAY_SECONDARY_COLOR: self._secondary_color.color(),
             SETTING_OVERLAY_TEXT_OUTLINE: self._text_edge_combo.currentData(),
             SETTING_OVERLAY_BG_MODE: self._bg_mode_combo.currentData(),
-            SETTING_OVERLAY_DESIGN: self._design_combo.currentData(),
             SETTING_OVERLAY_DESIGN_ACCENT: self._design_accent.color(),
             SETTING_OVERLAY_DESIGN_NUMBER: self._design_number.color(),
             SETTING_OVERLAY_DESIGN_WORD: self._design_word.color(),
@@ -1054,7 +1077,6 @@ class SettingsWindow(QDialog):
             SETTING_OVERLAY_STONE_TEXT: self._stone_text.text().strip(),
             **{SETTING_OVERLAY_PICTURE_PREFIX + part: choice.path()
                for part, choice in self._part_images.items()},
-            SETTING_OVERLAY_COUNTER_SOURCE: self._counter_source_combo.currentData(),
             SETTING_OVERLAY_TEXT_COLOR: self._text_color,
             SETTING_OVERLAY_FONT_SIZE: str(self._font_size_spin.value()),
             SETTING_OVERLAY_OPACITY: str(self._opacity_spin.value()),
@@ -1308,6 +1330,13 @@ class SettingsWindow(QDialog):
     def _load_current_values(self) -> None:
         self._loaded_settings = self._prefs.stored()
         settings = self._prefs
+        self._loading = True
+        self._looks = looks.remembered(settings)
+        self._slot = looks.slot(settings)
+        _select_data(self._design_combo, self._slot)
+        self._load_look(settings)
+        self._show_design_rows()
+        self._loading = False
 
         self._gallery.set_theme(settings.get(SETTING_THEME))
         self._ui_text_color.set_color(settings.get(SETTING_UI_TEXT_COLOR))
@@ -1316,12 +1345,6 @@ class SettingsWindow(QDialog):
         self._ui_bg_image.set_path(settings.get(SETTING_UI_BG_IMAGE))
         self._ui_bg_dim.setValue(settings.get(SETTING_UI_BG_DIM))
         self._artwork_check.setChecked(settings.get(SETTING_GAME_ARTWORK))
-        self._card_color.set_color(settings.get(SETTING_OVERLAY_CARD_COLOR))
-        self._overlay_image.set_path(settings.get(SETTING_OVERLAY_BG_IMAGE))
-        self._radius_spin.setValue(settings.get(SETTING_OVERLAY_CORNER_RADIUS))
-        _select_data(self._overlay_font_combo, settings.get(SETTING_OVERLAY_FONT))
-        self._secondary_color.set_color(settings.get(SETTING_OVERLAY_SECONDARY_COLOR))
-        _select_data(self._text_edge_combo, settings.get(SETTING_OVERLAY_TEXT_OUTLINE))
         self._confirm_close_check.setChecked(
             settings.get(SETTING_CONFIRM_CLOSE)
         )
@@ -1338,8 +1361,39 @@ class SettingsWindow(QDialog):
         for key, check in (*self._boss_checks.items(), *self._feature_checks.items()):
             check.setChecked(settings.get(key))
 
+        _select_data(
+            self._counter_source_combo,
+            settings.get(SETTING_OVERLAY_COUNTER_SOURCE),
+        )
+        self._always_on_top_check.setChecked(
+            settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP)
+        )
+        self._locked_check.setChecked(settings.get(SETTING_OVERLAY_LOCKED))
+        self._click_through_check.setChecked(
+            settings.get(SETTING_OVERLAY_CLICK_THROUGH)
+        )
+
+        self._deaths_txt_check.setChecked(
+            settings.get(SETTING_DEATHS_TXT_ENABLED)
+        )
+        self._deaths_txt_path.setText(settings.get(SETTING_DEATHS_TXT_PATH))
+        self._deaths_txt_template.setText(
+            settings.get(SETTING_DEATHS_TXT_TEMPLATE)
+        )
+
+        for action, _label, setting_key, _default in CONTROL_ACTIONS:
+            self._key_edits[action].setKeySequence(QKeySequence(settings.get(setting_key)))
+            self._set_pad(action, settings.get(pad_setting(action)))
+
+    def _load_look(self, settings: Settings) -> None:
+        """Show one look in the overlay page's controls."""
+        self._card_color.set_color(settings.get(SETTING_OVERLAY_CARD_COLOR))
+        self._overlay_image.set_path(settings.get(SETTING_OVERLAY_BG_IMAGE))
+        self._radius_spin.setValue(settings.get(SETTING_OVERLAY_CORNER_RADIUS))
+        _select_data(self._overlay_font_combo, settings.get(SETTING_OVERLAY_FONT))
+        self._secondary_color.set_color(settings.get(SETTING_OVERLAY_SECONDARY_COLOR))
+        _select_data(self._text_edge_combo, settings.get(SETTING_OVERLAY_TEXT_OUTLINE))
         _select_data(self._bg_mode_combo, settings.get(SETTING_OVERLAY_BG_MODE))
-        _select_data(self._design_combo, settings.get(SETTING_OVERLAY_DESIGN))
         self._design_accent.set_color(settings.get(SETTING_OVERLAY_DESIGN_ACCENT))
         self._design_number.set_color(settings.get(SETTING_OVERLAY_DESIGN_NUMBER))
         self._design_word.set_color(settings.get(SETTING_OVERLAY_DESIGN_WORD))
@@ -1350,11 +1404,6 @@ class SettingsWindow(QDialog):
         self._stone_text.setText(settings.get(SETTING_OVERLAY_STONE_TEXT))
         for part, choice in self._part_images.items():
             choice.set_path(settings.get(SETTING_OVERLAY_PICTURE_PREFIX + part))
-        self._show_design_rows()
-        _select_data(
-            self._counter_source_combo,
-            settings.get(SETTING_OVERLAY_COUNTER_SOURCE),
-        )
         self._text_color = settings.get(SETTING_OVERLAY_TEXT_COLOR) or "#ff4d4d"
         self._update_color_button()
         self._font_size_spin.setValue(settings.get(SETTING_OVERLAY_FONT_SIZE))
@@ -1366,9 +1415,6 @@ class SettingsWindow(QDialog):
         )
         self._show_skull_check.setChecked(
             settings.get(SETTING_OVERLAY_SHOW_SKULL)
-        )
-        self._always_on_top_check.setChecked(
-            settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP)
         )
         self._show_caption_check.setChecked(
             settings.get(SETTING_OVERLAY_SHOW_CAPTION)
@@ -1388,22 +1434,18 @@ class SettingsWindow(QDialog):
             spin.setValue(settings.get(key))
         self._bold_check.setChecked(settings.get(SETTING_OVERLAY_NUMBER_BOLD))
         _select_data(self._align_combo, settings.get(SETTING_OVERLAY_ALIGN))
-        self._locked_check.setChecked(settings.get(SETTING_OVERLAY_LOCKED))
-        self._click_through_check.setChecked(
-            settings.get(SETTING_OVERLAY_CLICK_THROUGH)
-        )
 
-        self._deaths_txt_check.setChecked(
-            settings.get(SETTING_DEATHS_TXT_ENABLED)
-        )
-        self._deaths_txt_path.setText(settings.get(SETTING_DEATHS_TXT_PATH))
-        self._deaths_txt_template.setText(
-            settings.get(SETTING_DEATHS_TXT_TEMPLATE)
-        )
-
-        for action, _label, setting_key, _default in CONTROL_ACTIONS:
-            self._key_edits[action].setKeySequence(QKeySequence(settings.get(setting_key)))
-            self._set_pad(action, settings.get(pad_setting(action)))
+    def _on_design_chosen(self, *_args) -> None:
+        """Another design: its own look comes out, this one's is kept for later."""
+        if self._loading:
+            return
+        self._looks = self._all_looks()
+        self._slot = self._design_combo.currentData()
+        self._loading = True  # one preview at the end, not one per control
+        self._load_look(Settings(self._looks[self._slot].values))
+        self._loading = False
+        self._show_design_rows()
+        self._schedule_preview()
 
     def _save(self) -> None:
         if self._apply() and not self._embedded:

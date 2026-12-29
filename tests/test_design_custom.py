@@ -9,7 +9,8 @@ from PySide6.QtWidgets import QApplication
 import src.ui.main_window as mw
 import src.utils.profiles as profiles
 from src.core.counter_manager import CounterSnapshot
-from src.core.settings import Settings
+from src.core.settings import TABLE, Settings
+from src.overlay import looks
 from src.overlay.designs import PARTS, is_design, render_png, swappable_parts
 from src.overlay.look import OverlayLook
 from src.overlay.overlay_window import OverlayWindow
@@ -135,13 +136,66 @@ def test_a_design_already_on_a_stream_keeps_its_look_after_the_update(start) -> 
     window = start()
     prefs = window._prefs
     assert prefs.get("overlay_show_game")  # a new player: all lines
-    window._database.delete_setting("overlay_design_bg_mode")  # as saved by 3.0.6
+    for key in ("overlay_design_bg_mode", "overlay_looks"):  # as saved by 3.0.6
+        window._database.delete_setting(key)
     prefs.set("overlay_design", "neon")
     window._apply_saved_settings()
     assert not prefs.get("overlay_show_game") and not prefs.get("overlay_show_stats")
     prefs.set("overlay_show_game", True)
     window._apply_saved_settings()
     assert prefs.get("overlay_show_game")  # only once
+
+
+def test_each_design_keeps_its_own_look(start, green) -> None:
+    window = start()
+    prefs, menu = window._prefs, window._set_overlay_setting
+    menu("overlay_design", "neon")
+    prefs.set("overlay_picture_skull", green)
+    prefs.set("overlay_design_accent", "#112233")
+    menu("overlay_design", "seal")
+    assert prefs.get("overlay_picture_skull") == "" == prefs.get("overlay_design_accent")
+    prefs.set("overlay_design_accent", "#445566")
+    menu("overlay_design", "neon")
+    assert prefs.get("overlay_picture_skull") == green
+    assert prefs.get("overlay_design_accent") == "#112233"
+
+    window._show_page(mw._PAGE_SETTINGS)  # and the same in Settings, saved together
+    settings = window._settings
+    combo = settings._design_combo
+    assert settings._design_accent.color() == "#112233"
+    combo.setCurrentIndex(combo.findData("seal"))
+    assert settings._design_accent.color() == "#445566"
+    settings._design_accent.set_color("#778899")
+    combo.setCurrentIndex(combo.findData("hud"))
+    assert settings._design_accent.color() == ""
+    assert settings._apply()
+    assert prefs.get("overlay_design") == "hud" and prefs.get("overlay_design_accent") == ""
+    menu("overlay_design", "seal")
+    assert prefs.get("overlay_design_accent") == "#778899"
+
+
+def test_an_update_gives_every_design_the_look_the_player_had(start) -> None:
+    window = start()
+    window._prefs.set("overlay_design_accent", "#abcdef")
+    window._database.delete_setting("overlay_looks")
+    window._apply_saved_settings()
+    window._set_overlay_setting("overlay_design", "banner")
+    assert window._prefs.get("overlay_design_accent") == "#abcdef"
+
+
+def test_damaged_looks_are_ignored() -> None:
+    for text in ("{", "[]", '{"seal": 5}', '{"seal": {"design": "gone", "values": {}}}',
+                 '{"seal": {"design": "seal", "values": [1]}}'):
+        assert looks.remembered(Settings({"overlay_looks": text}))["seal"].design == "seal"
+
+
+def test_every_overlay_setting_belongs_to_a_look() -> None:
+    """A new look setting must not be forgotten: it would leak between designs."""
+    of_the_window = {"overlay_always_on_top", "overlay_locked", "overlay_click_through",
+                     "overlay_counter_source", "overlay_design", "overlay_looks",
+                     "overlay_ever_shown", "overlay_geometry", "overlay_state"}
+    assert {key for key in TABLE if key.startswith("overlay_")} - of_the_window == set(
+        looks.LOOK_KEYS)
 
 
 def test_settings_show_only_what_the_design_uses(start, green) -> None:

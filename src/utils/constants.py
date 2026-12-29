@@ -206,6 +206,7 @@ SETTING_OVERLAY_DESIGN_WORD: str = "overlay_design_word"
 SETTING_OVERLAY_DESIGN_FONT: str = "overlay_design_font"
 SETTING_OVERLAY_DESIGN_PANEL: str = "overlay_design_panel"  # the dark panel's colour
 SETTING_OVERLAY_DESIGN_BG_MODE: str = "overlay_design_bg_mode"  # what's behind a design
+SETTING_OVERLAY_LOOKS: str = "overlay_looks"  # JSON: every design's own look (src.overlay.looks)
 SETTING_OVERLAY_SEAL_TEXT: str = "overlay_seal_text"  # "" = the kanji
 SETTING_OVERLAY_STONE_TEXT: str = "overlay_stone_text"  # "" = R.I.P.
 # The overlay's parts that can be the player's own picture (+ the part's name):

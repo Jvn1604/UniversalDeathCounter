@@ -119,6 +119,7 @@ from src.detection.setup import (
 from src.detection.status import AUTO_DETECT_OFF, FAILED, Status
 from src.hotkeys.gamepad import GamepadManager, combo_label
 from src.hotkeys.hotkey_manager import HotkeyManager
+from src.overlay import looks
 from src.overlay.capture_window import available_screen_rects
 from src.overlay.designs import DESIGNS, is_design
 from src.overlay.overlay_window import OverlayWindow
@@ -3215,14 +3216,7 @@ class MainWindow(QMainWindow):
         """Startup and profile switch: the look, plus where the windows were."""
         self._apply_features()
         settings = self._prefs
-        if SETTING_OVERLAY_DESIGN_BG_MODE not in settings.stored():
-            # Once: designs show the ticked lines now. One that's already on a stream
-            # keeps looking as it did until the player ticks them.
-            if is_design(settings.get(SETTING_OVERLAY_DESIGN)):
-                for key in (SETTING_OVERLAY_SHOW_GAME, SETTING_OVERLAY_SHOW_BOSS,
-                            SETTING_OVERLAY_SHOW_CAPTION, SETTING_OVERLAY_SHOW_STATS):
-                    settings.set(key, False)
-            settings.set(SETTING_OVERLAY_DESIGN_BG_MODE, "transparent")
+        looks.start(settings)
         self._apply_appearance(settings)
         self._place_window(self._overlay, settings.get(SETTING_OVERLAY_GEOMETRY))
         # On, behind the windows, or off, as this profile left it: shown a tick
@@ -4888,7 +4882,10 @@ class MainWindow(QMainWindow):
         del self._menu_icons[self._menu_icons_before:]  # this menu is gone
 
     def _set_overlay_setting(self, key: str, value: object) -> None:
-        self._prefs.set(key, value)
+        if key == SETTING_OVERLAY_DESIGN:
+            looks.wear(self._prefs, str(value))
+        else:
+            self._prefs.set(key, value)
         self._apply_appearance(self._prefs)
         self._refresh_counters()  # "Big number shows" also changes this window
 
