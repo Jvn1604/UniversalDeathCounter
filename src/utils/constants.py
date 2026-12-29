@@ -212,6 +212,16 @@ SETTING_OVERLAY_SEAL_TEXT: str = "overlay_seal_text"  # "" = the kanji
 SETTING_OVERLAY_STONE_TEXT: str = "overlay_stone_text"  # "" = R.I.P.
 # The overlay's parts that can be the player's own picture (+ the part's name):
 # "" = the design's own, OVERLAY_PICTURE_HIDDEN = left out, else a picture's path.
+# Each line of text around the count: its color, size and place, one setting each.
+SETTING_OVERLAY_LINE_COLOR_PREFIX: str = "overlay_line_color_"  # "" = Other text color
+SETTING_OVERLAY_LINE_SIZE_PREFIX: str = "overlay_line_size_"  # % of the line's usual size
+SETTING_OVERLAY_LINE_PLACE_PREFIX: str = "overlay_line_place_"  # "above" or "below"
+SETTING_OVERLAY_OWN_LINE: str = "overlay_own_line"  # a template; "" = no such line
+# (line, where it is unless the player moves it), in the order they're shown.
+OVERLAY_LINES: tuple[tuple[str, str], ...] = (
+    ("game", "above"), ("boss", "above"), ("caption", "below"), ("stats", "below"),
+    ("own", "below"),
+)
 SETTING_OVERLAY_PICTURE_PREFIX: str = "overlay_picture_"
 OVERLAY_PICTURE_HIDDEN: str = "hidden"
 OVERLAY_PICTURE_PARTS: tuple[str, ...] = (

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from src.core.settings import TABLE, Settings
 from src.overlay.designs import DESIGNS
 from src.utils.constants import (
+    OVERLAY_LINES,
     OVERLAY_PICTURE_PARTS,
     SETTING_OVERLAY_ALIGN,
     SETTING_OVERLAY_BG_IMAGE,
@@ -35,9 +36,13 @@ from src.utils.constants import (
     SETTING_OVERLAY_FONT,
     SETTING_OVERLAY_FONT_SIZE,
     SETTING_OVERLAY_LETTER_SPACING,
+    SETTING_OVERLAY_LINE_COLOR_PREFIX,
+    SETTING_OVERLAY_LINE_PLACE_PREFIX,
+    SETTING_OVERLAY_LINE_SIZE_PREFIX,
     SETTING_OVERLAY_LOOKS,
     SETTING_OVERLAY_NUMBER_BOLD,
     SETTING_OVERLAY_OPACITY,
+    SETTING_OVERLAY_OWN_LINE,
     SETTING_OVERLAY_PADDING,
     SETTING_OVERLAY_PICTURE_PREFIX,
     SETTING_OVERLAY_SEAL_TEXT,
@@ -61,6 +66,12 @@ _DESIGN_NAMES = tuple(name for name, _label in DESIGNS)
 PICTURE_KEYS: tuple[str, ...] = tuple(
     SETTING_OVERLAY_PICTURE_PREFIX + part for part in OVERLAY_PICTURE_PARTS
 )
+LINE_KEYS: tuple[str, ...] = tuple(
+    prefix + line
+    for prefix in (SETTING_OVERLAY_LINE_COLOR_PREFIX, SETTING_OVERLAY_LINE_SIZE_PREFIX,
+                   SETTING_OVERLAY_LINE_PLACE_PREFIX)
+    for line, _place in OVERLAY_LINES
+)
 # All of Settings → Overlay but the window's own switches (on top, locked, click-through).
 LOOK_KEYS: tuple[str, ...] = (
     SETTING_OVERLAY_ALIGN,
@@ -82,6 +93,7 @@ LOOK_KEYS: tuple[str, ...] = (
     SETTING_OVERLAY_LETTER_SPACING,
     SETTING_OVERLAY_NUMBER_BOLD,
     SETTING_OVERLAY_OPACITY,
+    SETTING_OVERLAY_OWN_LINE,
     SETTING_OVERLAY_PADDING,
     SETTING_OVERLAY_SEAL_TEXT,
     SETTING_OVERLAY_SECONDARY_COLOR,
@@ -99,6 +111,7 @@ LOOK_KEYS: tuple[str, ...] = (
     SETTING_OVERLAY_WORD_COLOR,
     SETTING_OVERLAY_WORD_SIZE,
     *PICTURE_KEYS,
+    *LINE_KEYS,
 )
 
 

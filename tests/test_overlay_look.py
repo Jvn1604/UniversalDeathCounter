@@ -51,10 +51,10 @@ def test_chroma_has_no_card_and_light_text() -> None:
     state = _state({SETTING_OVERLAY_BG_MODE: "chroma", SETTING_OVERLAY_SECONDARY_COLOR: "#123456",
                     SETTING_OVERLAY_SHOW_SKULL: "false"})
     assert state["card"] == ""
-    assert state["secondary"] == "#dddddd"
+    assert state["lines"][0]["color"] == "#dddddd"
     assert state["show"]["skull"] is False
     assert "·" not in state["caption"]  # no tier without the skull
-    assert _state({SETTING_OVERLAY_SECONDARY_COLOR: "#123456"})["secondary"] == "#123456"
+    assert _state({SETTING_OVERLAY_SECONDARY_COLOR: "#123456"})["lines"][0]["color"] == "#123456"
 
 
 def test_a_design_names_its_picture_by_count() -> None:

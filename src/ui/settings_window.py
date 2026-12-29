@@ -91,10 +91,14 @@ from src.utils.constants import (
     SETTING_OVERLAY_FONT,
     SETTING_OVERLAY_FONT_SIZE,
     SETTING_OVERLAY_LETTER_SPACING,
+    SETTING_OVERLAY_LINE_COLOR_PREFIX,
+    SETTING_OVERLAY_LINE_PLACE_PREFIX,
+    SETTING_OVERLAY_LINE_SIZE_PREFIX,
     SETTING_OVERLAY_LOCKED,
     SETTING_OVERLAY_LOOKS,
     SETTING_OVERLAY_NUMBER_BOLD,
     SETTING_OVERLAY_OPACITY,
+    SETTING_OVERLAY_OWN_LINE,
     SETTING_OVERLAY_PADDING,
     SETTING_OVERLAY_PICTURE_PREFIX,
     SETTING_OVERLAY_SEAL_TEXT,
@@ -883,20 +887,46 @@ class SettingsWindow(QDialog):
         layout.addWidget(text_group)
 
         show_group = QGroupBox("Show")
-        show_layout = QVBoxLayout(show_group)
+        show_grid = QGridLayout(show_group)
+        show_grid.setColumnStretch(4, 1)
         self._show_game_check = QCheckBox("Game name")
         self._show_boss_check = QCheckBox("Boss name")
         self._show_stats_check = QCheckBox("Session • All-time line")
         self._show_skull_check = QCheckBox("Skull badge (it evolves every 10 deaths)")
         self._show_caption_check = QCheckBox("What it counts, and the skull's rank")
-        for check in (
-            self._show_game_check,
-            self._show_boss_check,
-            self._show_skull_check,
-            self._show_caption_check,
-            self._show_stats_check,
-        ):
-            show_layout.addWidget(check)
+        self._own_line_edit = QLineEdit()
+        self._own_line_edit.setPlaceholderText("Your own line, e.g. {game} - try {deaths}")
+        self._own_line_edit.setMaxLength(80)
+        self._own_line_edit.setToolTip(
+            "Words in { } are filled in: {game} {boss} {deaths} {session} {boss_deaths} {total}. "
+            "Empty: no line of your own."
+        )
+        for column, title in enumerate(("", "Place", "Size", "Color")):
+            heading = QLabel(title)
+            heading.setObjectName("Muted")
+            show_grid.addWidget(heading, 0, column)
+        self._line_controls: dict[str, tuple[QComboBox, QSpinBox, _ColorChoice]] = {}
+        for row, (line, widget, label) in enumerate((
+            ("game", self._show_game_check, "Game name"),
+            ("boss", self._show_boss_check, "Boss name"),
+            ("caption", self._show_caption_check, "What it counts"),
+            ("stats", self._show_stats_check, "Session line"),
+            ("own", self._own_line_edit, "Your own line"),
+        ), start=1):
+            place = QComboBox()
+            place.addItem("Above", userData="above")
+            place.addItem("Below", userData="below")
+            place.setAccessibleName(f"{label}: place")
+            size = QSpinBox()
+            size.setRange(50, 250)
+            size.setSingleStep(10)
+            size.setSuffix(" %")
+            size.setAccessibleName(f"{label}: size")
+            color = _ColorChoice(f"{label} Color", default_label="Auto")
+            for column, control in enumerate((widget, place, size, color)):
+                show_grid.addWidget(control, row, column)
+            self._line_controls[line] = (place, size, color)
+        show_grid.addWidget(self._show_skull_check, 6, 0, 1, 4)
         layout.addWidget(show_group)
 
         window_group = QGroupBox("Window")
@@ -982,6 +1012,11 @@ class SettingsWindow(QDialog):
             self._border_check,
         ):
             check.toggled.connect(self._schedule_preview)
+        self._own_line_edit.textChanged.connect(self._schedule_preview)
+        for place, size, color in self._line_controls.values():
+            place.currentIndexChanged.connect(self._schedule_preview)
+            size.valueChanged.connect(self._schedule_preview)
+            color.changed.connect(self._schedule_preview)
         self._update_overlay_preview()
 
     def _show_chosen_image(self) -> None:
@@ -1106,6 +1141,14 @@ class SettingsWindow(QDialog):
             SETTING_OVERLAY_SKULL_SIZE: str(self._skull_size_spin.value()),
             SETTING_OVERLAY_PADDING: str(self._padding_spin.value()),
             SETTING_OVERLAY_ALIGN: self._align_combo.currentData(),
+            SETTING_OVERLAY_OWN_LINE: self._own_line_edit.text().strip(),
+            **{prefix + line: value
+               for line, (place, size, color) in self._line_controls.items()
+               for prefix, value in (
+                   (SETTING_OVERLAY_LINE_PLACE_PREFIX, place.currentData()),
+                   (SETTING_OVERLAY_LINE_SIZE_PREFIX, str(size.value())),
+                   (SETTING_OVERLAY_LINE_COLOR_PREFIX, color.color()),
+               )},
         }
 
     def _build_controls_page(self) -> QWidget:
@@ -1445,6 +1488,11 @@ class SettingsWindow(QDialog):
             spin.setValue(settings.get(key))
         self._bold_check.setChecked(settings.get(SETTING_OVERLAY_NUMBER_BOLD))
         _select_data(self._align_combo, settings.get(SETTING_OVERLAY_ALIGN))
+        self._own_line_edit.setText(settings.get(SETTING_OVERLAY_OWN_LINE))
+        for line, (place, size, color) in self._line_controls.items():
+            _select_data(place, settings.get(SETTING_OVERLAY_LINE_PLACE_PREFIX + line))
+            size.setValue(settings.get(SETTING_OVERLAY_LINE_SIZE_PREFIX + line))
+            color.set_color(settings.get(SETTING_OVERLAY_LINE_COLOR_PREFIX + line))
 
     def _on_design_chosen(self, *_args) -> None:
         """Another design: its own look comes out, this one's is kept for later."""

@@ -57,11 +57,10 @@ PAGE = """<!doctype html>
 <div id="card">
   <div id="image" class="hidden"></div>
   <img id="frame" class="hidden" alt="">
-  <div id="game" class="line"></div>
-  <div id="boss" class="line"></div>
+  <div id="above"><div id="game" class="line"></div><div id="boss" class="line"></div></div>
   <div id="count" class="line"><img id="skull" alt=""><span id="text"></span></div>
-  <div id="caption" class="line"></div>
-  <div id="stats" class="line"></div>
+  <div id="below"><div id="caption" class="line"></div><div id="stats" class="line"></div>
+    <div id="own" class="line"></div></div>
 </div>
 <script>
 let last = "", lastNumber = null, lastSkull = "", lastFrame = "", lastImage = "";
@@ -98,7 +97,7 @@ function render(s) {
   // A drawn design comes as one picture, the same as on the overlay window.
   frame.classList.toggle("hidden", !s.frame);
   if (s.frame) {
-    for (const id of ["game", "boss", "count", "caption", "stats"]) show(id, false);
+    for (const id of ["above", "count", "below"]) show(id, false);
     frame.style.opacity = s.art_opacity;
     frame.style.maxWidth = `calc(100vw - ${2 * s.padding}px)`;
     frame.style.maxHeight = `calc(100vh - ${2 * s.padding}px)`;
@@ -109,7 +108,7 @@ function render(s) {
     lastNumber = s.number;
     return;
   }
-  show("count", true);
+  for (const id of ["above", "count", "below"]) show(id, true);
   card.style.textAlign = s.align;
   card.style.fontFamily = s.font || "Segoe UI, sans-serif";
   // "outline": a solid black edge (8 directions); "true": a soft shadow.
@@ -118,13 +117,12 @@ function render(s) {
   card.style.textShadow = s.shadow === "outline" ? edge
     : (s.shadow === true || s.shadow === "true") ? "0 0 6px rgba(0,0,0,.9), 0 0 2px #000"
     : "none";
-  const small = {color: s.secondary};
-  for (const [id, text, size] of [["game", s.game, 14], ["boss", s.boss, 13],
-                                  ["caption", s.caption, 11], ["stats", s.stats, 12]]) {
-    const el = show(id, s.show[id] && text, text);
-    el.style.color = small.color; el.style.fontWeight = id === "game" ? 600 : 400;
-    el.style.fontSize = Math.round(size * s.small) + "px";
+  for (const line of s.lines) {
+    const id = line.id, el = show(id, s.show[id] && s[id], s[id]);
+    el.style.color = line.color; el.style.fontWeight = id === "game" ? 600 : 400;
+    el.style.fontSize = line.px + "px";
     if (id === "caption") el.style.letterSpacing = "2px";
+    document.getElementById(line.above ? "above" : "below").append(el);  // in this order
   }
   const count = document.getElementById("count");
   count.style.justifyContent = {left: "flex-start", center: "center", right: "flex-end"}[s.align];

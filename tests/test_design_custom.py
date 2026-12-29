@@ -301,3 +301,64 @@ def test_parts_are_dragged_in_the_settings_preview(start) -> None:
     assert not editor.isVisibleTo(settings._overlay_preview.parentWidget())
     assert handles.isHidden()
     settings.reject()
+
+
+# ----------------------------------------------------------------
+# Each line's color, size and place, and the player's own line
+# ----------------------------------------------------------------
+_OWN = {"overlay_own_line": "{game} - try {deaths}", "overlay_line_place_own": "above",
+        "overlay_line_color_own": "#00ff00", "overlay_line_size_own": "200",
+        "overlay_line_place_game": "below"}
+
+
+def test_lines_follow_their_own_settings_in_a_design() -> None:
+    lines = _look("neon", **_OWN).lines()
+    assert [line.text for line in lines.above] == ["Margit", "Elden Ring - try 47"]
+    assert lines.above[1].color == "#00ff00" and lines.above[1].size == 28
+    assert lines.below[0].text == "Elden Ring"
+    # An own line with nothing to say yet keeps its room, so the overlay doesn't jump.
+    look = OverlayLook.from_settings(Settings({"overlay_design": "neon",
+                                               "overlay_own_line": "{boss}"}))
+    nobody = look.showing(CounterSnapshot("Elden Ring", None, 0, 0))
+    assert nobody.design_size == look.showing(SNAPSHOT).design_size
+    assert not nobody.shows("own")
+
+
+def test_lines_follow_their_own_settings_on_the_card() -> None:
+    window = OverlayWindow()
+    window.apply_display_settings(Settings(_OWN))
+    window.update_counters(SNAPSHOT)
+    window.resize(400, 260)
+    window._layout.activate()
+    own, game, count = window._own_label, window._game_label, window._death_label
+    assert own.text() == "Elden Ring - try 47" and own.isVisibleTo(window)
+    assert own.y() < count.y() < game.y()
+    assert "#00ff00" in own.styleSheet() and "24px" in own.styleSheet()
+    window.apply_display_settings(Settings())  # and back
+    window._layout.activate()
+    assert game.y() < count.y() and not own.isVisibleTo(window)
+
+
+def test_the_stream_page_gets_each_line() -> None:
+    state = _look("classic", **_OWN).stream_state(True)
+    own = state["lines"][-1]
+    assert own == {"id": "own", "above": True, "px": 24, "color": "#00ff00"}
+    assert state["own"] == "Elden Ring - try 47" and state["show"]["own"]
+
+
+def test_line_settings_are_saved(start) -> None:
+    window = start()
+    window._show_page(mw._PAGE_SETTINGS)
+    settings = window._settings
+    place, size, color = settings._line_controls["boss"]
+    place.setCurrentIndex(place.findData("below"))
+    size.setValue(150)
+    color.set_color("#123456")
+    settings._own_line_edit.setText("  <b>{total}</b> ")
+    assert settings._apply()
+    prefs = window._prefs
+    assert prefs.get("overlay_line_place_boss") == "below"
+    assert prefs.get("overlay_line_size_boss") == 150
+    assert prefs.get("overlay_line_color_boss") == "#123456"
+    assert prefs.get("overlay_own_line") == "<b>{total}</b>"
+    assert window._overlay._own_label.text() == "<b>0</b>"  # as typed, not as a web page

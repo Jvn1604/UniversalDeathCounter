@@ -20,6 +20,7 @@ class Line:
     size: int  # px on the design's canvas
     weight: int = 400
     spacing: float = 0
+    color: str = ""  # "" = the lines' own
 
     @property
     def height(self) -> float:
@@ -76,4 +77,4 @@ class Lines:
             painter.setPen(QPen(QColor(0, 0, 0, alpha), edge_width, Qt.PenStyle.SolidLine,
                                 Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             painter.drawPath(path)
-        painter.fillPath(path, QColor(self.color))
+        painter.fillPath(path, QColor(line.color or self.color))

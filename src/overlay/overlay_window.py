@@ -53,6 +53,7 @@ _ALIGNMENTS = {
     "center": Qt.AlignmentFlag.AlignHCenter,
     "right": Qt.AlignmentFlag.AlignRight,
 }
+_LINE_CSS = {"game": "font-weight: 600;", "caption": "letter-spacing: 2px;"}
 OVERLAY_WINDOW_TITLE = "DUDC Overlay"
 
 
@@ -103,6 +104,11 @@ class OverlayWindow(CaptureWindow):
         self._death_label = QLabel("DEATH - 0")
         self._caption_label = QLabel("THIS SESSION")
         self._stats_label = QLabel("")
+        self._own_label = QLabel("")
+        self._own_label.setTextFormat(Qt.TextFormat.PlainText)  # shown as typed
+        self._lines = {"game": self._game_label, "boss": self._boss_label,
+                       "caption": self._caption_label, "stats": self._stats_label,
+                       "own": self._own_label}
 
         layout.addStretch(1)  # spare height goes around the lines, not between them
         layout.addWidget(self._game_label)
@@ -115,20 +121,30 @@ class OverlayWindow(CaptureWindow):
         layout.addLayout(count_row)
         layout.addWidget(self._caption_label)
         layout.addWidget(self._stats_label)
+        layout.addWidget(self._own_label)
         layout.addStretch(1)
 
     def _restyle(self) -> None:
         """Re-apply all label styles for the current config (background: paintEvent)."""
         look = self._look
-        secondary = look.secondary
         font = self.font_css()
         self.update()
 
-        def small(size: int) -> str:
-            return f"color: {secondary}; font-size: {round(size * look.small_scale)}px; {font}"
-
-        self._game_label.setStyleSheet(f"font-weight: 600; {small(14)}")
-        self._boss_label.setStyleSheet(small(13))
+        align = _ALIGNMENTS.get(look.align, Qt.AlignmentFlag.AlignLeft)
+        for label in self._lines.values():
+            self._layout.removeWidget(label)
+        above = 0
+        for name, line in look.line_styles:
+            label = self._lines[name]
+            label.setStyleSheet(
+                f"color: {line.color or look.secondary}; font-size: {look.line_px(name)}px; "
+                f"{_LINE_CSS.get(name, '')} {font}")
+            label.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
+            if line.above:  # after the stretch at the top, before the count
+                above += 1
+                self._layout.insertWidget(above, label)
+            else:  # before the stretch at the bottom
+                self._layout.insertWidget(self._layout.count() - 1, label)
         style = look.count_style
         self._death_label.setTextFormat(
             Qt.TextFormat.RichText if style.needs_html() else Qt.TextFormat.PlainText
@@ -140,28 +156,13 @@ class OverlayWindow(CaptureWindow):
         )
         pad = look.padding
         self._layout.setContentsMargins(pad, max(4, pad * 3 // 4), pad, max(4, pad * 3 // 4))
-        self._caption_label.setStyleSheet(f"letter-spacing: 2px; {small(11)}")
-        self._stats_label.setStyleSheet(small(12))
-        self.apply_outline(
-            (
-                self._game_label,
-                self._boss_label,
-                self._death_label,
-                self._caption_label,
-                self._stats_label,
-                self._skull_label,
-            )
-        )
+        self.apply_outline((*self._lines.values(), self._death_label, self._skull_label))
 
-        self._game_label.setVisible(look.show_game)
-        self._boss_label.setVisible(look.show_boss and bool(look.boss))
-        self._stats_label.setVisible(look.show_stats)
-        self._skull_label.setVisible(look.show_skull)
-        self._caption_label.setVisible(look.show_caption)
-        self._death_label.setVisible(True)  # a drawn design hides it
-        align = _ALIGNMENTS.get(look.align, Qt.AlignmentFlag.AlignLeft)
-        for label in (self._game_label, self._boss_label, self._caption_label, self._stats_label):
-            label.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
+        drawn = is_design(look.design)  # it draws everything itself
+        for name, label in self._lines.items():
+            label.setVisible(not drawn and look.shows(name))
+        self._skull_label.setVisible(not drawn and look.show_skull)
+        self._death_label.setVisible(not drawn)
         # The skull + number row: stretch on the side(s) away from the alignment.
         row = self._count_row
         while row.count():
@@ -172,10 +173,6 @@ class OverlayWindow(CaptureWindow):
         row.addWidget(self._death_label)
         if look.align in ("center", "left"):
             row.addStretch(1)
-        if is_design(look.design):  # the design draws everything itself
-            for label in (self._game_label, self._boss_label, self._skull_label,
-                          self._death_label, self._caption_label, self._stats_label):
-                label.setVisible(False)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         super().paintEvent(event)  # the card, picture or nothing behind
@@ -301,8 +298,8 @@ class OverlayWindow(CaptureWindow):
         """
         self._last_snapshot = snapshot
         look = self._look = self._look.showing(snapshot)
-        self._game_label.setText(look.game)
-        self._boss_label.setText(look.boss)
+        for name, label in self._lines.items():
+            label.setText(getattr(look, name))
         style = look.count_style
         self._death_label.setText(
             style.html(look.number, look.font_size) if style.needs_html()
@@ -316,12 +313,11 @@ class OverlayWindow(CaptureWindow):
             if art is not self._skull_art:  # only when the tier, size or color changes
                 self._skull_art = art
                 self._skull_label.setPixmap(art)
-        self._caption_label.setText(look.caption)
-        self._stats_label.setText(look.stats)
         if is_design(look.design):
             self.update()
             return
-        self._boss_label.setVisible(look.show_boss and bool(look.boss))  # no empty line
+        for name in ("boss", "own"):
+            self._lines[name].setVisible(look.shows(name))  # no empty line
 
     def _own_skull(self, look: OverlayLook) -> QPixmap | None:
         """The player's picture in place of the skull (classic card), if they chose one."""

@@ -22,11 +22,16 @@ from src.overlay.designs import DesignStyle, design_size, is_design, style_from_
 from src.overlay.designs.lines import Line, Lines
 from src.ui.skulls import TIERS, tier_index
 from src.utils.constants import (
+    OVERLAY_LINES,
     SETTING_OVERLAY_ALIGN,
     SETTING_OVERLAY_COUNTER_SOURCE,
     SETTING_OVERLAY_DESIGN,
     SETTING_OVERLAY_DESIGN_BG_MODE,
     SETTING_OVERLAY_FONT_SIZE,
+    SETTING_OVERLAY_LINE_COLOR_PREFIX,
+    SETTING_OVERLAY_LINE_PLACE_PREFIX,
+    SETTING_OVERLAY_LINE_SIZE_PREFIX,
+    SETTING_OVERLAY_OWN_LINE,
     SETTING_OVERLAY_PADDING,
     SETTING_OVERLAY_SHOW_BOSS,
     SETTING_OVERLAY_SHOW_CAPTION,
@@ -35,6 +40,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_SHOW_STATS,
     SETTING_OVERLAY_SKULL_SIZE,
 )
+from src.utils.stream_writer import render_template
 
 
 def _rgb(color: str) -> tuple[int, int, int]:
@@ -44,6 +50,22 @@ def _rgb(color: str) -> tuple[int, int, int]:
         digits = "".join(c * 2 for c in digits)
     digits = digits[-6:]
     return int(digits[0:2], 16), int(digits[2:4], 16), int(digits[4:6], 16)
+
+
+@dataclass(frozen=True)
+class LineStyle:
+    """The player's touches on one line of text."""
+
+    above: bool = True
+    size: int = 100  # % of the line's usual size
+    color: str = ""  # "" = the other text's
+
+
+# Each line's usual size in px (on the card, in a drawn design), weight and letter spacing.
+_LINE_FONTS = {
+    "game": (14, 17, 600, 0), "boss": (13, 16, 400, 0), "caption": (11, 13, 400, 2),
+    "stats": (12, 14, 400, 0), "own": (12, 14, 400, 0),
+}
 
 
 @dataclass(frozen=True)
@@ -59,6 +81,9 @@ class OverlayLook(CardLook):
     show_caption: bool = True
     show_stats: bool = True
     show_skull: bool = True
+    own_template: str = ""  # the player's own line, e.g. "{game} - try {deaths}"
+    line_styles: tuple[tuple[str, LineStyle], ...] = tuple(
+        (line, LineStyle(above=place == "above")) for line, place in OVERLAY_LINES)
     skull_size: int = 150  # % of the number's size
     align: str = "left"
     padding: int = 16
@@ -70,6 +95,7 @@ class OverlayLook(CardLook):
     boss: str = ""
     caption: str = ""
     stats: str = ""
+    own: str = ""
 
     @classmethod
     def from_settings(cls, settings: Settings) -> OverlayLook:
@@ -87,6 +113,12 @@ class OverlayLook(CardLook):
             show_caption=get(SETTING_OVERLAY_SHOW_CAPTION),
             show_stats=get(SETTING_OVERLAY_SHOW_STATS),
             show_skull=get(SETTING_OVERLAY_SHOW_SKULL),
+            own_template=get(SETTING_OVERLAY_OWN_LINE).strip(),
+            line_styles=tuple((line, LineStyle(
+                above=get(SETTING_OVERLAY_LINE_PLACE_PREFIX + line) == "above",
+                size=get(SETTING_OVERLAY_LINE_SIZE_PREFIX + line),
+                color=get(SETTING_OVERLAY_LINE_COLOR_PREFIX + line),
+            )) for line, _place in OVERLAY_LINES),
             skull_size=get(SETTING_OVERLAY_SKULL_SIZE),
             align=get(SETTING_OVERLAY_ALIGN),
             padding=get(SETTING_OVERLAY_PADDING),
@@ -107,6 +139,7 @@ class OverlayLook(CardLook):
             boss=snapshot.boss_name or "",
             caption=caption,
             stats=f"Session {snapshot.session_deaths}  •  All-time {snapshot.total_deaths}",
+            own=render_template(self.own_template, snapshot, self.counter_source).strip(),
         )
 
     @property
@@ -133,14 +166,25 @@ class OverlayLook(CardLook):
         """Space between a design and the edge of the card or picture behind it."""
         return self.padding if self.background in ("dark", "image") else 0
 
+    def shows(self, line: str) -> bool:
+        """Is this line ticked, and is there something to say?"""
+        ticked = line == "own" or getattr(self, f"show_{line}")
+        return ticked and bool(getattr(self, line) or line in ("game", "caption", "stats"))
+
+    def line_px(self, line: str) -> int:
+        """The line's size on the Classic card."""
+        return round(_LINE_FONTS[line][0] * self.small_scale
+                     * dict(self.line_styles)[line].size / 100)
+
     def lines(self, secondary: str = "") -> Lines:
         """The ticked lines of text, for around a drawn design."""
-        above = [Line(self.game, 17, 600)] if self.show_game else []
-        if self.show_boss and self.boss:
-            above.append(Line(self.boss, 16))
-        below = [Line(self.caption, 13, spacing=2)] if self.show_caption else []
-        if self.show_stats:
-            below.append(Line(self.stats, 14))
+        above, below = [], []
+        for name, style in self.line_styles:
+            if self.shows(name):
+                _card, size, weight, spacing = _LINE_FONTS[name]
+                (above if style.above else below).append(Line(
+                    getattr(self, name), round(size * style.size / 100), weight, spacing,
+                    style.color))
         # With nothing behind them they'd be unreadable on a bright scene: always an edge.
         bare = self.background == "transparent" and self.text_edge == "false"
         return Lines(tuple(above), tuple(below), secondary or self.secondary, self.align,
@@ -148,8 +192,9 @@ class OverlayLook(CardLook):
 
     @property
     def design_size(self) -> tuple[int, int]:
-        """A drawn design's whole size (with room for a boss line, picked or not)."""
-        lines = dataclasses.replace(self, boss=self.boss or "-").lines()
+        """A drawn design's whole size (with room for a boss line and the player's own)."""
+        lines = dataclasses.replace(
+            self, boss=self.boss or "-", own="-" if self.own_template else "").lines()
         width, height = design_size(self.design, self.font_size, lines)
         return width + 2 * self.art_padding, height + 2 * self.art_padding
 
@@ -196,12 +241,18 @@ class OverlayLook(CardLook):
                 "caption": self.show_caption,
                 "stats": self.show_stats,
                 "skull": self.show_skull,
+                "own": bool(self.own_template),
             },
+            "own": self.own,
+            "lines": [
+                {"id": line, "above": style.above, "px": self.line_px(line),
+                 "color": style.color or self._stream_secondary}
+                for line, style in self.line_styles
+            ],
             "align": self.align,
             "font": self.font,
             "bold": self.count_style.bold,
             "spacing": self.count_style.letter_spacing,
-            "secondary": self._stream_secondary,
             "card": card,
             "border": border,
             "image": image,
@@ -212,7 +263,6 @@ class OverlayLook(CardLook):
             "shadow": self.text_edge,
             "skull": skull,
             "skull_px": self.skull_px,
-            "small": round(self.small_scale, 3),
             "animate": True,
             "frame": frame,
         }
