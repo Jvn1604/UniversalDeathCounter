@@ -65,6 +65,18 @@ def _wait_for(app, condition, seconds: float = 3.0) -> bool:
     return False
 
 
+def test_a_key_with_an_accent_is_a_wrong_key() -> None:
+    remote = phone_remote.PhoneRemote()
+    remote.start("abcdefghjk")
+    try:
+        address = f"http://127.0.0.1:{remote._server.server_address[1]}"
+        assert _get(f"{address}/state?k=%C3%A9")[0] == 403
+        assert _post(f"{address}/action?k=%FF", "increment") == 403
+        assert _get(f"{address}/state?k=abcdefghjk")[0] == 200
+    finally:
+        remote.stop()
+
+
 def test_keys_are_short_and_unguessable() -> None:
     keys = {phone_remote.new_key() for _ in range(200)}
     assert len(keys) == 200 and all(len(k) == 10 and k.isalnum() for k in keys)

@@ -136,6 +136,8 @@ def test_the_database_failing_midway_puts_the_games_back(mine, save, monkeypatch
     {"game_id": [1], "session_id": {}, "run": 5},
     {"game_id": 1, "game_name": "Hades", "session_id": "x", "run": {"split_names": 3}},
     {"game_id": 1, "game_name": "Hades", "run": {}},
+    {"game_name": "Hades", "saved_at": 5},
+    {"game_name": 5},
     "nonsense",
 ])
 def test_damaged_progress_still_loads_the_games(mine, save, resume, tmp_path) -> None:
@@ -145,6 +147,23 @@ def test_damaged_progress_still_loads_the_games(mine, save, resume, tmp_path) ->
     assert save_files.describe(data)
     mine.progress.load(data, mine.game, replace=True)
     assert mine.counts() == {"Hades": 7}
+
+
+@pytest.mark.parametrize("content", [
+    b"", b"hello", b"\xff\xfe{", pytest.param(b"[" * 100_000, id="deep"),
+    b"[]", b'{"games": 5}', b'{"games": null}'])
+def test_a_file_that_is_not_a_save_is_refused_in_plain_words(tmp_path, content) -> None:
+    path = tmp_path / "save.json"
+    path.write_bytes(content)
+    with pytest.raises(ValueError, match="isn't a DUDC save"):
+        save_files.read_save(path)
+
+
+def test_a_number_too_big_for_the_database_changes_nothing(mine, save) -> None:
+    save["death_events"][0]["delta"] = 10**400
+    with pytest.raises(LoadFailed):
+        mine.progress.load(save, mine.game, replace=False)
+    assert mine.counts() == {"Elden Ring": 3}
 
 
 def test_clear_keeps_a_copy_that_brings_it_back(mine) -> None:

@@ -122,7 +122,8 @@ class SavedProgress:
         mode = "replace" if replace else "merge"
         try:
             self._db.import_data(data, mode, trial=True)
-        except (ValueError, KeyError, TypeError, AttributeError, sqlite3.Error) as exc:
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError,
+                sqlite3.Error) as exc:
             logger.warning("The save can't be loaded: %r", exc)
             raise LoadFailed("This save is damaged, so it can't be loaded.") from exc
         if replace:

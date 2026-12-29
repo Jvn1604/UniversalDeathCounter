@@ -35,6 +35,22 @@ _DUPLICATE_SECONDS: float = 1.0
 _TEST_TAIL_BYTES: int = 256 * 1024
 
 
+def _repeats_a_repeat(part: object, repeated: bool = False) -> bool:
+    """
+    Whether a parsed pattern repeats something that itself varies in length, like
+    ``(a+)+``: such a search can take minutes on one line, and the app waits for it.
+    shortcut: overlapping choices like ``(a|aa)+`` aren't seen, until someone needs one.
+    """
+    if isinstance(part, re._parser.SubPattern):
+        part = part.data
+    if not isinstance(part, (list, tuple)):
+        return False
+    if len(part) == 2 and part[0] in (re._constants.MAX_REPEAT, re._constants.MIN_REPEAT):
+        low, high, inner = part[1]
+        return (repeated and low != high) or _repeats_a_repeat(inner, repeated or high > 1)
+    return any(_repeats_a_repeat(piece, repeated) for piece in part)
+
+
 def compile_death_pattern(text: str) -> re.Pattern[str]:
     """
     Compile the player's death pattern (a case-insensitive regular expression).
@@ -42,14 +58,19 @@ def compile_death_pattern(text: str) -> re.Pattern[str]:
     Plain words work as-is; ``|`` separates alternatives.
 
     Raises:
-        ValueError: If the pattern is empty or not a valid expression.
+        ValueError: If the pattern is empty, not a valid expression, or could freeze the app.
     """
     if not text.strip():
         raise ValueError("Enter the text that appears in the log when you die.")
     try:
-        return re.compile(text, re.IGNORECASE)
-    except re.error as exc:
+        pattern = re.compile(text, re.IGNORECASE)
+        slow = _repeats_a_repeat(re._parser.parse(text))
+    except (re.error, OverflowError, RecursionError) as exc:
         raise ValueError(f"That pattern isn't valid: {exc}") from exc
+    if slow:
+        raise ValueError("That pattern has a repeat inside a repeat, like (a+)+, which can "
+                         "freeze the app. Use the words from the log instead.")
+    return pattern
 
 
 def _decode(line: bytes) -> str:

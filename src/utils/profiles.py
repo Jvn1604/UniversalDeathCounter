@@ -47,7 +47,8 @@ class ProfileManager:
                 if self._is_registry(data):
                     return data
                 logger.error("profiles.json isn't a profile list; recreating it")
-            except (OSError, ValueError):  # ValueError: not JSON, or not even text
+            # Not JSON, not even text, or nested absurdly deep.
+            except (OSError, ValueError, RecursionError):
                 logger.exception("Could not read profiles.json; recreating it")
             return self._rebuilt_registry()
         # Fresh registry: Default profile maps to the legacy database path so

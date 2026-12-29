@@ -99,6 +99,11 @@ def test_damaged_or_unsafe_setups_are_refused(database, change) -> None:
         presets.parse_preset(json.dumps(preset).encode())
 
 
+def test_a_setup_nested_too_deep_is_refused() -> None:
+    with pytest.raises(presets.PresetError):
+        presets.parse_preset(b"[" * 100_000)
+
+
 def test_an_older_setup_loads_without_its_pause_screens(database) -> None:
     preset = presets.export_preset(database, _game_with_setup(database))
     preset["screens"].append({**preset["screens"][0], "kind": "pause"})

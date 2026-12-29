@@ -58,6 +58,10 @@ newest first. Downloads are on the
   program holds the data file. The second try never ran, so that death was lost.
 - **A damaged data file no longer stops the app from opening.** Some kinds of damage did:
   now the file is always kept under another name and the app starts with a new one.
+- A file that isn't a save, or is damaged, always gets a message when you load it. Some
+  kinds were ignored without a word. A damaged setup file or profile list is handled too.
+- Log detection refuses a search text that could freeze the app, such as `(a+)+`.
+- The phone page says a link no longer works for any wrong key; some got no answer.
 - Opening an empty profile stops reading the last game's save file, which caused an error
   the next time that game saved.
 

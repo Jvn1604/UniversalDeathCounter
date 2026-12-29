@@ -338,9 +338,18 @@ def test_death_pattern_is_case_insensitive_and_validated() -> None:
     assert pattern.search("[12:00:01] [CHAT] Steve was slain by Zombie")
     assert pattern.search("STEVE DIED")
     assert not pattern.search("Alex was slain by Zombie")
-    for bad in ("", "   ", "(unclosed"):
+    for bad in ("", "   ", "(unclosed", "a{99999999999}", "(" * 5000 + ")" * 5000):
         with pytest.raises(ValueError):
             compile_death_pattern(bad)
+
+
+def test_a_death_pattern_that_could_freeze_the_app_is_refused() -> None:
+    for slow in ("(a+)+$", "(a*)*b", "((x|y+)z?)+", "(a?){25}", "(?:died.*)+by", "(?=(a+)+b)"):
+        with pytest.raises(ValueError, match="repeat"):
+            compile_death_pattern(slow)
+    for fine in ("died", ".*died.*by.*", "(steve )?died", "(ha)+", "(died|slain)+",
+                 r"\d+:\d+ you died", r"(\d{2}:){2}", "[a-z]+ was (killed|slain)( by .+)?"):
+        compile_death_pattern(fine)
 
 
 def test_scan_log_counts_matches(tmp_path) -> None:

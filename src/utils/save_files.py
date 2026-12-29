@@ -64,8 +64,11 @@ def read_save(path: Path) -> dict[str, Any]:
         OSError: The file can't be read.
         ValueError: It isn't a save or backup of this app.
     """
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or "games" not in data:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (ValueError, RecursionError):  # not JSON, not text, or nested absurdly deep
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("games"), list):
         raise ValueError("This file isn't a DUDC save or backup.")
     if not isinstance(data.get(RESUME_KEY), dict):
         data.pop(RESUME_KEY, None)  # damaged: the games still load, nothing is resumed
@@ -78,7 +81,7 @@ def describe(data: dict[str, Any]) -> str:
     if not resume.get("game_name"):
         games = len(data.get("games", []))
         return f"{games} game{'' if games == 1 else 's'}, nothing in progress."
-    lines = [resume["game_name"]]
+    lines = [str(resume["game_name"])]
     if resume.get("session_deaths") is not None:
         deaths = resume["session_deaths"]
         lines[0] += f"  ·  session: {deaths} death{'' if deaths == 1 else 's'}"
@@ -86,6 +89,6 @@ def describe(data: dict[str, Any]) -> str:
     if saved:
         try:
             lines.append(f"Saved {datetime.fromisoformat(saved):%a %d %b, %H:%M}")
-        except ValueError:
+        except (ValueError, TypeError):
             pass
     return "\n".join(lines)

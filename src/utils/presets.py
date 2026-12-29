@@ -114,7 +114,7 @@ def parse_preset(data: bytes) -> dict[str, Any]:
         raise PresetError("That file is too big to be a setup.")
     try:
         preset = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+    except (ValueError, RecursionError) as exc:  # not JSON, not text, or nested too deep
         raise PresetError("That isn't a DUDC setup file.") from exc
     if not isinstance(preset, dict) or preset.get("format") != PRESET_FORMAT:
         raise PresetError("That isn't a DUDC setup file (or it's for a newer app).")

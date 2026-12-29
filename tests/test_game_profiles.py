@@ -249,7 +249,8 @@ def test_a_profile_the_player_named_keeps_its_name(tmp_path) -> None:
 
 
 @pytest.mark.parametrize("content", [
-    b"\0" * 126, b"\xff\xfe{[", b'{"active": 5, "profiles": "x"}', b'{"active": "x"}'])
+    b"\0" * 126, b"\xff\xfe{[", pytest.param(b"[" * 100_000, id="deep"),
+    b'{"active": 5, "profiles": "x"}', b'{"active": "x"}'])
 def test_a_damaged_profile_list_is_made_again_from_the_databases(tmp_path, content) -> None:
     manager = ProfileManager(tmp_path)
     for name in ("Lies of P", "Wuchang"):

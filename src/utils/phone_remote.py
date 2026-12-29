@@ -135,7 +135,8 @@ def _handler_for(remote: PhoneRemote) -> type[BaseHTTPRequestHandler]:
 
         def _authorized(self) -> bool:
             query = parse_qs(urlparse(self.path).query)
-            return secrets.compare_digest(query.get("k", [""])[0], remote._key)
+            key = query.get("k", [""])[0]
+            return secrets.compare_digest(key.encode(), remote._key.encode())  # str: ASCII only
 
         def _send(self, status: int, body: bytes, content_type: str) -> None:
             self.send_response(status)
