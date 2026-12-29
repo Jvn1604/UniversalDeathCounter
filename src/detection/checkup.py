@@ -115,7 +115,7 @@ def check(setup: DetectionSetup | None, history: ScoreHistory, status: str,
     from_save = setup.counts_from_save
     if mode == DETECTION_MODE_OFF and not from_save:
         return Finding("Auto-detect is off for this game",
-                       "Turn it on in Set Up Detection.", ACTION_SETUP)
+                       "Pick the detection method in Set Up Detection.", ACTION_SETUP)
     if paused:
         return Finding("Auto-detect is paused", "Nothing counts until you resume it.",
                        ACTION_RESUME)

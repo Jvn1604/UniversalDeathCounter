@@ -97,6 +97,7 @@ from src.detection.log_watcher import LogWatcher
 from src.detection.matchers import (
     SOULS_PRESET_EXES,
     DeathTemplate,
+    HealthBar,
 )
 from src.detection.obs_client import ObsClient, ObsError
 from src.detection.save_deaths import find_known_saves
@@ -632,7 +633,7 @@ class MainWindow(QMainWindow):
             for name in self._profile_manager.list_profiles():
                 label = name
                 if name == DEFAULT_PROFILE_NAME and not self._profile_has_games(name):
-                    label = f"{name} (no game)"
+                    label = "No game yet"
                 combo.addItem(game_icon, label, userData=name)
             combo.addItem(icons.icon("plus", icons.color(icons.NORMAL), size=16),
                           "Add a game…", userData=_ADD_GAME_SENTINEL)
@@ -1340,15 +1341,7 @@ class MainWindow(QMainWindow):
         counting_layout.addWidget(section_title("Counting"))
         self._match_label = QLabel("Live match: shows here while DUDC watches the game.")
         self._match_label.setTextFormat(Qt.TextFormat.RichText)
-        check_button = QPushButton(" Check Detection")
-        icons.set_icon(check_button, "circle-check", size=16)
-        check_button.setToolTip("A death wasn't counted? See why, and what to do about it.")
-        check_button.clicked.connect(self._open_check_dialog)
-        self._needs_game.append(check_button)
-        match_row = QHBoxLayout()
-        match_row.addWidget(self._match_label, 1)
-        match_row.addWidget(check_button)
-        counting_layout.addLayout(match_row)
+        counting_layout.addWidget(self._match_label)
         row = QHBoxLayout()
         row.addWidget(QLabel("Counts when the screen matches at least"))
         self._threshold_slider = QSlider(Qt.Orientation.Horizontal)
@@ -1421,6 +1414,18 @@ class MainWindow(QMainWindow):
         self._detect_status_label_mirror = pill
         status_layout.addWidget(section_title("Status"))
         status_layout.addWidget(pill)
+        # The next thing to do, in one sentence, and the button that does it.
+        self._detect_step = QLabel()
+        self._detect_step.setTextFormat(Qt.TextFormat.RichText)
+        self._detect_step.setWordWrap(True)
+        status_layout.addSpacing(4)
+        status_layout.addWidget(self._detect_step)
+        self._detect_step_btn = QPushButton()
+        self._detect_step_btn.setObjectName("AccentButton")
+        self._detect_step_btn.setMinimumHeight(42)
+        self._detect_step_btn.clicked.connect(lambda: self._detect_step_action())
+        self._detect_step_action: Callable[[], object] = self._open_add_game_wizard
+        status_layout.addWidget(self._detect_step_btn, 0, Qt.AlignmentFlag.AlignLeft)
         self._detect_page_info = QLabel("")
         self._detect_page_info.setObjectName("Muted")
         # Short fixed lines: word-wrapped rich text inside a scroll area gets
@@ -1428,7 +1433,11 @@ class MainWindow(QMainWindow):
         self._detect_page_info.setTextFormat(Qt.TextFormat.RichText)
         status_layout.addWidget(self._detect_page_info)
         layout.addWidget(status)
-        layout.addWidget(self._build_counting_card())
+        # Everything a set-up game doesn't need sits behind "More Options".
+        self._detect_more = QWidget()
+        more_layout = QVBoxLayout(self._detect_more)
+        more_layout.setContentsMargins(0, 0, 0, 0)
+        more_layout.setSpacing(layout.spacing())
 
         watch, watch_layout = card(margins=18)
         watch_layout.addWidget(section_title("What to watch"))
@@ -1481,13 +1490,14 @@ class MainWindow(QMainWindow):
         self._watch_hint.setWordWrap(True)
         watch_layout.addWidget(self._watch_hint)
         self._watch_card = watch
-        layout.addWidget(watch)
+        more_layout.addWidget(watch)
+        more_layout.addWidget(self._build_counting_card())
 
         setup_button = QPushButton(" Set Up Detection…")
-        setup_button.setObjectName("AccentButton")
-        icons.set_icon(setup_button, "wand-sparkles", icons.ACCENT, size=16)
+        icons.set_icon(setup_button, "wand-sparkles", size=16)
+        setup_button.setToolTip("All of this game's detection settings in one window.")
         setup_button.clicked.connect(self._open_auto_detect_window)
-        capture_button = QPushButton(" Capture Screen")
+        capture_button = self._capture_btn = QPushButton(" Capture Screen")
         icons.set_icon(capture_button, "camera", size=16)
         capture_button.setToolTip(
             "A death wasn't counted, or teach a boss victory banner: pick the screen "
@@ -1511,16 +1521,29 @@ class MainWindow(QMainWindow):
             "count for this game."
         )
         no_screen_button.clicked.connect(self._open_death_method_dialog)
+        check_button = QPushButton(" Check Detection")
+        icons.set_icon(check_button, "circle-check", size=16)
+        check_button.setToolTip("A death wasn't counted? See why, and what to do about it.")
+        check_button.clicked.connect(self._open_check_dialog)
         for button in (setup_button, capture_button, self._pause_btn_detect, library_button,
-                       no_screen_button):
+                       no_screen_button, check_button):
             button.setMinimumHeight(42)
-        self._needs_game += [setup_button, library_button, capture_button,
-                             self._pause_btn_detect, no_screen_button]
-        layout.addLayout(
-            row(setup_button, library_button, capture_button, no_screen_button,
-                self._pause_btn_detect)
+        actions = self._detect_actions = QWidget()
+        actions_layout = QVBoxLayout(actions)
+        actions_layout.setContentsMargins(0, 0, 0, 0)
+        actions_layout.addLayout(
+            row(check_button, capture_button, no_screen_button, self._pause_btn_detect)
         )
-        layout.addWidget(self._build_save_card())
+        more_button = self._detect_more_btn = QPushButton(" More Options")
+        more_button.setObjectName("GhostButton")
+        more_button.setCheckable(True)
+        more_button.toggled.connect(self._show_more_detection)
+        actions_layout.addWidget(more_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self._show_more_detection(False)
+        layout.addWidget(actions)
+        layout.addWidget(self._detect_more)
+        more_layout.addLayout(row(setup_button, library_button))
+        more_layout.addWidget(self._build_save_card())
 
         tips, tips_layout = card(margins=18)
         tips_layout.addWidget(section_title("How it learns"))
@@ -1536,9 +1559,15 @@ class MainWindow(QMainWindow):
         tip.setWordWrap(True)
         tip.setTextFormat(Qt.TextFormat.RichText)
         tips_layout.addWidget(tip)
-        layout.addWidget(tips)
+        more_layout.addWidget(tips)
         layout.addStretch()
         return page
+
+    def _show_more_detection(self, shown: bool) -> None:
+        """Open or close the Detection page's More Options."""
+        self._detect_more_btn.setChecked(shown)
+        self._detect_more.setVisible(shown)
+        icons.set_icon(self._detect_more_btn, "chevron-down" if shown else "chevron-right", size=16)
 
     def _build_save_card(self) -> QWidget:
         """The game's own death count, read from its save file."""
@@ -2233,14 +2262,20 @@ class MainWindow(QMainWindow):
 
     def _refresh_detection_page(self) -> None:
         game_id = self._counter_manager.current_game_id
-        self._watch_card.setVisible(game_id is not None)
-        self._counting_card.setVisible(game_id is not None)
+        self._detect_actions.setVisible(game_id is not None)
+        self._detect_page_info.setVisible(game_id is not None)
+        self._detect_more.setVisible(game_id is not None and self._detect_more_btn.isChecked())
         self._refresh_save_card()  # hidden without a game; saves found since are listed
+        text, label, icon_name, action = self._detection_next_step(game_id)
+        self._detect_step.setText(text)
+        self._detect_step_btn.setVisible(bool(label))
+        if label:
+            self._detect_step_btn.setText(f" {label}")
+            icons.set_icon(self._detect_step_btn, icon_name, icons.ACCENT, size=16)
+            self._detect_step_action = action
+        # The same button twice only makes people wonder which one is right.
+        self._capture_btn.setVisible(label != "Capture Screen")
         if game_id is None:
-            self._detect_page_info.setText(
-                "Add a game first: in the game list on the Death Counter page, choose "
-                "<b>+ Add game from .exe…</b> or <b>+ Add game without .exe…</b>"
-            )
             return
         if not self._watch_display_combo.count():  # listing displays takes a moment
             for number, label in list_displays():
@@ -2266,8 +2301,8 @@ class MainWindow(QMainWindow):
                 f"Watching {Path(setup.exe_path).name}. If it keeps saying "
                 "\"Waiting for … to start\" while you play, choose A whole display."
                 if has_exe
-                else "Pick the game's .exe. Microsoft Store / Game Pass game? Start it and "
-                "use Pick a Running Game. Or choose A whole display."
+                else "Easiest: start the game and use Pick a Running Game. Or pick its .exe, "
+                "or choose A whole display."
             )
         mode = setup.mode
         self._threshold_slider.blockSignals(True)
@@ -2280,7 +2315,6 @@ class MainWindow(QMainWindow):
                   for kind in (SCREEN_DEATH, SCREEN_VICTORY)}
         method = "Save file" if setup.counts_from_save else _MODE_NAMES.get(mode, mode)
         self._detect_page_info.setText(
-            f"{self._detection_next_step(game_id, mode, counts[SCREEN_DEATH])}"
             f"<b>Method:</b> {method}"
             " &nbsp; · &nbsp; "
             f"<b>Watching:</b> {watched}<br>"
@@ -2288,29 +2322,54 @@ class MainWindow(QMainWindow):
             f"boss victory {counts[SCREEN_VICTORY]}"
         )
 
-    def _detection_next_step(self, game_id: int, mode: str, death_screens: int) -> str:
-        """Setting up auto-detect, in three steps: which one is next (a line of HTML)."""
-        if self._detection(game_id).counts_from_save:
-            return ("<b>Ready:</b> die once. The count goes up by itself when the game saves, "
-                    "usually as you come back to life.<br>")
-        source = self._detection(game_id).has_source
+    def _detection_next_step(
+            self, game_id: int | None) -> tuple[str, str, str, Callable[[], object]]:
+        """
+        What to do next so deaths count by themselves: a line of HTML, and the
+        button that does it as (label, icon, action). No label: nothing to do.
+        """
+        if game_id is None:
+            return ("<b>Start here:</b> add the game you're playing.",
+                    "Add a Game…", "plus", self._open_add_game_wizard)
+        setup = self._detection(game_id)
+        mode, method = setup.mode, setup.death_method
         calibrate = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
         undo = self._prefs.get(SETTING_HOTKEY_UNDO).upper()
-        reads_itself = mode in (DETECTION_MODE_SOULS, DETECTION_MODE_LOG, DETECTION_MODE_HEALTH)
-        if not source and mode != DETECTION_MODE_LOG:
-            step = ("Step 1 of 3: tell it what to watch. Pick the game's .exe below, or "
-                    "choose A whole display.")
-        elif not death_screens and not reads_itself:
-            step = (f"Step 2 of 3: teach it your death screen. In the game, when the death "
-                    f"screen shows, press <b>{calibrate}</b> and drag a box around the death "
-                    "text. Or click Set Up Detection.")
+        open_setup = ("Set Up Detection…", "wand-sparkles", self._open_auto_detect_window)
+        nothing = ("", "", lambda: None)
+        if setup.counts_from_save:
+            return ("<b>Ready:</b> die once. The count goes up by itself when the game saves, "
+                    "usually as you come back to life.", *nothing)
+        if method == DEATH_SAVE:
+            return ("<b>Reading the game's save:</b> its death total is under More Options.",
+                    "Show It", "save", lambda: self._show_more_detection(True))
+        if mode == DETECTION_MODE_LOG:
+            if not (setup.options.get("log_path") and setup.options.get("log_pattern")):
+                return ("<b>Next:</b> choose the game's log file and the text it writes when "
+                        "you die.", *open_setup)
+        elif not setup.has_source:
+            return ("<b>Step 1 of 3:</b> show it your game. Start the game, then pick it from "
+                    "the list.", "Pick Your Game…", "app-window",
+                    lambda: self._pick_running_game_exe(game_id))
+        elif mode == DETECTION_MODE_HEALTH:
+            if HealthBar.from_options(setup.options) is None:
+                return (f"<b>Step 2 of 3:</b> show it your health bar. In the game, at full "
+                        f"health, press <b>{calibrate}</b> and drag a box around the bar.",
+                        *open_setup)
+        elif mode == DETECTION_MODE_OFF and not setup.screen_count():
+            return (f"<b>You count with a key:</b> press <b>{self._increment_key()}</b> when you "
+                    "die. Want it to count by itself?",
+                    "Count Automatically…", "wand-sparkles", self._open_death_method_dialog)
         elif mode == DETECTION_MODE_OFF:
-            step = "Last step: turn it on with Set Up Detection."
-        else:
-            step = (f"Step 3 of 3: ready. Die once: the count goes up by itself "
-                    f"(<b>{undo}</b> takes back a wrong one).")
-        number, _colon, rest = step.partition(":")
-        return f"<b>{number}:</b>{rest}<br>"
+            return ("<b>Last step:</b> auto-detect is off for this game. Turn it on.",
+                    "Turn On", "scan-eye", lambda: self._apply_death_method(game_id, DEATH_SCREEN))
+        elif mode != DETECTION_MODE_SOULS and not setup.screen_count():
+            return (f"<b>Step 2 of 3:</b> show it your death screen. When you die, press "
+                    f"<b>{calibrate}</b> and drag a box around the death text. Too late? Pick "
+                    "it from the last few seconds:",
+                    "Capture Screen", "camera", self._open_death_screen_dialog)
+        return (f"<b>All set:</b> die once and the count goes up by itself. <b>{undo}</b> takes "
+                "back a wrong one.", *nothing)
 
     # ----------------------------------------------------------------
     # System tray
@@ -2839,6 +2898,7 @@ class MainWindow(QMainWindow):
                             "for each death", icon="keyboard", seconds=8)
         elif method == DEATH_SAVE:
             self._show_page(_PAGE_DETECTION)
+            self._show_more_detection(True)  # the save's card is in there
             self._choose_save_file()
         elif method in (DEATH_HEALTH, DEATH_LOG):
             self._show_page(_PAGE_DETECTION)

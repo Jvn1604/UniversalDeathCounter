@@ -307,6 +307,8 @@ def test_the_save_card_waits_for_a_game(tmp_path, monkeypatch) -> None:
     win = mw.MainWindow()
     try:
         win._show_page(_PAGE_DETECTION)
+        win._show_more_detection(True)
+        win._refresh_detection_page()
         assert not win._save_card.isVisibleTo(win)  # no game yet
         game = win._database.create_game("Sekiro")
         win._reload_games(select_game_id=game)

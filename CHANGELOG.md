@@ -14,6 +14,14 @@ newest first. Downloads are on the
   own number, isn't counted as a death.
 
 ### Changed
+- **Easier to start and to understand.**
+  - Adding a game: start it and click it in a list of your open windows. Finding the .exe
+    still works.
+  - The Detection page shows one next step with the button that does it. Everything a
+    set-up game doesn't need is under **More Options**.
+  - "How do you know you died?" shows the three usual answers first, in fewer words.
+  - Teaching the death screen is explained in three short steps.
+  - The open windows list waits for your click: it could take the first window by itself.
 - **Death screens are recognized better, and with less work.** DUDC now also compares the
   outline of the death text. In tests, half see-through text over a changing scene was
   found 97 times in 100 (28 before), white text over a busy scene 97 (71 before), and text

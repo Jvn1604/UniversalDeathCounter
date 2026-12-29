@@ -186,6 +186,7 @@ def test_detection_page_switches_what_to_watch(window, monkeypatch) -> None:
     game = db.create_game("Hades")
     window._reload_games(select_game_id=game)
     window._show_page(mw._PAGE_DETECTION)
+    window._detect_more_btn.click()
     assert window._watch_card.isVisibleTo(window)
     window._watch_display_combo.setCurrentIndex(1)
     window._watch_buttons.button(1).click()  # A whole display

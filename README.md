@@ -72,8 +72,8 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 ## Features
 
 ### 💀 Automatic death detection
-- **Add a game straight from its `.exe`** (or its `.app` on a Mac; Proton and Wine games on Linux work too). The app watches that game's window and counts a death whenever the death screen appears.
-- **No `.exe`? Watch a whole display instead.** If the game's `.exe` isn't found (a launcher, an emulator, cloud gaming), add it with **+ Add game without .exe…** in the game list (or choose **What to watch → A whole display** on the Detection page), capture your death screen once (F8 on it, or Capture Screen afterwards), and the same screen on that display counts a death.
+- **Add a game in two clicks.** Start it and pick it from the list of open windows, or choose its `.exe` (or its `.app` on a Mac; Proton and Wine games on Linux work too). The app watches that game's window and counts a death whenever the death screen appears.
+- **No `.exe`? Watch a whole display instead.** If the game's `.exe` isn't found (a launcher, an emulator, cloud gaming), choose **Emulator, cloud gaming or a console stream** when you add it (or **More Options → What to watch → A whole display** on the Detection page), capture your death screen once (F8 on it, or Capture Screen afterwards), and the same screen on that display counts a death.
 - **Works with any game.** Teach it the death screen once, either by pressing `F8` on the death screen or afterwards with **📷 Capture Screen…**, which lets you pick the frame from the last few seconds.
 - **Zero setup for Souls games.** The built-in preset recognizes Elden Ring, Dark Souls I–III and Sekiro.
 - **No death screen? Use the health bar.** Mark your health bar once at full health, and a death counts when it empties.
@@ -167,8 +167,8 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 ## Quick start
 
 1. Install and open **DUDC**. The **Quick Start** checklist opens and ticks itself off as you go.
-2. In the **Game** dropdown, choose **+ Add game from .exe…** and pick your game's `.exe` (for example `eldenring.exe`). On a Mac, pick the game's app; on Linux, the `.exe` in its Proton folder or the game's program.
-3. Launch the game. On Windows any mode works, exclusive fullscreen too; on a Mac or Linux use **borderless or windowed**.
+2. Launch your game.
+3. In DUDC click **Add a Game…** and pick it from your open windows. (Or choose its `.exe`; on a Mac the game's app, on Linux the `.exe` in its Proton folder or the game's program.) On Windows any mode works, exclusive fullscreen too; on a Mac or Linux use **borderless or windowed**.
 4. Die. 💀
    - **Souls games** are counted automatically.
    - **Any other game:** the first time, press `F8` on the death screen and drag a box around the death text. From then on deaths are counted automatically.
@@ -197,7 +197,7 @@ Controller presses also reach the game, so use a combo, not a single button.
 
 ## Auto death detection: how it works
 
-Pick a method per game on the **Detection** page (**Set Up Detection**):
+The **Detection** page always shows the next step and the button for it. To change how deaths count, click **No Death Screen?**; every setting is under **More Options → Set Up Detection**:
 
 | Method | Best for | Setup |
 |---|---|---|
@@ -234,7 +234,7 @@ Another program has already registered that key. On many PCs plain `F12` is take
 
 **Deaths aren't detected**
 1. Check the status line on the Death Counter page. It should say *"Watching <game>.exe for deaths"* (or *"Watching Display 1 for deaths"*).
-   If it keeps saying *Waiting for <game>.exe to start* while the game runs, the game runs under another program: choose **Watch: A whole display** in Set Up Detection.
+   If it keeps saying *Waiting for <game>.exe to start* while the game runs, the game runs under another program: choose **More Options → What to watch → A whole display** on the Detection page.
 2. If it says the capture is **black**, switch the game to borderless or windowed mode (on Windows, exclusive fullscreen is normally handled for you), or read the game from OBS (Console page). On a Mac, allow Screen Recording for the app; on a Wayland desktop, read the game from OBS instead.
 3. If it's watching but misses deaths, click **Check Detection** (Detection page) right after a death: it says why it wasn't counted and has a button that fixes it.
 

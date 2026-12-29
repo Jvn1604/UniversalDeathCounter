@@ -194,19 +194,44 @@ def test_save_lights_up_only_when_something_changed(window) -> None:
     assert not settings._save_button.isEnabled()
 
 
-def test_detection_page_names_the_next_setup_step(window) -> None:
-    from src.utils.constants import DETECTION_MODE_TEMPLATE
+def test_detection_page_names_the_next_setup_step(window, monkeypatch) -> None:
+    from src.utils.constants import (
+        DETECTION_MODE_HEALTH,
+        DETECTION_MODE_OFF,
+        DETECTION_MODE_TEMPLATE,
+    )
 
     game = window._counter_manager.current_game_id
-    window._refresh_detection_page()
-    assert "Step 1 of 3" in window._detect_page_info.text()
-    window._database.set_game_detection(game, "C:/Games/LOP.exe", DETECTION_MODE_TEMPLATE)
-    window._refresh_detection_page()
-    assert "Step 2 of 3" in window._detect_page_info.text()
-    assert "F8" in window._detect_page_info.text()
+    step, button = window._detect_step, window._detect_step_btn
+
+    def now(exe: str | None = None, mode: str | None = None) -> str:
+        if mode is not None:
+            window._database.set_game_detection(game, exe, mode)
+        window._refresh_detection_page()
+        return step.text()
+
+    assert "Step 1 of 3" in now()
+    picked = []
+    monkeypatch.setattr(window, "_pick_running_game_exe", picked.append)
+    button.click()
+    assert picked == [game]  # the button does what the text says
+    exe = "C:/Games/LOP.exe"
+    assert "health bar" in now(exe, DETECTION_MODE_HEALTH)
+    assert "count with a key" in now(exe, DETECTION_MODE_OFF)  # a choice, not a fault
+    assert "Step 2 of 3" in now(exe, DETECTION_MODE_TEMPLATE) and "F8" in step.text()
+    assert not window._capture_btn.isVisibleTo(window._detect_actions)  # it's the big button
     window._database.add_death_template(game, "[0.3, 0.4, 0.4, 0.15]", b"\x01\x00\x01\x00\x80")
+    assert "All set" in now() and button.isHidden()
+    assert window._capture_btn.isVisibleTo(window._detect_actions)
+
+
+def test_more_options_open_on_a_click(window) -> None:
     window._refresh_detection_page()
-    assert "Step 3 of 3" in window._detect_page_info.text()
+    assert window._detect_more.isHidden()
+    window._detect_more_btn.click()
+    assert not window._detect_more.isHidden()
+    window._refresh_detection_page()
+    assert not window._detect_more.isHidden()  # stays open
 
 
 def test_a_death_key_with_no_game_says_so_once_in_a_while(window, monkeypatch) -> None:

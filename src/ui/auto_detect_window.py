@@ -244,11 +244,13 @@ class HealthBarDialog(CalibrationDialog):
 def first_death_hint(hotkey: str) -> str:
     """How to teach the app a game's death screen, for info messages."""
     return (
-        "Detection starts once the app knows this game's death screen. The next time "
-        f"you die, either press {hotkey} while the death screen shows, or click "
-        "Capture Screen on the Detection page afterwards and pick it from the last few "
-        "seconds. Already have a screenshot of it? Load it there with Load Screenshot "
-        "File, even with the game closed."
+        "<p>Show the app this game's death screen once. After that it counts by itself.</p>"
+        "<ol style='margin-left:-20px'>"
+        "<li>Play until you die.</li>"
+        f"<li>While the death screen shows, press <b>{hotkey}</b>.</li>"
+        "<li>Drag a box around the death text (like YOU DIED).</li></ol>"
+        "<p>Too late, or have a screenshot? Click <b>Capture Screen</b> on the Detection "
+        "page.</p>"
     )
 
 
@@ -439,10 +441,8 @@ class AutoDetectWindow(QDialog):
             layout.addWidget(warning)
 
         intro = QLabel(
-            "The app counts a death when the death screen appears, when your health bar "
-            "empties, or when the game writes a death to its log file. It only reads the "
-            "screen or files, so it is safe with anti-cheat. On Windows, exclusive "
-            "fullscreen works too; if the capture is ever black, run the game in "
+            "All of this game's detection settings. The app only reads the screen or files, "
+            "so it is safe with anti-cheat. If the capture is ever black, run the game in "
             "borderless or windowed mode."
         )
         intro.setWordWrap(True)
