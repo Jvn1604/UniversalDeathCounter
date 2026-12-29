@@ -326,6 +326,9 @@ class DetectionSetup:
             mode = DETECTION_MODE_TEMPLATE  # back to watching for a death screen
         if mode is not None:
             self.set_mode(mode)
+        save = SaveCount(self._db, self.game_id)
+        if method != DEATH_SAVE and save.path:
+            save.set_counting(False)  # a learned save only shows its number again
 
     # ---------------------------------------------------------------- building
     def obs_settings(self) -> tuple[str, int, str]:

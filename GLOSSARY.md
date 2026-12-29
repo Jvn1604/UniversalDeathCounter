@@ -95,7 +95,9 @@ death of that character, from before the app was used too. Stored per game by
 read, where in the file the count sits, and the cycle choice. `SaveWatcher`
 notices when the game writes the save, reads it, and stores only the count and
 its position. For Black Myth: Wukong the spot is known (`wukong_save.py`), so a
-rise counts as deaths and the screen isn't watched for them.
+rise counts as deaths and the screen isn't watched for them. For a learned save the
+player can choose the same (*Count deaths from this save*), if only one number in it
+went up with each death.
 
 **Cycle (NG+)**
 A new playthrough of the same character. With *count this cycle only*, the

@@ -130,8 +130,9 @@ def play(tmp_path, monkeypatch):
 def test_each_new_death_counts_once(play) -> None:
     assert play.found == [] and play.count.last == 40  # the old ones aren't new
     assert not play.watcher.learning
+    play.watcher.deaths_found.connect(  # the window counts them, one by one
+        lambda _game, _new: [play.watcher.note_deaths(n + 1) for n in range(sum(play.found))])
     play.write(41)
-    play.watcher.note_deaths(1)  # the window counted it
     play.write(41)  # an autosave without a death
     play.write(43)
     assert play.found == [1, 2] and play.count.last == 43

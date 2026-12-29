@@ -99,7 +99,7 @@ from src.detection.matchers import (
     DeathTemplate,
 )
 from src.detection.obs_client import ObsClient, ObsError
-from src.detection.save_deaths import find_known_saves
+from src.detection.save_deaths import find_known_saves, has_known_count
 from src.detection.save_watcher import SaveCount, SaveWatcher
 from src.detection.setup import (
     DEATH_HEALTH,
@@ -485,6 +485,8 @@ class MainWindow(QMainWindow):
         self._save_watcher = SaveWatcher(self)
         self._save_watcher.count_changed.connect(self._on_save_count_changed)
         self._save_watcher.deaths_found.connect(self._on_save_deaths)
+        self._save_watcher.learned.connect(self._offer_save_counting)
+        self._save_watcher.count_lost.connect(self._on_save_count_lost)
         self._save_watcher.status_changed.connect(self._on_save_status)
         self._log_watcher = LogWatcher(parent=self)
         self._detection_paused = False  # not persisted: every launch starts active
@@ -1592,7 +1594,9 @@ class MainWindow(QMainWindow):
             "cycles. Pick the save, then play: after your next 2 deaths it knows where "
             "the count is. Only the file is read.<br>"
             "<b>Black Myth: Wukong:</b> pick your character's save and new deaths count by "
-            "themselves when the game saves, a moment after you die. Don't press +1 too."
+            "themselves when the game saves, a moment after you die. Don't press +1 too.<br>"
+            "<b>Other games:</b> once the count is found, tick the box below to count new "
+            "deaths from the save too."
         )
         intro.setObjectName("Muted")
         intro.setWordWrap(True)
@@ -1619,6 +1623,9 @@ class MainWindow(QMainWindow):
         self._save_status = QLabel()
         self._save_status.setWordWrap(True)
         save_layout.addWidget(self._save_status)
+        self._save_counts_check = QCheckBox("Count deaths from this save")
+        self._save_counts_check.clicked.connect(self._on_save_counting_clicked)
+        save_layout.addWidget(self._save_counts_check)
         self._save_cycle_check = QCheckBox("Count this cycle only (NG+)")
         self._save_cycle_check.setToolTip(
             "Show the deaths since the cycle started, instead of the save's whole total."
@@ -1697,6 +1704,18 @@ class MainWindow(QMainWindow):
             "Not set up. Elden Ring, Sekiro, Dark Souls II/III and Black Myth: Wukong saves "
             "are listed when found; for other games choose the save file."
         ))
+        # Always so for Wukong, whose count is known: nothing to choose.
+        self._save_counts_check.setVisible(bool(path) and not has_known_count(path))
+        can_count = count is not None and count.can_count
+        self._save_counts_check.setEnabled(can_count)
+        self._save_counts_check.setChecked(count is not None and count.counts_deaths)
+        self._save_counts_check.setToolTip(
+            "New deaths count when the game saves, which can be a while after you die. The "
+            "death screen, health bar and log aren't used meanwhile, so no death counts twice."
+            if can_count else
+            "Only once exactly one number in the save goes up with each death. A number found "
+            "by an older version doesn't count: press Stop, then pick the save again."
+        )
         has_count = count is not None and count.last is not None
         for widget in (self._save_cycle_check, self._save_cycle_btn, self._save_show_btn):
             widget.setEnabled(has_count)
@@ -1726,6 +1745,55 @@ class MainWindow(QMainWindow):
                 f"Reading {Path(path).name}. Die as usual: after 2 deaths the game's "
                 "own count appears.", seconds=6, icon="save",
             )
+
+    def _on_save_counting_clicked(self, on: bool) -> None:
+        if on:
+            self._ask_to_count_from_save()
+        else:
+            self._set_save_counting(False)
+
+    def _ask_to_count_from_save(self) -> None:
+        """The player checks the number first: a wrong one would add deaths that weren't."""
+        count = self._save_count()
+        if count is not None and count.can_count:
+            answer = QMessageBox.question(
+                self, "Count Deaths From This Save",
+                f"The save says this character has died {count.last:,} times. Is that right?\n\n"
+                "If it is, new deaths count when the game saves, which can be a while after "
+                "you die. The death screen, health bar and log aren't used meanwhile.",
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                self._set_save_counting(True)
+                return
+        self._refresh_save_card()  # the box as it was
+
+    def _set_save_counting(self, on: bool) -> None:
+        count = self._save_count()
+        if count is None:
+            return
+        count.set_counting(on)
+        self._configure_save_watcher()
+        self._configure_detection()  # nothing else counts too: a death would count twice
+        self._toast.say("New deaths count when the game saves" if on
+                        else "The save only shows its number now", icon="save", seconds=6)
+
+    def _offer_save_counting(self, game_id: int) -> None:
+        """The count was just found: say once that deaths can count from it."""
+        self._refresh_save_card()
+        if SaveCount(self._database, game_id).offer_counting():
+            self._note("Found this game's own death count in its save. New deaths can count "
+                       "from it by themselves.", "save", "Show Me", self._show_save_card)
+
+    def _show_save_card(self) -> None:
+        self._go_to(_PAGE_DETECTION)
+        self._show_more_detection(True)  # the save's card is in there
+
+    def _on_save_count_lost(self, _game_id: int) -> None:
+        self._configure_detection()
+        self._refresh_save_card()
+        self._note("The death count in the game's save can't be found any more, so deaths "
+                   "don't count from it. Your earlier way of counting is back.", "save",
+                   "Detection", self._show_save_card)
 
     def _on_save_picked(self, index: int) -> None:
         path = self._save_combo.itemData(index) or ""
@@ -2916,6 +2984,7 @@ class MainWindow(QMainWindow):
         """Set a game up for the way its deaths show, and open the next step."""
         setup = self._detection(game_id)
         setup.apply_method(method)
+        self._configure_save_watcher()  # another method: the save stops counting
         if method == DEATH_KEYS:
             self._show_page(_PAGE_COUNTER)
             self._toast.say(f"Press {self._increment_key()} (or your controller button) "

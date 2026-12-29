@@ -12,6 +12,11 @@ newest first. Downloads are on the
   (save file)*, pick your character's save: each new death counts when the game saves,
   usually as you come back to life. Unlocking a new shrine, which can raise the game's
   own number, isn't counted as a death.
+- **Deaths can count from other games' saves too** (experimental). Once DUDC has found the
+  game's own death count, tick *Count deaths from this save* on the Detection page and
+  check the number it shows. New deaths then count when the game saves, and the death
+  screen isn't used meanwhile. If the count can't be found any more, the bell says so and
+  your earlier way of counting is back.
 
 ### Changed
 - **Better overlays.**
@@ -54,6 +59,10 @@ newest first. Downloads are on the
   Windows draws around it made the picture look not quite black, so the dot stayed green.
 - The Detection page no longer says "All set" while the status above it shows a failure.
 - Check Detection works in Tamil: it could say the screen isn't being read when it was.
+- **DUDC no longer guesses a save's death count.** If several different numbers went up with
+  each death, it could pick the wrong one; now it keeps learning until one is left.
+- A death added with F9 no longer counts again when the game saves something else before it
+  saves that death.
 - **The window no longer freezes for up to 11 seconds when another program holds the data
   file.** The death counts at once and is saved as soon as the file is free, with the time
   it happened. The bell says so if that takes more than 30 seconds.
