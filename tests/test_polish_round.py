@@ -225,6 +225,20 @@ def test_detection_page_names_the_next_setup_step(window, monkeypatch) -> None:
     assert window._capture_btn.isVisibleTo(window._detect_actions)
 
 
+def test_quick_start_ticks_detection_only_when_deaths_can_count(window) -> None:
+    from src.detection.save_watcher import SaveCount
+    from src.utils.constants import DETECTION_MODE_HEALTH, DETECTION_MODE_OFF
+
+    game = window._counter_manager.current_game_id
+    setup = window._detection(game)
+    setup.set("C:/Games/LOP.exe", DETECTION_MODE_HEALTH)
+    assert not window._quick_start_status()["detect"]  # the bar isn't marked yet
+    setup.set_mode(DETECTION_MODE_OFF)
+    assert not window._quick_start_status()["detect"]
+    SaveCount(window._database, game).set_path("ArchiveSaveFile.1.sav")
+    assert window._quick_start_status()["detect"]  # Wukong: its save counts them
+
+
 def test_more_options_open_on_a_click(window) -> None:
     window._refresh_detection_page()
     assert window._detect_more.isHidden()

@@ -21,6 +21,13 @@ Detection → No Death Screen?: death screen, health bar, log file, save file,
 or a key. Maps onto a detection method (the save file and key choices turn
 screen detection off or leave it as it is).
 
+**Readiness**
+Whether a game's detection setup can count deaths by itself, or the first thing it
+still needs: a detection method, what to watch, a death screen, the health bar, or the
+log file and its text (`DetectionSetup.readiness`). Being paused, a PC that can't
+capture the screen or a closed game don't change it. The watch config, Check Detection,
+the Detection page's next step and Quick Start all go by it.
+
 **What to watch** (*source*)
 Where the screen is read from: the game's own window (found from its .exe),
 a whole display (games with no .exe), another program's window (console

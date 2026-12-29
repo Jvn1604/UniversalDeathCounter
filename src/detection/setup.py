@@ -63,6 +63,11 @@ DEATH_SCREEN, DEATH_HEALTH, DEATH_LOG, DEATH_SAVE, DEATH_KEYS = (
     "screen", "health", "log", "save", "keys",
 )
 
+# A setup's readiness: it can count deaths by itself, or the first thing it still needs.
+READY, NEEDS_METHOD, NEEDS_SOURCE, NEEDS_DEATH_SCREEN, NEEDS_HEALTH_BAR, NEEDS_LOG = (
+    "ready", "method", "source", "death screen", "health bar", "log",
+)
+
 if TYPE_CHECKING:
     import numpy as np
 
@@ -196,6 +201,27 @@ class DetectionSetup:
         if SaveCount(self._db, self.game_id).path:
             return DEATH_SAVE
         return DEATH_KEYS if mode == DETECTION_MODE_OFF else DEATH_SCREEN
+
+    @property
+    def readiness(self) -> str:
+        """
+        READY when the chosen method has all it needs, else the first thing missing.
+        Not whether it's working right now (paused, no capture here, game closed).
+        """
+        if self.counts_from_save:
+            return READY
+        mode = self.mode
+        if mode == DETECTION_MODE_OFF:
+            return NEEDS_METHOD
+        if mode == DETECTION_MODE_LOG:
+            return READY if self._log_config()[0] is not None else NEEDS_LOG
+        if not self.has_source:
+            return NEEDS_SOURCE
+        if mode == DETECTION_MODE_TEMPLATE and not self.screen_count():
+            return NEEDS_DEATH_SCREEN
+        if mode == DETECTION_MODE_HEALTH and HealthBar.from_options(self.options) is None:
+            return NEEDS_HEALTH_BAR
+        return READY
 
     # ---------------------------------------------------------------- writing
     @_announces
@@ -343,18 +369,18 @@ class DetectionSetup:
         log: LogWatchConfig | None = None
         status: str | None = None
         ask_permission = False
-        from_save = self.counts_from_save
-        if mode == DETECTION_MODE_OFF and not from_save:
+        readiness = self.readiness
+        if readiness == NEEDS_METHOD:
             status = "Auto-detect off"
         elif paused:
             status = "Auto-detect paused"
-        elif from_save:  # nothing else counts too: a death would count twice
+        elif self.counts_from_save:  # nothing else counts too: a death would count twice
             status = "Watching the game's save file"
         elif mode == DETECTION_MODE_LOG:
             log, status = self._log_config()
         elif not can_capture:
             status = "Auto-detect can't run here"
-        elif not self.has_source:
+        elif readiness == NEEDS_SOURCE:
             status = "Auto-detect off"
         else:
             screen = self._screen_config(mode, exe_path)

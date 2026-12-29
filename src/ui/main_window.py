@@ -97,7 +97,6 @@ from src.detection.log_watcher import LogWatcher
 from src.detection.matchers import (
     SOULS_PRESET_EXES,
     DeathTemplate,
-    HealthBar,
 )
 from src.detection.obs_client import ObsClient, ObsError
 from src.detection.save_deaths import find_known_saves
@@ -108,6 +107,12 @@ from src.detection.setup import (
     DEATH_LOG,
     DEATH_SAVE,
     DEATH_SCREEN,
+    NEEDS_DEATH_SCREEN,
+    NEEDS_HEALTH_BAR,
+    NEEDS_LOG,
+    NEEDS_METHOD,
+    NEEDS_SOURCE,
+    READY,
     DetectionSetup,
     obs_settings,
 )
@@ -2332,7 +2337,7 @@ class MainWindow(QMainWindow):
             return ("<b>Start here:</b> add the game you're playing.",
                     "Add a Game…", "plus", self._open_add_game_wizard)
         setup = self._detection(game_id)
-        mode, method = setup.mode, setup.death_method
+        readiness, method = setup.readiness, setup.death_method
         calibrate = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
         undo = self._prefs.get(SETTING_HOTKEY_UNDO).upper()
         open_setup = ("Set Up Detection…", "wand-sparkles", self._open_auto_detect_window)
@@ -2343,27 +2348,25 @@ class MainWindow(QMainWindow):
         if method == DEATH_SAVE:
             return ("<b>Reading the game's save:</b> its death total is under More Options.",
                     "Show It", "save", lambda: self._show_more_detection(True))
-        if mode == DETECTION_MODE_LOG:
-            if not (setup.options.get("log_path") and setup.options.get("log_pattern")):
-                return ("<b>Next:</b> choose the game's log file and the text it writes when "
-                        "you die.", *open_setup)
-        elif not setup.has_source:
+        if readiness == NEEDS_LOG:
+            return ("<b>Next:</b> choose the game's log file and the text it writes when "
+                    "you die.", *open_setup)
+        if readiness == NEEDS_SOURCE or (readiness == NEEDS_METHOD and not setup.has_source):
             return ("<b>Step 1 of 3:</b> show it your game. Start the game, then pick it from "
                     "the list.", "Pick Your Game…", "app-window",
                     lambda: self._pick_running_game_exe(game_id))
-        elif mode == DETECTION_MODE_HEALTH:
-            if HealthBar.from_options(setup.options) is None:
-                return (f"<b>Step 2 of 3:</b> show it your health bar. In the game, at full "
-                        f"health, press <b>{calibrate}</b> and drag a box around the bar.",
-                        *open_setup)
-        elif mode == DETECTION_MODE_OFF and not setup.screen_count():
+        if readiness == NEEDS_HEALTH_BAR:
+            return (f"<b>Step 2 of 3:</b> show it your health bar. In the game, at full "
+                    f"health, press <b>{calibrate}</b> and drag a box around the bar.",
+                    *open_setup)
+        if readiness == NEEDS_METHOD and not setup.screen_count():
             return (f"<b>You count with a key:</b> press <b>{self._increment_key()}</b> when you "
                     "die. Want it to count by itself?",
                     "Count Automatically…", "wand-sparkles", self._open_death_method_dialog)
-        elif mode == DETECTION_MODE_OFF:
+        if readiness == NEEDS_METHOD:
             return ("<b>Last step:</b> auto-detect is off for this game. Turn it on.",
                     "Turn On", "scan-eye", lambda: self._apply_death_method(game_id, DEATH_SCREEN))
-        elif mode != DETECTION_MODE_SOULS and not setup.screen_count():
+        if readiness == NEEDS_DEATH_SCREEN:
             return (f"<b>Step 2 of 3:</b> show it your death screen. When you die, press "
                     f"<b>{calibrate}</b> and drag a box around the death text. Too late? Pick "
                     "it from the last few seconds:",
@@ -3420,21 +3423,11 @@ class MainWindow(QMainWindow):
         """Which Quick Start steps the player has done (cheap: a few small queries)."""
         db = self._database
         game_id = self._counter_manager.current_game_id
-        detect = False
-        if game_id is not None:
-            setup = self._detection(game_id)
-            mode, source = setup.mode, setup.has_source
-            if mode == DETECTION_MODE_LOG:
-                detect = True
-            elif mode == DETECTION_MODE_TEMPLATE:
-                detect = source and bool(setup.screen_count(SCREEN_DEATH))
-            elif mode != DETECTION_MODE_OFF:
-                detect = source
         return {
             "game": game_id is not None or bool(db.get_games()),
             "death": db.get_total_deaths() > 0,
             "bosses": game_id is not None and self._boss_combo.count() > 1,
-            "detect": detect,
+            "detect": game_id is not None and self._detection(game_id).readiness == READY,
             "stream": self._overlay.isVisible()
             or self._prefs.get(SETTING_OVERLAY_EVER_SHOWN)
             or self._prefs.get(SETTING_DEATHS_TXT_ENABLED),

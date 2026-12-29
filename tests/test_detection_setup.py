@@ -14,17 +14,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.database.database import SCREEN_VICTORY, Database  # noqa: E402
 from src.detection.matchers import DeathTemplate, HealthBar  # noqa: E402
 from src.detection.obs_client import DEFAULT_PORT, ObsError  # noqa: E402
+from src.detection.save_watcher import SaveCount  # noqa: E402
 from src.detection.setup import (  # noqa: E402
     DEATH_HEALTH,
     DEATH_KEYS,
     DEATH_LOG,
     DEATH_SAVE,
     DEATH_SCREEN,
+    NEEDS_DEATH_SCREEN,
+    NEEDS_HEALTH_BAR,
+    NEEDS_LOG,
+    NEEDS_METHOD,
+    NEEDS_SOURCE,
+    READY,
     DetectionSetup,
 )
 from src.utils.constants import (  # noqa: E402
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
+    DETECTION_MODE_OFF,
     DETECTION_MODE_SOULS,
     DETECTION_MODE_TEMPLATE,
     OPTION_SCREEN_DISPLAY,
@@ -312,3 +320,37 @@ def test_quick_deaths_count_on_a_health_bar_without_a_death_screen(db, game) -> 
     assert setup.watch().cooldown < setup.cooldown()
     _screen(db, game)  # the bar and the screen: one death, not two
     assert setup.watch().cooldown == setup.cooldown()
+
+
+BAR = HealthBar((0.1, 0.1, 0.2, 0.05), (200, 30, 30), 0.9).to_options()
+LOG = {"log_path": "game.log", "log_pattern": "died"}
+
+
+@pytest.mark.parametrize(("exe", "mode", "options", "screen", "save", "expected"), [
+    (None, DETECTION_MODE_OFF, {}, False, "", NEEDS_METHOD),
+    (EXE, DETECTION_MODE_OFF, {}, True, "", NEEDS_METHOD),
+    (None, DETECTION_MODE_TEMPLATE, {}, True, "", NEEDS_SOURCE),
+    (EXE, DETECTION_MODE_TEMPLATE, {}, False, "", NEEDS_DEATH_SCREEN),
+    (EXE, DETECTION_MODE_TEMPLATE, {}, True, "", READY),
+    (None, DETECTION_MODE_TEMPLATE, {OPTION_SCREEN_DISPLAY: 1}, True, "", READY),
+    (None, DETECTION_MODE_SOULS, {}, False, "", NEEDS_SOURCE),
+    (EXE, DETECTION_MODE_SOULS, {}, False, "", READY),
+    (None, DETECTION_MODE_HEALTH, BAR, False, "", NEEDS_SOURCE),
+    (EXE, DETECTION_MODE_HEALTH, {}, False, "", NEEDS_HEALTH_BAR),
+    (EXE, DETECTION_MODE_HEALTH, {}, True, "", NEEDS_HEALTH_BAR),  # the player chose the bar
+    (EXE, DETECTION_MODE_HEALTH, BAR, False, "", READY),
+    (None, DETECTION_MODE_LOG, {}, False, "", NEEDS_LOG),
+    (None, DETECTION_MODE_LOG, {"log_path": "game.log"}, False, "", NEEDS_LOG),
+    (None, DETECTION_MODE_LOG, LOG, False, "", READY),  # a log needs no .exe
+    (None, DETECTION_MODE_OFF, {}, False, "ArchiveSaveFile.1.sav", READY),  # Wukong's counts
+    (None, DETECTION_MODE_OFF, {}, False, "ER0000.sl2", NEEDS_METHOD),  # only shows its number
+])
+def test_readiness_is_ready_or_the_first_thing_missing(
+        db, game, exe, mode, options, screen, save, expected) -> None:
+    setup = DetectionSetup(db, game)
+    setup.set(exe, mode)
+    setup.set_options(**options)
+    if screen:
+        _screen(db, game)
+    SaveCount(db, game).set_path(save)
+    assert setup.readiness == expected

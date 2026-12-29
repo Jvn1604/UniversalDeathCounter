@@ -64,6 +64,8 @@ def test_what_is_missing_in_the_setup_comes_first(setup) -> None:
     setup.set_mode(DETECTION_MODE_SOULS)
     assert check(setup, empty, WATCHING).good
     setup.set_mode(DETECTION_MODE_LOG)
+    assert "isn't set up yet" in check(setup, empty, "").title
+    setup.set_options(log_path="log.txt", log_pattern="died")
     assert "log file" in check(setup, empty, "Watching log.txt").title
 
 

@@ -40,6 +40,12 @@ newest first. Downloads are on the
   the bar at medium health is no longer mistaken for a death, and two deaths a few seconds
   apart both count.
 
+### Fixed
+- **Quick Start's detection step is ticked only when deaths can count by themselves.** It
+  stayed unticked for Black Myth: Wukong, and was ticked for a health bar you hadn't
+  marked or a log file you hadn't chosen.
+- **Check Detection says when the game's log file isn't set up yet.**
+
 ### Removed
 - **The speedrun timer.** DUDC is only a death counter now: the Timer page and window,
   splits, run history, the number-pad keys, "Deaths this run", Settings → Speedrun, and
