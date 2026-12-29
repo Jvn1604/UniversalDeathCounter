@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from html import escape
 from pathlib import Path
@@ -24,6 +25,7 @@ from PySide6.QtCore import (
     QObject,
     QPoint,
     QPointF,
+    QStandardPaths,
     Qt,
     QTimer,
     QUrl,
@@ -73,7 +75,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.core import game_profiles
+from src.core import full_backup, game_profiles
 from src.core.counter_manager import COUNTER_CAPTIONS, CounterSnapshot
 from src.core.game_launch import decide_launch
 from src.core.saved_progress import LoadFailed, SavedProgress
@@ -621,6 +623,8 @@ class MainWindow(QMainWindow):
         save.setShortcut(QKeySequence.StandardKey.Save)  # shown; the QShortcut fires it
         save.setShortcutVisibleInContextMenu(True)
         self._menu_action(menu, "upload", "Load Save…", self._load_save)
+        self._menu_action(menu, "download", "Back Up Everything…", self._back_up_everything)
+        self._menu_action(menu, "rotate-ccw", "Restore Everything…", self._restore_everything)
         menu.addSeparator()
         self._menu_action(menu, "scroll-text", "Error Log…", self._open_error_log)
         self._menu_action(
@@ -4542,6 +4546,66 @@ class MainWindow(QMainWindow):
             lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent))),
             seconds=6, icon="save",
         )
+
+    def _back_up_everything(self) -> None:
+        """Every profile, setting, look and picture in one file, for another PC."""
+        folder = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DocumentsLocation)
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Back Up Everything", str(Path(folder) / full_backup.file_name()),
+            full_backup.FILE_FILTER)
+        if not path:
+            return
+        try:
+            self._counter_manager.save_waiting_now()
+            self._write_progress_autosave()
+            with self._busy():
+                full_backup.back_up(self._profile_manager.saves_dir, Path(path))
+        except (OSError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Backup Failed", f"No backup was made: {exc}")
+            return
+        self._toast.show_message(
+            f"Everything backed up: {Path(path).name}", "Show",
+            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent))),
+            seconds=6, icon="download",
+        )
+
+    def _restore_everything(self) -> None:
+        """Checked and unpacked now, put in place at the next start (nothing is open then)."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Restore Everything", QStandardPaths.writableLocation(
+                QStandardPaths.StandardLocation.DocumentsLocation), full_backup.FILE_FILTER)
+        if not path or not self._confirm(
+                "Restore Everything",
+                f"Replace every game, death, setting, look and picture with those in "
+                f"{Path(path).name}?\n\nWhat you have now is backed up first, in the Saved "
+                "Progress folder. Only restore a backup you made yourself.\n\n"
+                f"{APP_SHORT_NAME} then closes. Open it again and everything is there.",
+                "Restore and Close"):
+            return
+        try:
+            self._counter_manager.save_waiting_now()
+            with self._busy():
+                full_backup.prepare_restore(Path(path), self._profile_manager.saves_dir)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Restore Failed", f"{exc}\n\nNothing was changed.")
+            return
+        self._quit_app(confirm=False)
+
+    def say_restored(self) -> None:
+        """The first start after Restore Everything."""
+        self._note("Your backup was restored. What you had before is in Saved Progress. "
+                   "If you use OBS, enter its password again.", "rotate-ccw",
+                   "Open Folder", self._open_saves_folder)
+        self._toast.say("Your backup was restored", icon="rotate-ccw")
+
+    @contextmanager
+    def _busy(self):
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            yield
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _load_save(self) -> None:
         """Load a save (or an older backup) and resume its session."""

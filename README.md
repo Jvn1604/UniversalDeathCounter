@@ -129,6 +129,7 @@ Every 10 deaths your skull earns something new: a crack, horns, blood, fangs, a 
 - **Make a design your own** (Settings → Overlay): accent, number, word and panel colours, font, skull size, and your own text on the seal or the gravestone. **Use your own pictures** for the skull, the seal, the neon frame, the gravestone, candles, pumpkin, ghost, swirls or stripes, or hide the parts you don't want. Put **your own image, a card or a green screen behind it**, and choose which lines show: game, boss, what it counts, session and all-time. Each design remembers its own settings.
 - **Drag and resize every part** of a design in the Settings preview, and give each line of text its own colour, size and place. Add a line of your own, such as `{game} - try {deaths}`.
 - **Save your looks**, share them with a friend as one file, and let each game use its own.
+- **Move to a new PC with one file:** every profile, death, setting, look and picture.
 - **An effect when you die:** pop, shake, glow or a splash of blood, on the overlay and in OBS.
 
   <img src="docs/screenshots/overlay-designs.png" alt="The five drawn overlay designs: Kanji Seal, Neon Sign, Tombstone, Death Banner and HUD Panel" width="760">
@@ -282,8 +283,12 @@ False positives happen with unsigned apps. DUDC uses the system's own hotkey API
 - **Installer:** `%APPDATA%\UniversalDeathCounter\saves\`
 - **Portable:** the `saves` folder next to the exe.
 
-**Save and load your progress:**
-- **⋮ (top right) → Save Progress… (Ctrl+S)** saves everything to one file, including the session in progress. Copy it anywhere: another PC, a reinstall, a backup drive.
+**Move everything to another PC, or keep a full backup:**
+- **⋮ (top right) → Back Up Everything…** puts every profile, death, setting, look and picture in one `.dudcbackup` file. Your OBS password isn't in it.
+- **⋮ → Restore Everything…** replaces what's in the app with that file. What you had is backed up first, in `Saved Progress`. The app closes; open it again and everything is there.
+
+**Save and load one profile's progress:**
+- **⋮ → Save Progress… (Ctrl+S)** saves the open profile's games to one file, including the session in progress.
 - **⋮ → Load Save…** brings it back and carries on with that session. Replace swaps your data for the save's (yours is saved first); Add puts its games next to yours. Older backups load too.
 - **Auto-save:** about 15 seconds after any change, every 5 minutes and when you close the app, to `Saved Progress` in the data folder above.
 - **Closing asks first**, and your progress is already saved by the time it asks. Turn the question off in Settings → General.

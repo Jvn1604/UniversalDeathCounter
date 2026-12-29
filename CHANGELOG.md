@@ -36,6 +36,9 @@ newest first. Downloads are on the
   always use its own look.
 - **Control over each line of text:** color, size, and above or below the count. Plus one
   line of your own, such as `{game} - try {deaths}`.
+- **Move to another PC with one file:** ⋮ → Back Up Everything… holds every profile, death,
+  setting, look and picture, and Restore Everything… puts them back. What you had is backed
+  up first. The OBS password isn't in the file.
 - **Delete a profile from the GAME box** at the top right. A copy of its games is kept in
   Saved Progress first, so Load Save can bring them back.
 - **An effect when you die:** Pop, Shake, Glow or Blood splash, on the overlay and in OBS.
