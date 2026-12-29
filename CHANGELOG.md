@@ -6,6 +6,101 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+### Added
+- **Black Myth: Wukong counts deaths by itself.** The game has no death screen, but it
+  keeps its own death count in its save. On the Detection page, under *In-game death count
+  (save file)*, pick your character's save: each new death counts when the game saves,
+  usually as you come back to life. Unlocking a new shrine, which can raise the game's
+  own number, isn't counted as a death.
+- **Deaths can count from other games' saves too** (experimental). Once DUDC has found the
+  game's own death count, tick *Count deaths from this save* on the Detection page and
+  check the number it shows. New deaths then count when the game saves, and the death
+  screen isn't used meanwhile. If the count can't be found any more, the bell says so and
+  your earlier way of counting is back.
+- **Report a wrong or missed death with its picture.** Check Detection shows the last ten
+  decisions: counted deaths, near misses and deaths you added yourself. Pick a wrong one and
+  DUDC saves one file with the picture and the game's detection setup, and opens GitHub for
+  you to attach it. The pictures stay in memory until then, and nothing is sent by the app.
+
+### Changed
+- **Better overlays.**
+  - Pick a design from pictures in Settings → Overlay.
+  - Kanji Seal, Tombstone, Death Banner and HUD Panel are easier to read on any scene:
+    dark rims behind white parts, a big light number on the gravestone, larger labels.
+  - Classic card: the lines sit together, there's no empty line without a boss, the small
+    text is larger and grows with the number, and choosing a bigger number makes the card
+    big enough for it. An overlay you've already placed keeps its size and place.
+- **Every step of the skull is now easy to see,** also at the overlay's size. Some steps, such
+  as 80, 90 and 100 deaths, looked almost the same. Now Bruised is cracked, Bloodied bleeds,
+  the flames look like flames, and there are fangs, tusks and a red crown. Past 100 the horns
+  and crown take the new color too, with shards, icicles, a ring and golden rays. The names
+  and the deaths they need are the same.
+- **Easier to start and to understand.**
+  - Adding a game: start it and click it in a list of your open windows. Finding the .exe
+    still works.
+  - The Detection page shows one next step with the button that does it. Everything a
+    set-up game doesn't need is under **More Options**.
+  - "How do you know you died?" shows the three usual answers first, in fewer words.
+  - Teaching the death screen is explained in three short steps.
+  - The open windows list waits for your click: it could take the first window by itself.
+- **Death screens are recognized better, and with less work.** DUDC now also compares the
+  outline of the death text. In tests, half see-through text over a changing scene was
+  found 97 times in 100 (28 before), white text over a busy scene 97 (71 before), and text
+  that moved and changed size about twice as often. A look takes about half as long.
+  Screens you've already saved get this too; very old ones need teaching again.
+- **Fewer false deaths in games with a fixed camera.** The same view without the death text
+  could count as a death. In tests that happened 10 times in 554 (91 before).
+- **Short death screens are caught more often,** above all through OBS: in a simulation, one
+  shown for a second counted 86 times in 100 (37 before).
+- **The health bar works in many more games.** One-hit kills count now, from any health.
+  A bar that changes color as it drains (green, yellow, red) no longer counts a death that
+  didn't happen, and its real deaths are seen. A menu, map or loading screen that hides
+  the bar at medium health is no longer mistaken for a death, and two deaths a few seconds
+  apart both count.
+
+### Fixed
+- **Quick Start's detection step is ticked only when deaths can count by themselves.** It
+  stayed unticked for Black Myth: Wukong, and was ticked for a health bar you hadn't
+  marked or a log file you hadn't chosen.
+- **Check Detection says when the game's log file isn't set up yet.**
+- **The status dot shows the right color.** A game with a word like "black" in its name
+  turned it red while everything worked, and it stayed grey when the screen capture was
+  blocked or OBS refused the connection.
+- **The bell keeps every problem that stops deaths from counting**: also a source that is
+  black in OBS, OBS errors, and a log file that can't be read.
+- **A black picture is noticed in a normal window on Windows 11 too.** The thin border
+  Windows draws around it made the picture look not quite black, so the dot stayed green.
+- The Stats page fits narrower windows: a long boss name pushed its cards past the edge.
+- The Detection page no longer says "All set" while the status above it shows a failure.
+- Check Detection works in Tamil: it could say the screen isn't being read when it was.
+- **DUDC no longer guesses a save's death count.** If several different numbers went up with
+  each death, it could pick the wrong one; now it keeps learning until one is left.
+- A death added with F9 no longer counts again when the game saves something else before it
+  saves that death.
+- **The window no longer freezes for up to 11 seconds when another program holds the data
+  file.** The death counts at once and is saved as soon as the file is free, with the time
+  it happened. The bell says so if that takes more than 30 seconds.
+- **A death is really tried again when it can't be saved.** The second try never ran, so
+  that death was lost.
+- The app closes properly even if another program still holds the data file, and says so if
+  a death couldn't be saved.
+- The sound and "Death auto-counted" no longer appear for a death that couldn't be counted.
+- **A damaged data file no longer stops the app from opening.** Some kinds of damage did:
+  now the file is always kept under another name and the app starts with a new one.
+- A file that isn't a save, or is damaged, always gets a message when you load it. Some
+  kinds were ignored without a word. A damaged setup file or profile list is handled too.
+- Log detection refuses a search text that could freeze the app, such as `(a+)+`.
+- The phone page says a link no longer works for any wrong key; some got no answer.
+- Opening an empty profile stops reading the last game's save file, which caused an error
+  the next time that game saved.
+
+### Removed
+- **The speedrun timer.** DUDC is only a death counter now: the Timer page and window,
+  splits, run history, the number-pad keys, "Deaths this run", Settings → Speedrun, and
+  the installer's question about what to show are gone. Your deaths, bosses, sessions,
+  screens and settings stay as they are. Splits and runs you saved aren't shown any more,
+  and new save files leave them out.
+
 ## [3.0.6] - 2026-12-28
 
 ### Added

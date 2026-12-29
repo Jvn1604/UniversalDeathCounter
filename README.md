@@ -49,6 +49,20 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 
 </details>
 
+## Coming in the next version
+
+These are finished and described below, but not in the 3.0.6 download yet. The pictures show them too.
+
+- **Black Myth: Wukong** counts deaths by itself, from the game's own save.
+- **Fewer missed and false deaths:** death screens are recognized better, above all over changing scenes, in fixed-camera games and through OBS, and the health bar works in many more games.
+- **Report a wrong or missed death with its picture** from Check Detection.
+- **Clearer skulls:** each of the 16 steps now looks different, also at the overlay's size.
+- **Easier to start:** pick your game from a list of open windows, and an overlay design from pictures.
+- **Safer data:** a death still counts while another program holds the data file, and a damaged file no longer stops the app.
+- **The speedrun timer is gone:** DUDC is a death counter only. Your deaths, bosses and sessions stay.
+
+The full list is in the [changelog](CHANGELOG.md).
+
 ## Screenshots
 
 <p align="center">
@@ -69,18 +83,25 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 | **Statistics & graphs** | **Built-in OBS guide** |
 | <img src="docs/screenshots/statistics.png" alt="Statistics" width="420"> | <img src="docs/screenshots/obs-guide.png" alt="OBS setup guide" width="420"> |
 
+<sub>The deaths in these pictures are made-up examples.</sub>
+
 ## Features
 
 ### 💀 Automatic death detection
-- **Add a game straight from its `.exe`** (or its `.app` on a Mac; Proton and Wine games on Linux work too). The app watches that game's window and counts a death whenever the death screen appears.
-- **No `.exe`? Watch a whole display instead.** If the game's `.exe` isn't found (a launcher, an emulator, cloud gaming), add it with **+ Add game without .exe…** in the game list (or choose **What to watch → A whole display** on the Detection page), capture your death screen once (F8 on it, or Capture Screen afterwards), and the same screen on that display counts a death.
+- **Add a game in two clicks.** Start it and pick it from the list of open windows, or choose its `.exe` (or its `.app` on a Mac; Proton and Wine games on Linux work too). The app watches that game's window and counts a death whenever the death screen appears.
+- **No `.exe`? Watch a whole display instead.** If the game's `.exe` isn't found (a launcher, an emulator, cloud gaming), choose **Emulator, cloud gaming or a console stream** when you add it (or **More Options → What to watch → A whole display** on the Detection page), capture your death screen once (F8 on it, or Capture Screen afterwards), and the same screen on that display counts a death.
 - **Works with any game.** Teach it the death screen once, either by pressing `F8` on the death screen or afterwards with **📷 Capture Screen…**, which lets you pick the frame from the last few seconds.
 - **Zero setup for Souls games.** The built-in preset recognizes Elden Ring, Dark Souls I–III and Sekiro.
 - **No death screen? Use the health bar.** Mark your health bar once at full health, and a death counts when it empties.
+- **Black Myth: Wukong, with no death screen at all.** The game counts your deaths in its own save, so DUDC reads them there: on the Detection page, under *In-game death count (save file)*, pick your character's save. Each new death counts when the game saves, usually as you come back to life. Nothing on screen is watched, so pausing or switching windows can't add a death.
 - **Or the game's log file.** For games that log deaths, such as Minecraft, it counts every new line that matches your text. This mode doesn't capture the screen at all.
 - **Setups Library:** ready-made auto-detect setups shared by other players (Detection → **Setups Library**). Pick your game and deaths count with no calibrating; when you add a game from its `.exe` and the library has it, the app offers it. **Share My Setup…** saves yours as a small file to give a friend or add to the library (`presets/` in this repository; see its README). Setups hold only the captured screens and detection settings, nothing personal.
 - **Missed a death?** Add another death screen in two clicks. Any saved one counts.
-- **The game's own death count, from your save file (experimental)** (Detection page): every death the game has recorded for that character, including deaths from before you installed DUDC and from earlier NG+ cycles, with an optional *this cycle only* count. Elden Ring, Sekiro and Dark Souls II/III saves are found by themselves; for other games, pick the save. It learns where the count is from your next two deaths (counted as usual), then shows it as the big number if you like (*In-Game (Save File, Experimental)*). Works with any save that isn't encrypted (Dark Souls II/III's are decrypted on Windows). Only the file is read.
+- **Counted wrong? Report it with the picture.** Check Detection shows the last ten decisions: counted deaths, near misses and deaths you added yourself. Pick a wrong one, look at the picture, and DUDC saves a small report file for you to attach on GitHub. The pictures stay in memory until you save a report, and the app never sends anything itself.
+
+  <img src="docs/screenshots/check-detection.png" alt="Check Detection: how alike the screen was in the last 10 minutes, and pictures of the last decisions, each with a button to report it" width="560">
+
+- **The game's own death count, from your save file (experimental)** (Detection page): every death the game has recorded for that character, including deaths from before you installed DUDC and from earlier NG+ cycles, with an optional *this cycle only* count. Elden Ring, Sekiro, Dark Souls II/III and Black Myth: Wukong saves are found by themselves; for other games, pick the save. It learns where the count is from your next two deaths (counted as usual), then shows it as the big number if you like (*In-Game (Save File, Experimental)*). Works with any save that isn't encrypted (Dark Souls II/III's are decrypted on Windows). Once the count is found, tick **Count deaths from this save** and new deaths count by themselves when the game saves, instead of from the screen. Only the file is read.
 - **Switches to the right game** when you launch it. A new session starts after a break of 16 hours or more; a restart, crash or update in between continues the same session, and the **Sessions** button next to Undo brings back any earlier one.
 - **Works in exclusive fullscreen on Windows:** if the normal capture comes out black, the app switches by itself to Desktop Duplication (what OBS's Display Capture uses), which sees fullscreen games too.
 - **Screen capture only:** no memory reading and no injection, so it's safe with anti-cheat.
@@ -90,21 +111,8 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 - **Xbox, PlayStation (DualShock 4 / DualSense), Steam Deck and most other controllers** on Windows and Linux. Bind a button combo such as *View/Share + D-pad Up*. One binding works on both kinds of pad.
 - **Keybind editor with live conflict detection.** It flags duplicates, keys that would block typing, keys another program already took, and overlapping combos.
 
-### ⏱ Speedrun timer
-- **Splits per game.** Set them up on the **Timer** page (**Edit Splits**), or fill them from your boss list in one click.
-- **Compares against your PB, your previous run, or your best segments:** a delta for every split (like `-12.42` or `+5.31`), the previous segment, **gold** for best-ever segments, plus your PB, sum of best and attempt count. A new PB is detected and announced automatically.
-- **Real time and game time.** Game time leaves out loads and pauses. Choose which one the timer shows; the other appears underneath.
-- **Pauses itself:** the whole timer pauses if the game closes or crashes. Game time also stops while the game is frozen, on black loading screens, and on pause, loading or cutscene screens you mark.
-- **Never lose a run:** the run in progress is auto-saved every 10 seconds. After a crash, the next start offers to resume it or save it as an attempt.
-- **Continue a reset run:** pick it in **Run History** and click **Continue This Run**. It comes back paused where it stopped, with its splits and deaths.
-- **Run history and personal records** (**Timer → Run History & Records**): every attempt with its real time, game time and deaths; your PB, fewest-death run and best segments; and death records such as the fewest deaths to beat a boss.
-- **Precision from seconds to milliseconds** (Settings → Speedrun).
-- **Counts deaths per run**, including auto-detected ones, so you also see how many deaths your PB run had.
-- **LiveSplit-style controls:** start/split, pause, undo, skip and reset, from hotkeys, a controller combo, or a right-click on the timer.
-- **Its own OBS-ready window** (**Timer → Timer Window**, with an ON/OFF tag), styled like the overlay. It only redraws while a run is going.
-
 ### 💀 A skull that evolves as you die
-Every 10 deaths your skull earns something new: horns, a nose ring, blades, a crown, a third eye, burning eyes, flames and an aura. Past 100 it changes colour, up to a golden **God of Death** at 1000. It sits next to the counter on the Death Counter page (with how many deaths until the next one) and on the stream overlay.
+Every 10 deaths your skull earns something new: a crack, horns, blood, fangs, a third eye, burning eyes, flames, tusks, an aura and a red crown. Past 100 its horns, crown and flames change colour, with floating shards, icicles or a ring, up to a golden **God of Death** at 1000. It sits next to the counter on the Death Counter page (with how many deaths until the next one) and on the stream overlay.
 
 <p align="center">
   <img src="docs/screenshots/skull-tiers.png" alt="The 16 skull tiers, from Fresh Spawn at 0 deaths to God of Death at 1000" width="760">
@@ -117,16 +125,19 @@ Every 10 deaths your skull earns something new: horns, a nose ring, blades, a cr
 - **OBS Setup** (sidebar) walks you through every method, with one-click setup buttons. Best: the **Browser Source**. OBS shows the counter straight from the app, truly transparent (no green screen), and the number pops on every death. Only this PC can open its link.
 - **Right-click the overlay** to count from it, switch what the big number shows, change the background or number size, lock it in place, keep it on top, make it click-through, or move it to another display. **Hide From My Screen** moves it behind your other windows (your game covers it) and lets clicks through, while it keeps counting live for OBS (Window Capture or the Browser Source); the overlay key, the sidebar or *Bring Back* puts it in front again. **Turn Overlay Off** turns it off everywhere. It comes back the way you left it next time you start the app. Double-click it for all its settings.
 - **Overlay designs:** besides the classic card, five complete looks drawn by the app: **Kanji Seal** (a red 死 seal), **Neon Sign** (glowing neon tubes and a neon skull), **Tombstone** (an R.I.P. gravestone with candles, a pumpkin and a ghost), **Death Banner** (a gothic title with ornate swirls) and **HUD Panel** (an angular black-and-white game HUD). Pick one in Settings → Overlay or the overlay's right-click menu; it shows the same in the OBS Browser Source. Give any of them your own accent, number and word colours and font (Settings → Overlay → Design). No image files: they stay sharp at any size.
+
+  <img src="docs/screenshots/overlay-designs.png" alt="The five drawn overlay designs: Kanji Seal, Neon Sign, Tombstone, Death Banner and HUD Panel" width="760">
+
 - **Backgrounds:** card, green screen (for OBS Chroma Key), **transparent** (just the text floating over your game) or your own image.
 - **Overlay settings** (Settings → Overlay): font, number size and colour, the **death word** (DEATH, TRIES, or none) with its **own colour and size**, before or after the number, what goes between them (-, :, ×, ·, | or nothing), bold, letter spacing, skull size, space inside the card, alignment, card border and roundness, which lines show, always on top, lock position, and click-through (turn it off from the tray menu).
-- **Multi-monitor:** move the overlay to any display. The overlay and timer window remember their place and size as soon as you move them; if their monitor isn't on yet when the app starts, they go back once it is. Watching a whole display, F8 on a death screen switches to the monitor the game is on.
+- **Multi-monitor:** move the overlay to any display. The overlay remembers its place and size as soon as you move it; if its monitor isn't on yet when the app starts, it goes back once it is. Watching a whole display, F8 on a death screen switches to the monitor the game is on.
 
 ### 📊 Tracking & stats
-- **The big number shows the game's all-time deaths** by default. Click the caption under it (or right-click the overlay) to show this session's, this boss's or **this speedrun run's** deaths instead; the counter, the overlay and mini mode follow.
+- **The big number shows the game's all-time deaths** by default. Click the caption under it (or right-click the overlay) to show this session's or this boss's deaths instead; the counter, the overlay and mini mode follow.
 - **Continue a past session:** the **Sessions** button next to Undo lists every session of the game (when, how long, how many deaths). Pick one and keep counting in it.
 - Session, boss and all-time counts, all at once, and they're independent: **Reset Session** starts a fresh session without touching the all-time total, and **Reset Total** zeroes the total without touching the session. Counts never go below zero.
 - Switch bosses with the ◀ ▶ buttons or `Ctrl+F9` / `Ctrl+F10` from in-game. Defeated bosses are skipped.
-- **Boss kills are detected too.** After your first boss of a game, use **Capture Screen** (Detection page) to teach it that game's victory banner (e.g. *GREAT ENEMY FELLED*). Every later kill of the selected boss then marks it **Defeated ✓**, keeps your "deaths until victory", selects the next boss, and can split the speedrun timer. There's also a **Boss Defeated** key (`Ctrl+F11`) for doing it by hand.
+- **Boss kills are detected too.** After your first boss of a game, use **Capture Screen** (Detection page) to teach it that game's victory banner (e.g. *GREAT ENEMY FELLED*). Every later kill of the selected boss then marks it **Defeated ✓**, keeps your "deaths until victory", and selects the next boss. There's also a **Boss Defeated** key (`Ctrl+F11`) for doing it by hand.
 - Notes on individual deaths, session history, and graphs: per boss, over time, and per session.
 - Ready-made boss lists for Elden Ring, Dark Souls III, Sekiro, Bloodborne, Hollow Knight and Cuphead.
 - **Every game has its own profile** (pick it from the box at the top): adding a game makes one, and launching a game switches to it. Your keys and look are the same in all of them. JSON backup and restore (loading a save of a game you have combines it, never doubles it), auto-saves, and CSV export.
@@ -134,8 +145,8 @@ Every 10 deaths your skull earns something new: horns, a nose ring, blades, a cr
 
 ### 🎮 PlayStation & Xbox
 The **Console** page (sidebar) makes DUDC work when the game runs on a console:
-- **Phone remote:** switch it on and open the link on your phone (same Wi-Fi). Big **+1**, Undo, boss and timer buttons, the live count, and no app to install. Only links with the secret key work, and **New Link** cuts off old ones. Windows may ask to allow network access the first time: allow private networks.
-- **Auto-detect from a window:** pick the window the game shows in on this PC: **PS Remote Play**, the **Xbox app**, your capture card's app (e.g. Elgato 4K Capture Utility), or an **OBS Windowed Projector** of your capture card source. Death screens, the Souls preset, health bars, boss kills and timer auto-pause then read that window. Keep it visible: a minimized or covered window can't be read.
+- **Phone remote:** switch it on and open the link on your phone (same Wi-Fi). Big **+1**, Undo, boss buttons, the live count, and no app to install. Only links with the secret key work, and **New Link** cuts off old ones. Windows may ask to allow network access the first time: allow private networks.
+- **Auto-detect from a window:** pick the window the game shows in on this PC: **PS Remote Play**, the **Xbox app**, your capture card's app (e.g. Elgato 4K Capture Utility), or an **OBS Windowed Projector** of your capture card source. Death screens, the Souls preset, health bars and boss kills then read that window. Keep it visible: a minimized or covered window can't be read.
 - **Read the capture card from OBS (best with a capture card):** in OBS turn on *Tools → WebSocket Server Settings → Enable WebSocket server*, then on the Console page enter the port and password (*Show Connect Info*), click **Connect** and pick your capture card source. DUDC asks OBS for a still of that source 5 times a second: nothing has to stay visible, and OBS keeps the card. Needs OBS 28 or newer (the WebSocket server is built in). No extra software is installed.
 
 ### 🎨 Themes
@@ -144,22 +155,22 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 - Every button has a clear icon ([Lucide](https://lucide.dev), ISC licence).
 
 ### ✨ Comfort
+- **English or Tamil** (Settings → General → Language). A few of the newest messages are still in English only.
 - **Home dashboard** in a bento layout (cards of different sizes fitted together; two columns on a narrow window): a friendly greeting, **Now playing** (the game, its count and whether auto-detect is hooked, one click from counting), today / this session / all-time / bosses beaten, this week's deaths per day (and versus last week), and boss progress with the bosses that killed you most.
 - **Death Counter page:** everything for counting in one place: game and boss, the big number with your skull, +1 / −1 / Undo / Sessions (all one height), auto-detect status, Set Exact Count and resets. Hover −1 and Undo to see the difference: −1 is logged as a death taken off, Undo takes back the last +1 or −1 as if it never happened.
 - **Auto-detect status at a glance:** a coloured dot: green = watching the game, yellow = waiting (for the game to start, or paused), red = needs attention, grey = off.
 - **Fits any window size:** rows rearrange when the window is narrow, so nothing is cut off. The button at the top of the sidebar collapses it to icons only (remembered).
-- **Guide (the ? at the top):** a Get Started checklist that ticks itself off as you go, a **Learn** tab that explains every major feature step by step (counting, sessions and saving, bosses, auto-detect with and without the `.exe`, other detection methods, the speedrun timer, overlay and OBS, mini mode / phone / controller, consoles, looks, and what to do when something doesn't work), each with a button that takes you there, and your keys.
+- **Guide (the ? at the top):** a Get Started checklist that ticks itself off as you go, a **Learn** tab that explains every major feature step by step (counting, sessions and saving, bosses, auto-detect with and without the `.exe`, other detection methods, overlay and OBS, mini mode / phone / controller, consoles, looks, and what to do when something doesn't work), each with a button that takes you there, and your keys.
 - **Report a bug** (the bug icon at the top): write what happened and it opens a pre-filled issue on GitHub with your app version, system and the last errors (your user name removed). You review it there before sending. The icon turns red when an error was logged.
 - **Error log** (⋮ → Error Log): a summary (errors and warnings since the app started), errors in red and warnings in orange, a search box, only-problems filter, Clear, Copy, Open log file. **Report a problem** shows the full report before anything leaves: copy it, or open it on GitHub.
 - **Settings save with Undo:** after Save, a message says your settings are saved with an **Undo** button for 5 seconds. Closing the app with unsaved settings asks first. Scrolling the page never changes a drop-down or number box by accident.
 - **You always see what happened:** adding, renaming or deleting games and bosses, resets, exact counts, saves, detection changes and more each show a short message in the window.
-- **Saving is automatic:** every death is saved the moment it happens, and a full save file follows shortly after any change and when you close (*✓ Auto-saved* at the top shows when). **Save Progress** only makes an extra copy.
+- **Saving is automatic:** every death is saved the moment it happens, and a full save file follows shortly after any change and when you close (*✓ Auto-saved* at the top shows when). **Save Progress** only makes an extra copy. If another program holds the data file, a death still counts at once and is saved as soon as the file is free. A damaged data file is kept under another name, and the app still opens.
 - **Found a bug?** The bug icon writes a report you can paste into the **[bug sheet](https://docs.google.com/spreadsheets/d/1pvzlu8mhHzvvKCHb-E5NDlmtqT-gW0ZHRZUMq2xmtaw/edit?usp=sharing)** (⋮ → Bug Sheet), or open it on GitHub.
-- **Choose at install: everything, the death counter only, or the speedrun timer only.** Change it any time in Settings → General → Features (it's never asked again on updates).
-- **Only what you use:** switch off the death counter, the speedrun timer, Stats, the Console page or mini mode in **Settings → General → Features**. They disappear from the sidebar, menus and tray, their keys are freed (the timer's number-pad keys go back to other apps) and their background work stops. Your data stays, and switching one back on brings it all back.
+- **Only what you use:** switch off Stats, the Console page or mini mode in **Settings → General → Features**. They disappear from the sidebar, menus and tray, and their background work stops. Your data stays, and switching one back on brings it all back.
 - **Mini mode:** a tiny always-on-top window with the count, +1 and Undo, for one-monitor setups. Sidebar or tray.
 - **Right-click the Game or Boss box** to rename it or mark the boss defeated, without opening Games & Bosses.
-- **Tray menu** has +1, Undo, Boss Defeated, pause detection, start/split the timer, the timer window, mini mode and the overlay.
+- **Tray menu** has +1, Undo, Boss Defeated, pause detection, mini mode and the overlay.
 - **One place for everything:** pages and tools in the sidebar (Settings is a page too, not a separate window), profiles and saves at the top right. No duplicated menus.
 - **Keeps counting in the background:** closing asks whether to keep counting in the tray, so F9 / F10, the overlay and auto-detect keep working. Settings → Controls shows a key check: press a key anywhere (even in a game) and it shows when the app gets it.
 - **Death screens from screenshots match anyway:** a death screen taught from an uploaded screenshot framed a little differently from the game (whole monitor, title bar, another resolution) is still found. The Detection page names the next setup step.
@@ -169,7 +180,7 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 - **What's New:** the changelog inside the app (⋮ → *What's New*, or About). It opens once after an update with what changed.
 - **Roll back:** ⋮ → *Roll Back to an Earlier Version…* installs an older release if an update gave you trouble (your data stays).
 - **One-click updates:** the card at the bottom of the sidebar shows whether you are up to date (checked at startup, every 6 hours, or with its refresh button). When a new version is out, click **Update**: the installed app downloads it, updates itself and reopens. (Portable copies, Mac and Linux open the download page.)
-- Deleting a game tells you exactly what goes with it (deaths, bosses, sessions, runs).
+- Deleting a game tells you exactly what goes with it (deaths, bosses, sessions).
 
 ### 🪶 Lightweight
 - A 30 MB installer (about 95 MB installed), and **no** background services.
@@ -180,8 +191,8 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 ## Quick start
 
 1. Install and open **DUDC**. The **Quick Start** checklist opens and ticks itself off as you go.
-2. In the **Game** dropdown, choose **+ Add game from .exe…** and pick your game's `.exe` (for example `eldenring.exe`). On a Mac, pick the game's app; on Linux, the `.exe` in its Proton folder or the game's program.
-3. Launch the game. On Windows any mode works, exclusive fullscreen too; on a Mac or Linux use **borderless or windowed**.
+2. Launch your game.
+3. In DUDC click **Add a Game…** and pick it from your open windows. (Or choose its `.exe`; on a Mac the game's app, on Linux the `.exe` in its Proton folder or the game's program.) On Windows any mode works, exclusive fullscreen too; on a Mac or Linux use **borderless or windowed**.
 4. Die. 💀
    - **Souls games** are counted automatically.
    - **Any other game:** the first time, press `F8` on the death screen and drag a box around the death text. From then on deaths are counted automatically.
@@ -201,11 +212,6 @@ You can always count by hand too: **+1 Death** (`F9`), **-1** (`F10`), **Undo** 
 | Pause / resume auto-detect | `Ctrl+F8` | not set |
 | Previous / next boss | `Ctrl+F9` / `Ctrl+F10` | not set |
 | Boss defeated | `Ctrl+F11` | not set |
-| Timer: start / split | `Num 1` | not set |
-| Timer: pause / reset | `Num 5` / `Num 3` | not set |
-| Timer: undo / skip split | `Num 8` / `Num 2` | not set |
-
-The timer keys use the number pad, as in LiveSplit, so **Num Lock must be on**. No number pad? Rebind them. Only Start / Split is held all the time; pause, reset, undo and skip are claimed only while a run is going, so the number pad keeps working in other apps the rest of the time.
 
 To change any of them, go to **Settings → Controls**:
 - **Keyboard:** click a field and press a key.
@@ -215,18 +221,19 @@ Controller presses also reach the game, so use a combo, not a single button.
 
 ## Auto death detection: how it works
 
-Pick a method per game on the **Detection** page (**Set Up Detection**):
+The **Detection** page always shows the next step and the button for it. To change how deaths count, click **No Death Screen?**; every setting is under **More Options → Set Up Detection**:
 
 | Method | Best for | Setup |
 |---|---|---|
 | **Calibrated death screen** | Any game with a death screen | Press `F8` on the death screen and box the death text |
 | **Souls preset** | Elden Ring, Dark Souls I–III, Sekiro | None |
 | **Health bar empties** | Games without a death screen | At full health, press `F8` and box your health bar |
+| **The game's save file** | Black Myth: Wukong, and (experimental) games whose save holds a death count DUDC can find | Pick your character's save on the Detection page; for other games, die twice, then tick **Count deaths from this save** |
 | **Game log file** | Games that write deaths to a log (e.g. Minecraft) | Choose the log file and the death text, then click **Test** |
 
-**Death screens:** DUDC grabs the game's window a few times per second. It compares the area where the death text appears with the death screens you've saved, using a contrast-independent image match, so fade-ins and brightness changes don't matter. It also remembers the color of the death text or symbol: the same colored mark in the same spot counts, whatever the scene behind it looks like.
+**Death screens:** DUDC grabs the game's window a few times per second. It compares the area where the death text appears with the death screens you've saved, using a contrast-independent image match, so fade-ins and brightness changes don't matter. It also remembers the color of the death text or symbol: the same colored mark in the same spot counts, whatever the scene behind it looks like. And it compares the outline of the letters, which finds see-through, dark, slightly moved or resized text. The text must also stand out from what's around it, so the same view without it doesn't count.
 
-**Health bar:** a death counts when the bar stays empty for a second *after your health was already below about 60%*. That's why opening a menu or map, which hides the HUD at full health, never counts. At low health, the bar must really run out: pausing, a menu that hides, covers or darkens it, or another window in front of the game doesn't count. The catch: a one-hit kill from high health is missed, so press `F9` for those. Death screens you add still count in this mode too.
+**Health bar:** a death counts when the bar stays empty for a second, one-hit kills included. While you play, DUDC learns what the empty part of your bar looks like, so it can tell an empty bar from one that a menu, map or cutscene hides, covers or darkens. A bar that turns yellow or red as it drains, or flashes white, is still your bar. The catch: a bar with a see-through background leaves nothing to recognize, so there a death counts only from low health (about a third or less), and in a very dark scene a one-hit kill can be missed: press `F9` for those. Death screens you add still count in this mode too.
 
 **Log file:** each new line matching your text is one death. Lines already in the file when detection starts are skipped, and a new log from the next game launch is followed automatically. The text is a case-insensitive regular expression, so `|` separates alternatives. In Minecraft, for example, use `latest.log` in `%APPDATA%\.minecraft\logs` with `YourName (was slain|died|fell|drowned|burned|blew up)`. In multiplayer, include your name so other players' deaths don't count.
 
@@ -241,7 +248,9 @@ To keep the count accurate:
 **Limitations:**
 - On Windows, exclusive-fullscreen games are read through Desktop Duplication when the normal capture is black. On a Mac or Linux, or if a game still captures as black (some protected or very old games), use borderless or windowed mode, or read the game from OBS (Console page). The app tells you if this happens.
 - Games with no death screen, no health bar and no death log can't be detected. Use the hotkeys there.
-- The Souls preset is a color heuristic. If it ever misfires, calibrate that game instead.
+- The Souls preset looks for red in the middle of the screen, so a big red object there (a cape, blood) can count as a death. If it misfires, teach that game's death screen and use that instead.
+- A death screen shown for less than a second is usually missed, and one over a scene of nearly the same color can be.
+- Deaths read from a save count when the game saves, not at the moment you die.
 
 ## Troubleshooting
 
@@ -252,7 +261,7 @@ Another program has already registered that key. On many PCs plain `F12` is take
 
 **Deaths aren't detected**
 1. Check the status line on the Death Counter page. It should say *"Watching <game>.exe for deaths"* (or *"Watching Display 1 for deaths"*).
-   If it keeps saying *Waiting for <game>.exe to start* while the game runs, the game runs under another program: choose **Watch: A whole display** in Set Up Detection.
+   If it keeps saying *Waiting for <game>.exe to start* while the game runs, the game runs under another program: choose **More Options → What to watch → A whole display** on the Detection page.
 2. If it says the capture is **black**, switch the game to borderless or windowed mode (on Windows, exclusive fullscreen is normally handled for you), or read the game from OBS (Console page). On a Mac, allow Screen Recording for the app; on a Wayland desktop, read the game from OBS instead.
 3. If it's watching but misses deaths, click **Check Detection** (Detection page) right after a death: it says why it wasn't counted and has a button that fixes it.
 
@@ -269,8 +278,8 @@ False positives happen with unsigned apps. DUDC uses the system's own hotkey API
 - **Portable:** the `saves` folder next to the exe.
 
 **Save and load your progress:**
-- **⋮ (top right) → Save Progress… (Ctrl+S)** saves everything to one file, including the session and speedrun run in progress. Copy it anywhere: another PC, a reinstall, a backup drive.
-- **⋮ → Load Save…** brings it back and carries on with that session and run (the run comes back paused). Replace swaps your data for the save's (yours is saved first); Add puts its games next to yours. Older backups load too.
+- **⋮ (top right) → Save Progress… (Ctrl+S)** saves everything to one file, including the session in progress. Copy it anywhere: another PC, a reinstall, a backup drive.
+- **⋮ → Load Save…** brings it back and carries on with that session. Replace swaps your data for the save's (yours is saved first); Add puts its games next to yours. Older backups load too.
 - **Auto-save:** about 15 seconds after any change, every 5 minutes and when you close the app, to `Saved Progress` in the data folder above.
 - **Closing asks first**, and your progress is already saved by the time it asks. Turn the question off in Settings → General.
 
@@ -328,7 +337,7 @@ src/
 └── utils/            # Constants, platform info, profiles, startup, phone remote, updater
 packaging/            # PyInstaller spec, Inno Setup script, AppImage script, signing, icon/screenshot tools
 themes/               # Downloadable themes (Synthwave, Bonfire), fetched by the app on request
-tests/                # pytest suite (750+ tests, run on Windows, macOS and Linux)
+tests/                # pytest suite (790+ tests, run on Windows, macOS and Linux)
 ```
 
 Design notes:
@@ -343,7 +352,6 @@ Design notes:
 - [x] Automatic death detection with per-game calibration and a Souls preset
 - [x] Xbox and PlayStation controller bindings, plus a keybind editor with conflict detection
 - [x] Multi-monitor support, and an OBS setup guide
-- [x] Speedrun timer with splits, PB comparison, run history and crash recovery
 - [x] Console players: phone remote, window capture and OBS capture-card reading
 - [x] Evolving skull, Home dashboard and Quick Start guide
 - [x] macOS and Linux (including Steam Deck desktop mode)
