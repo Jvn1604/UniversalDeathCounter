@@ -13,7 +13,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from src.core.settings import TABLE, Settings
+from src.core.settings import GAME_LOOK, TABLE, Settings
 from src.overlay.designs import DESIGNS
 from src.utils.constants import (
     OVERLAY_LINES,
@@ -39,6 +39,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_LINE_COLOR_PREFIX,
     SETTING_OVERLAY_LINE_PLACE_PREFIX,
     SETTING_OVERLAY_LINE_SIZE_PREFIX,
+    SETTING_OVERLAY_LOOK,
     SETTING_OVERLAY_LOOKS,
     SETTING_OVERLAY_NUMBER_BOLD,
     SETTING_OVERLAY_OPACITY,
@@ -57,11 +58,13 @@ from src.utils.constants import (
     SETTING_OVERLAY_STONE_TEXT,
     SETTING_OVERLAY_TEXT_COLOR,
     SETTING_OVERLAY_TEXT_OUTLINE,
+    SETTING_OVERLAY_USUAL_LOOK,
     SETTING_OVERLAY_WORD_AFTER,
     SETTING_OVERLAY_WORD_COLOR,
     SETTING_OVERLAY_WORD_SIZE,
 )
 
+_SAVED = "look:"
 _DESIGN_NAMES = tuple(name for name, _label in DESIGNS)
 PICTURE_KEYS: tuple[str, ...] = tuple(
     SETTING_OVERLAY_PICTURE_PREFIX + part for part in OVERLAY_PICTURE_PARTS
@@ -131,6 +134,11 @@ class Look:
     design: str
     values: dict[str, str]
 
+    @classmethod
+    def checked(cls, design: object, values: dict[str, str]) -> Look | None:
+        """A look from outside, or None if this version doesn't have its design."""
+        return cls(design, values) if design in _DESIGN_NAMES else None
+
 
 def current(settings: Settings) -> Look:
     """The look the overlay has now."""
@@ -153,15 +161,31 @@ def _parse(text: str) -> dict[str, Look]:
         return {}
     looks = {}
     for slot, entry in stored.items() if isinstance(stored, dict) else ():
-        design = entry.get("design") if isinstance(entry, dict) else None
-        if design in _DESIGN_NAMES and isinstance(entry.get("values"), dict):
-            looks[slot] = Look(design, whole(entry["values"]))
+        if isinstance(entry, dict) and isinstance(entry.get("values"), dict):
+            look = Look.checked(entry.get("design"), whole(entry["values"]))
+            if look is not None:
+                looks[slot] = look
     return looks
 
 
 def slot(settings: Settings) -> str:
-    """Whose look is shown now: the design's own."""
-    return settings.get(SETTING_OVERLAY_DESIGN)
+    """Whose look is shown now: a saved one's, or the design's own."""
+    return settings.get(SETTING_OVERLAY_LOOK) or settings.get(SETTING_OVERLAY_DESIGN)
+
+
+def clean_name(name: str) -> str:
+    """A saved look's name as kept and shown."""
+    return " ".join("".join(c if c.isprintable() else " " for c in name).split())[:30].strip()
+
+
+def saved_slot(name: str) -> str:
+    """The slot of the player's look ``name`` (never a design's: those have no prefix)."""
+    return _SAVED + name
+
+
+def saved_name(slot: str) -> str:
+    """The name of a saved look's slot, "" for a design's."""
+    return slot.removeprefix(_SAVED) if slot.startswith(_SAVED) else ""
 
 
 def remembered(settings: Settings) -> dict[str, Look]:
@@ -182,6 +206,24 @@ def wear(settings: Settings, wanted: str) -> None:
         if value != before[key]:
             settings.set(key, value)
     settings.set(SETTING_OVERLAY_DESIGN, look.design)
+    settings.set(SETTING_OVERLAY_LOOK, wanted if saved_name(wanted) else "")
+
+
+def wear_for_game(settings: Settings, game_id: int | None) -> bool:
+    """
+    A game was picked: show the look it always uses, or go back to the usual one.
+    Returns whether the look changed.
+    """
+    before, usual = slot(settings), settings.get(SETTING_OVERLAY_USUAL_LOOK)
+    wanted = settings.get(GAME_LOOK, game_id) if game_id is not None else ""
+    if wanted in remembered(settings):
+        if not usual:
+            settings.set(SETTING_OVERLAY_USUAL_LOOK, before)
+        wear(settings, wanted)
+    elif usual:
+        wear(settings, usual)
+        settings.set(SETTING_OVERLAY_USUAL_LOOK, "")
+    return slot(settings) != before
 
 
 def start(settings: Settings) -> None:

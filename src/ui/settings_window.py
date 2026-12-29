@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QKeySequenceEdit,
     QLabel,
     QLineEdit,
@@ -40,12 +41,12 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.counter_manager import CounterSnapshot
-from src.core.settings import Settings
+from src.core.settings import GAME_LOOK, Settings
 from src.database.database import Database
 from src.hotkeys.conflicts import ERROR, WARNING, Conflict, find_conflicts, has_errors
 from src.hotkeys.gamepad import GamepadManager, combo_label, controllers_supported
 from src.hotkeys.hotkey_manager import HotkeyManager, global_hotkeys_available
-from src.overlay import looks
+from src.overlay import look_file, looks
 from src.overlay.count_text import SEPARATORS
 from src.overlay.designs import DESIGNS, PARTS, has_panel, is_design, swappable_parts
 from src.overlay.overlay_window import OverlayWindow
@@ -69,6 +70,7 @@ from src.utils.constants import (
     SETTING_DEATHS_TXT_TEMPLATE,
     SETTING_GAME_ARTWORK,
     SETTING_LANGUAGE,
+    SETTING_LAST_GAME_ID,
     SETTING_MINIMIZE_TO_TRAY,
     SETTING_OVERLAY_ALIGN,
     SETTING_OVERLAY_ALWAYS_ON_TOP,
@@ -95,6 +97,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_LINE_PLACE_PREFIX,
     SETTING_OVERLAY_LINE_SIZE_PREFIX,
     SETTING_OVERLAY_LOCKED,
+    SETTING_OVERLAY_LOOK,
     SETTING_OVERLAY_LOOKS,
     SETTING_OVERLAY_NUMBER_BOLD,
     SETTING_OVERLAY_OPACITY,
@@ -113,6 +116,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_STONE_TEXT,
     SETTING_OVERLAY_TEXT_COLOR,
     SETTING_OVERLAY_TEXT_OUTLINE,
+    SETTING_OVERLAY_USUAL_LOOK,
     SETTING_OVERLAY_WORD_AFTER,
     SETTING_OVERLAY_WORD_COLOR,
     SETTING_OVERLAY_WORD_SIZE,
@@ -374,6 +378,7 @@ class SettingsWindow(QDialog):
         self._embedded = embedded
         if embedded:
             self.setWindowFlags(Qt.WindowType.Widget)
+        self._database = database
         self._prefs = Settings(database)
         self._gamepad = gamepad
         self._hotkeys = hotkeys  # probes whether keys are taken by other programs
@@ -733,9 +738,30 @@ class SettingsWindow(QDialog):
         design_form = QFormLayout(design_group)
         self._design_combo = QComboBox(design_group)  # holds the choice; the pictures show it
         self._design_combo.hide()
-        for value, label in DESIGNS:
-            self._design_combo.addItem(label, userData=value)
-        design_form.addRow(DesignPicker(self._design_combo))
+        self._design_picker = DesignPicker(self._design_combo)
+        design_form.addRow(self._design_picker)
+        look_row = QHBoxLayout()
+        self._delete_look = QPushButton("Delete Look")
+        for button, clicked, tip in (
+            (QPushButton("Save as My Look…"), self._save_as_look,
+             "Keep everything on this page but the Window section under a name of your own."),
+            (QPushButton("Share…"), self._share_look,
+             "Save this look and its pictures as a file for a friend."),
+            (QPushButton("Add From File…"), self._add_look, "Add a look a friend shared."),
+            (self._delete_look, self._remove_look, "Remove this saved look."),
+        ):
+            button.setToolTip(tip)
+            button.clicked.connect(clicked)
+            look_row.addWidget(button)
+        look_row.addStretch(1)
+        design_form.addRow(look_row)
+        self._game_look_check = QCheckBox()
+        self._game_look_check.setToolTip(
+            "The overlay changes to this look whenever you pick this game, and back to your "
+            "usual one for games without a look of their own."
+        )
+        self._game_look_check.clicked.connect(self._use_for_game)
+        design_form.addRow(self._game_look_check)
         # A drawn design's own touches (hidden for the Classic card, which uses
         # the Background and Text settings below).
         self._design_accent = _ColorChoice("Design Accent Color", default_label="Design's own")
@@ -895,7 +921,7 @@ class SettingsWindow(QDialog):
         self._show_skull_check = QCheckBox("Skull badge (it evolves every 10 deaths)")
         self._show_caption_check = QCheckBox("What it counts, and the skull's rank")
         self._own_line_edit = QLineEdit()
-        self._own_line_edit.setPlaceholderText("Your own line, e.g. {game} - try {deaths}")
+        self._own_line_edit.setPlaceholderText("e.g. {game} - try {deaths}")
         self._own_line_edit.setMaxLength(80)
         self._own_line_edit.setToolTip(
             "Words in { } are filled in: {game} {boss} {deaths} {session} {boss_deaths} {total}. "
@@ -923,10 +949,13 @@ class SettingsWindow(QDialog):
             size.setSuffix(" %")
             size.setAccessibleName(f"{label}: size")
             color = _ColorChoice(f"{label} Color", default_label="Auto")
+            if line == "own":  # its text needs the whole width
+                show_grid.addWidget(widget, row + 1, 0, 1, 4)
+                widget = QLabel(label)
             for column, control in enumerate((widget, place, size, color)):
                 show_grid.addWidget(control, row, column)
             self._line_controls[line] = (place, size, color)
-        show_grid.addWidget(self._show_skull_check, 6, 0, 1, 4)
+        show_grid.addWidget(self._show_skull_check, 7, 0, 1, 4)
         layout.addWidget(show_group)
 
         window_group = QGroupBox("Window")
@@ -1084,6 +1113,7 @@ class SettingsWindow(QDialog):
             SETTING_GAME_ARTWORK: "true" if self._artwork_check.isChecked() else "false",
             SETTING_OVERLAY_COUNTER_SOURCE: self._counter_source_combo.currentData(),
             SETTING_OVERLAY_DESIGN: self._form_design,
+            SETTING_OVERLAY_LOOK: self._slot if looks.saved_name(self._slot) else "",
             SETTING_OVERLAY_LOOKS: looks.dump(self._all_looks()),
             **look,
         }
@@ -1386,7 +1416,10 @@ class SettingsWindow(QDialog):
         self._loading = True
         self._looks = looks.remembered(settings)
         self._slot = looks.slot(settings)
-        _select_data(self._design_combo, self._slot)
+        game = settings.get(SETTING_LAST_GAME_ID)
+        self._game = self._database.get_game(int(game)) if game.isdigit() else None
+        self._game_slot = settings.get(GAME_LOOK, self._game["id"]) if self._game else ""
+        self._list_looks()
         self._load_look(settings)
         self._show_design_rows()
         self._loading = False
@@ -1499,12 +1532,92 @@ class SettingsWindow(QDialog):
         if self._loading:
             return
         self._looks = self._all_looks()
-        self._slot = self._design_combo.currentData()
+        self._wear(self._design_combo.currentData())
+
+    def _wear(self, slot: str) -> None:
+        """Show slot ``slot``'s look in the form."""
+        self._slot = slot
         self._loading = True  # one preview at the end, not one per control
         self._load_look(Settings(self._looks[self._slot].values))
+        self._list_looks()
         self._loading = False
         self._show_design_rows()
         self._schedule_preview()
+
+    def _list_looks(self) -> None:
+        """The designs and saved looks to choose from, and what can be done with this one."""
+        saved = [(looks.saved_name(slot), slot) for slot in self._looks if looks.saved_name(slot)]
+        self._design_combo.blockSignals(True)
+        self._design_combo.clear()
+        for value, label in (*DESIGNS, *((slot, name) for name, slot in saved)):
+            self._design_combo.addItem(label, userData=value)
+        _select_data(self._design_combo, self._slot)
+        self._design_combo.blockSignals(False)
+        self._design_picker.show_looks([(name, self._looks[slot]) for name, slot in saved])
+        self._delete_look.setVisible(bool(looks.saved_name(self._slot)))
+        self._game_look_check.setVisible(self._game is not None)
+        if self._game is not None:
+            name = str(self._game["name"]).replace("&", "&&")
+            self._game_look_check.setText(f"Always use this look for {name}")
+            self._game_look_check.setChecked(self._game_slot == self._slot)
+
+    def _use_for_game(self, on: bool) -> None:
+        self._game_slot = self._slot if on else ""
+
+    def _save_as_look(self) -> None:
+        name, ok = QInputDialog.getText(
+            self, "Save as My Look", "Name:", text=looks.saved_name(self._slot))
+        name = looks.clean_name(name)
+        if not ok or not name:
+            return
+        slot = looks.saved_slot(name)
+        if slot in self._looks and slot != self._slot and not self._confirmed(
+                "Replace Look", f"Replace your look “{name}” with this one?"):
+            return
+        self._keep_look(slot, self._all_looks()[self._slot])
+
+    def _keep_look(self, slot: str, look: looks.Look) -> None:
+        """Add a look and show it. Like every change here, it's kept by Save."""
+        self._looks = {**self._all_looks(), slot: look}
+        self._wear(slot)
+
+    def _remove_look(self) -> None:
+        name = looks.saved_name(self._slot)
+        if not name or not self._confirmed("Delete Look", f"Delete your look “{name}”?"):
+            return
+        design = self._form_design
+        if self._game_slot == self._slot:
+            self._game_slot = ""
+        del self._looks[self._slot]
+        self._wear(design)
+
+    def _share_look(self) -> None:
+        name = looks.saved_name(self._slot) or self._design_combo.currentText()
+        plain = "".join(c for c in name if c.isalnum() or c in " -_").strip() or "look"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Share This Look", f"{plain}.dudclook", look_file.FILE_FILTER)
+        if path:
+            try:
+                look_file.save_look(Path(path), name, self._all_looks()[self._slot])
+            except OSError as exc:
+                QMessageBox.warning(self, "Share This Look", f"Couldn't save the file: {exc}")
+
+    def _add_look(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Add a Look", "", look_file.FILE_FILTER)
+        if not path:
+            return
+        try:
+            name, look = look_file.open_look(Path(path))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Add a Look", str(exc))
+            return
+        slot, number = looks.saved_slot(name), 2
+        while slot in self._looks:  # never over one of the player's own
+            slot, number = looks.saved_slot(f"{name} {number}"), number + 1
+        self._keep_look(slot, look)
+
+    def _confirmed(self, title: str, question: str) -> bool:
+        return QMessageBox.question(self, title, question) == QMessageBox.StandardButton.Yes
 
     def _save(self) -> None:
         if self._apply() and not self._embedded:
@@ -1519,8 +1632,14 @@ class SettingsWindow(QDialog):
             )
             return False
         before = self._prefs.stored()
+        slot_before = looks.slot(self._prefs)
         for key, value in self._look_values().items():
             self._prefs.set(key, value)
+        if self._game is not None:
+            if (self._game_slot and not self._prefs.get(GAME_LOOK, self._game["id"])
+                    and not self._prefs.get(SETTING_OVERLAY_USUAL_LOOK)):
+                self._prefs.set(SETTING_OVERLAY_USUAL_LOOK, slot_before)  # for the other games
+            self._prefs.set(GAME_LOOK, self._game_slot, self._game["id"])
         self._prefs.set(SETTING_MINIMIZE_TO_TRAY, self._minimize_tray_check.isChecked())
         self._prefs.set(SETTING_CONFIRM_CLOSE, self._confirm_close_check.isChecked())
         if startup.startup_supported():

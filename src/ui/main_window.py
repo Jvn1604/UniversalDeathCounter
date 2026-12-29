@@ -4147,6 +4147,10 @@ class MainWindow(QMainWindow):
         game_id = self._game_combo.itemData(index)
         game_name = self._game_combo.itemText(index) if index >= 0 else None
         self._counter_manager.set_current_game(game_id, game_name)
+        if looks.wear_for_game(self._prefs, game_id):
+            self._overlay.apply_display_settings(self._prefs)
+            if self._settings is not None and not self._settings.has_changes():
+                self._settings.reload_if_changed()
         self._reload_bosses(game_id)
         self._refresh_counters()
         self._detect_last_label.setText("")
@@ -4819,8 +4823,10 @@ class MainWindow(QMainWindow):
         choices(
             "Design",
             SETTING_OVERLAY_DESIGN,
-            tuple((value, label, True) for value, label in DESIGNS),
-            settings.get(SETTING_OVERLAY_DESIGN),
+            (*((value, label, True) for value, label in DESIGNS),
+             *((slot, looks.saved_name(slot).replace("&", "&&"), True)
+               for slot in looks.remembered(settings) if looks.saved_name(slot))),
+            looks.slot(settings),
         )
         choices(
             "Big Number Shows",

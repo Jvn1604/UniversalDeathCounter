@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication
 import src.ui.main_window as mw
 import src.utils.profiles as profiles
 from src.core.counter_manager import CounterSnapshot
-from src.core.settings import TABLE, Settings
+from src.core.settings import GAME_LOOK, TABLE, Settings
 from src.overlay import looks
 from src.overlay.designs import PARTS, is_design, part_places, render_png, swappable_parts
 from src.overlay.designs.drawing import layout_text, parse_layout
@@ -198,7 +198,8 @@ def test_every_overlay_setting_belongs_to_a_look() -> None:
     """A new look setting must not be forgotten: it would leak between designs."""
     of_the_window = {"overlay_always_on_top", "overlay_locked", "overlay_click_through",
                      "overlay_counter_source", "overlay_design", "overlay_looks",
-                     "overlay_ever_shown", "overlay_geometry", "overlay_state"}
+                     "overlay_ever_shown", "overlay_geometry", "overlay_state",
+                     "overlay_look", "overlay_usual_look", GAME_LOOK}
     assert {key for key in TABLE if key.startswith("overlay_")} - of_the_window == set(
         looks.LOOK_KEYS)
 

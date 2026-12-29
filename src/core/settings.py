@@ -75,6 +75,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_LINE_PLACE_PREFIX,
     SETTING_OVERLAY_LINE_SIZE_PREFIX,
     SETTING_OVERLAY_LOCKED,
+    SETTING_OVERLAY_LOOK,
     SETTING_OVERLAY_LOOKS,
     SETTING_OVERLAY_NUMBER_BOLD,
     SETTING_OVERLAY_OPACITY,
@@ -94,6 +95,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_STONE_TEXT,
     SETTING_OVERLAY_TEXT_COLOR,
     SETTING_OVERLAY_TEXT_OUTLINE,
+    SETTING_OVERLAY_USUAL_LOOK,
     SETTING_OVERLAY_WORD_AFTER,
     SETTING_OVERLAY_WORD_COLOR,
     SETTING_OVERLAY_WORD_SIZE,
@@ -116,8 +118,9 @@ from src.utils.constants import (
 # Per-game keys: the prefix, then the game's id (``artwork_path_12``).
 ARTWORK_PATH = "artwork_path_"
 ARTWORK_MISSING = "artwork_missing_"
+GAME_LOOK = "overlay_game_look_"  # the overlay look this game always uses ("" = the usual)
 SAVE_DEATHS = SETTING_SAVE_DEATHS_PREFIX
-PER_GAME_PREFIXES = (SAVE_DEATHS, ARTWORK_PATH, ARTWORK_MISSING)
+PER_GAME_PREFIXES = (SAVE_DEATHS, ARTWORK_PATH, ARTWORK_MISSING, GAME_LOOK)
 
 
 # ----------------------------------------------------------------
@@ -271,6 +274,8 @@ TABLE: dict[str, Kind] = {
         "transparent", ("transparent", "dark", "chroma", "image")
     ),
     SETTING_OVERLAY_DESIGN_LAYOUT: Text(),
+    SETTING_OVERLAY_LOOK: Text(),
+    SETTING_OVERLAY_USUAL_LOOK: Text(),
     SETTING_OVERLAY_LOOKS: Text(),  # read by src.overlay.looks
     SETTING_OVERLAY_OWN_LINE: Text(),
     SETTING_OVERLAY_SEAL_TEXT: Text(),
@@ -309,6 +314,7 @@ TABLE: dict[str, Kind] = {
     # Per-game (prefix + game id)
     SAVE_DEATHS: Text(),  # JSON, decoded by SaveCount
     ARTWORK_PATH: Text(),
+    GAME_LOOK: Text(),
     ARTWORK_MISSING: _OFF,
 }
 for _part in OVERLAY_PICTURE_PARTS:

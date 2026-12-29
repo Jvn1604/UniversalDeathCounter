@@ -10,12 +10,26 @@ then get this one.
 
 from __future__ import annotations
 
+import atexit
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# Never the real saves, whatever a test forgets: before anything else of the app
+# is imported, every path in the saves folder becomes one in a temporary folder.
+import src.utils.constants as _constants  # noqa: E402
+
+_REAL_SAVES = _constants.SAVES_DIR
+_TEST_SAVES = Path(tempfile.mkdtemp(prefix="dudc-tests-"))
+atexit.register(shutil.rmtree, _TEST_SAVES, ignore_errors=True)
+for _name, _path in list(vars(_constants).items()):
+    if isinstance(_path, Path) and _path.is_relative_to(_REAL_SAVES):
+        setattr(_constants, _name, _TEST_SAVES / _path.relative_to(_REAL_SAVES))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
