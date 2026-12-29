@@ -70,6 +70,15 @@ def _no_hotkey_warning_box(monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", warning)
 
 
+@pytest.fixture(autouse=True)
+def _no_damaged_file_left_over():
+    """The next window would tell about a file an earlier test damaged, and wait for a click."""
+    from src.database.database import Database
+
+    yield
+    Database.damaged.clear()
+
+
 def pytest_sessionfinish(session, exitstatus):
     """
     Delete every window the tests left open while Python is still running.
