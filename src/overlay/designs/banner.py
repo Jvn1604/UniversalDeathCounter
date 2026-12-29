@@ -41,7 +41,8 @@ def _banner(painter: QPainter, word: str, deaths: int, skull: bool,
     pen = QPen(ornament, 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
                Qt.PenJoinStyle.RoundJoin)
     shadow = QColor(0, 0, 0, 200)
-    for path in (_scroll(196, -1), _scroll(244, 1)):
+    own = not style.replaced(painter, "swirls", QRectF(20, 8, 400, 82))
+    for path in (_scroll(196, -1), _scroll(244, 1)) if own else ():
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(shadow, 7))
         painter.drawPath(path)
@@ -59,8 +60,13 @@ def _banner_text(painter: QPainter, word: str, deaths: int, skull: bool,
     title_color = style.color(style.word, "#f7f2f2")
     # The emblem: the evolving skull, with the title's red and blue edges
     # (without the skull, a small diamond joins the swirls).
-    if skull:
-        emblem = skull_at(deaths, QRectF(186, 14, 68, 68))
+    place = style.skull_rect(186, 14, 68, 68)
+    if skull and style.replaced(painter, "skull", place):
+        emblem = QPainterPath()
+    elif skull:
+        emblem = skull_at(deaths, place)
+    elif style.picture("swirls"):  # no swirls to join
+        emblem = QPainterPath()
     else:
         emblem = QPainterPath()
         emblem.moveTo(220, 50)
@@ -101,4 +107,5 @@ DESIGN = Design(
     label="Death Banner",
     canvas=(440, 230),
     still=_banner,
+    parts=(("swirls", "Swirls"),),
 )

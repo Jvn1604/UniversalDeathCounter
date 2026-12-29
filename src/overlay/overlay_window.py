@@ -36,10 +36,10 @@ from src.core.settings import Settings
 from src.overlay.capture_window import CaptureWindow
 from src.overlay.designs import (
     DesignStyle,
-    design_size,
     is_design,
     paint_design,
 )
+from src.overlay.designs.drawing import picture_pixmap
 from src.overlay.look import OverlayLook
 from src.ui.skulls import SKULL_BODY, skull_pixmap
 from src.utils.logger import get_logger
@@ -73,7 +73,7 @@ class OverlayWindow(CaptureWindow):
 
         self._design_key: tuple = ()
         self._design_art: QPixmap | None = None
-        self._sized_for: tuple = ()  # (design, number size) the window was last sized for
+        self._sized_for: tuple = ()  # (design, size) the window was last sized for
         self._flashing = False
         self._skull_art: QPixmap | None = None
 
@@ -176,15 +176,12 @@ class OverlayWindow(CaptureWindow):
                 label.setVisible(False)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
-        if not is_design(self._look.design):
-            super().paintEvent(event)
-        else:
+        super().paintEvent(event)  # the card, picture or nothing behind
+        if is_design(self._look.design):
             painter = QPainter(self)
-            # Alpha 1, not 0: fully clear pixels would let clicks fall through.
-            painter.fillRect(self.rect(), QColor(0, 0, 0, 1))
             # The finished pictures fade, as on the stream page: fading each
             # shape as it's drawn would let the ones under it show through.
-            painter.setOpacity(self._look.design_opacity)
+            painter.setOpacity(self._look.art_opacity)
             painter.drawPixmap(0, 0, self._design_pixmap())
             painter.end()
         if self._flashing:  # an auto-counted death: a red ring for a moment
@@ -213,16 +210,19 @@ class OverlayWindow(CaptureWindow):
         """
         ratio = self.devicePixelRatioF()
         look = self._look
+        lines = look.lines()
+        # A window made very small keeps most of its room for the design.
+        pad = min(look.art_padding, self.width() // 6, self.height() // 6)
         key = (look.design, look.count_style.word, look.number, look.show_skull,
-               look.design_style, self.width(), self.height(), ratio)
+               look.design_style, lines, pad, self.width(), self.height(), ratio)
         if key != self._design_key or self._design_art is None:
             art = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
             art.setDevicePixelRatio(ratio)
             art.fill(Qt.GlobalColor.transparent)
             painter = QPainter(art)
-            paint_design(painter, QRectF(0, 0, self.width(), self.height()), look.design,
-                         look.count_style.word, look.number,
-                         skull=look.show_skull, style=look.design_style)
+            inside = QRectF(self.rect()).adjusted(pad, pad, -pad, -pad)
+            paint_design(painter, inside, look.design, look.count_style.word, look.number,
+                         skull=look.show_skull, style=look.design_style, lines=lines)
             painter.end()
             self._design_key, self._design_art = key, art
         return self._design_art
@@ -264,8 +264,8 @@ class OverlayWindow(CaptureWindow):
 
     def _fit_design(self) -> bool:
         """
-        A design's size follows Number size. Only when that or the design changes,
-        so a size the player dragged to stays until then. True if the card should
+        A design's size follows Number size, its lines and background. Only when one of
+        those changes, so a size the player dragged to stays until then. True if the card should
         grow to fit its text (once that's in place).
         """
         design, size = self._look.design, self._look.font_size
@@ -274,9 +274,10 @@ class OverlayWindow(CaptureWindow):
             before, self._sized_for = self._sized_for, ("classic", size)
             return bool(before) and before != self._sized_for
         self.setMinimumSize(60, 24)
-        if self._sized_for != (design, size):
-            self._sized_for = (design, size)
-            self.resize(*design_size(design, size))
+        wanted = (design, self._look.design_size)
+        if self._sized_for != wanted:
+            self._sized_for = wanted
+            self.resize(*self._look.design_size)
         return False
 
     def count_text(self) -> str:
@@ -300,7 +301,7 @@ class OverlayWindow(CaptureWindow):
             else style.plain(look.number)
         )
         if look.show_skull:
-            art = skull_pixmap(
+            art = self._own_skull(look) or skull_pixmap(
                 look.number, look.skull_px, SKULL_BODY, look.text_color,
                 self.devicePixelRatioF(),
             )
@@ -313,6 +314,13 @@ class OverlayWindow(CaptureWindow):
             self.update()
             return
         self._boss_label.setVisible(look.show_boss and bool(look.boss))  # no empty line
+
+    def _own_skull(self, look: OverlayLook) -> QPixmap | None:
+        """The player's picture in place of the skull (classic card), if they chose one."""
+        if is_design(look.design):
+            return None
+        return picture_pixmap(
+            look.design_style.picture("skull"), look.skull_px, self.devicePixelRatioF())
 
     def _grow_to_fit(self) -> None:
         """

@@ -46,7 +46,7 @@ from src.hotkeys.conflicts import ERROR, WARNING, Conflict, find_conflicts, has_
 from src.hotkeys.gamepad import GamepadManager, combo_label, controllers_supported
 from src.hotkeys.hotkey_manager import HotkeyManager, global_hotkeys_available
 from src.overlay.count_text import SEPARATORS
-from src.overlay.designs import DESIGNS, is_design
+from src.overlay.designs import DESIGNS, PARTS, has_panel, is_design, swappable_parts
 from src.overlay.overlay_window import OverlayWindow
 from src.ui import dashboard, icons
 from src.ui.design_picker import DesignPicker
@@ -57,6 +57,7 @@ from src.utils.backgrounds import IMAGE_FILTER, import_background
 from src.utils.constants import (
     CONTROL_ACTIONS,
     FEATURES,
+    OVERLAY_PICTURE_HIDDEN,
     SETTING_BOSS_AUTO_ADVANCE,
     SETTING_BOSS_DETECTION,
     SETTING_CHECK_UPDATES,
@@ -79,8 +80,10 @@ from src.utils.constants import (
     SETTING_OVERLAY_COUNTER_SOURCE,
     SETTING_OVERLAY_DESIGN,
     SETTING_OVERLAY_DESIGN_ACCENT,
+    SETTING_OVERLAY_DESIGN_BG_MODE,
     SETTING_OVERLAY_DESIGN_FONT,
     SETTING_OVERLAY_DESIGN_NUMBER,
+    SETTING_OVERLAY_DESIGN_PANEL,
     SETTING_OVERLAY_DESIGN_WORD,
     SETTING_OVERLAY_FONT,
     SETTING_OVERLAY_FONT_SIZE,
@@ -89,6 +92,8 @@ from src.utils.constants import (
     SETTING_OVERLAY_NUMBER_BOLD,
     SETTING_OVERLAY_OPACITY,
     SETTING_OVERLAY_PADDING,
+    SETTING_OVERLAY_PICTURE_PREFIX,
+    SETTING_OVERLAY_SEAL_TEXT,
     SETTING_OVERLAY_SECONDARY_COLOR,
     SETTING_OVERLAY_SEPARATOR,
     SETTING_OVERLAY_SHOW_BOSS,
@@ -97,6 +102,7 @@ from src.utils.constants import (
     SETTING_OVERLAY_SHOW_SKULL,
     SETTING_OVERLAY_SHOW_STATS,
     SETTING_OVERLAY_SKULL_SIZE,
+    SETTING_OVERLAY_STONE_TEXT,
     SETTING_OVERLAY_TEXT_COLOR,
     SETTING_OVERLAY_TEXT_OUTLINE,
     SETTING_OVERLAY_WORD_AFTER,
@@ -121,6 +127,12 @@ _BG_MODES: tuple[tuple[str, str], ...] = (
     ("chroma", "Green screen (for OBS Chroma Key)"),
     ("transparent", "Transparent (just the text)"),
     ("image", "Image"),
+)
+_DESIGN_BG_MODES: tuple[tuple[str, str], ...] = (
+    ("transparent", "Nothing (just the design)"),
+    ("image", "Your own image"),
+    ("dark", "Card (solid color)"),
+    ("chroma", "Green screen (for OBS Chroma Key)"),
 )
 _ALIGN_LABELS: tuple[tuple[str, str], ...] = (
     ("left", "Left"), ("center", "Center"), ("right", "Right"),
@@ -249,23 +261,34 @@ _BOSS_OPTIONS: tuple[tuple[str, str], ...] = (
 
 
 class _ImageChoice(QWidget):
-    """Shows the chosen background image's name, with Choose… and Remove."""
+    """
+    Shows the chosen image's name, with Choose… and Remove. For a part of an
+    overlay design (``own`` names what it has itself) also Hide, and "Reset".
+    """
 
     changed = Signal()
 
-    def __init__(self, title: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, title: str, parent: QWidget | None = None, own: str = "", can_hide: bool = False
+    ) -> None:
         super().__init__(parent)
         self._title = title
+        self._own = own
         self._path = ""
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         self._label = QLabel()
         choose = QPushButton("Choose…")
         choose.clicked.connect(self._choose)
-        self._remove = QPushButton("Remove")
+        self._remove = QPushButton("Reset" if own else "Remove")
         self._remove.clicked.connect(lambda: self.set_path(""))
         row.addWidget(self._label, 1)
         row.addWidget(choose)
+        if can_hide:
+            hide = QPushButton("Hide")
+            hide.setToolTip("Leave this part out")
+            hide.clicked.connect(lambda: self.set_path(OVERLAY_PICTURE_HIDDEN))
+            row.addWidget(hide)
         row.addWidget(self._remove)
         self.set_path("")
 
@@ -276,8 +299,13 @@ class _ImageChoice(QWidget):
         if path != self._path:
             self._path = path
             self.changed.emit()
-        self._label.setText(Path(path).name if path else "None")
-        self._label.setToolTip(path)
+        if path == OVERLAY_PICTURE_HIDDEN:
+            self._label.setText("Hidden")
+        elif path and self._own:
+            self._label.setText("Your picture")  # the copy's name says nothing
+        else:
+            self._label.setText(Path(path).name if path else self._own or "None")
+        self._label.setToolTip(path if path != OVERLAY_PICTURE_HIDDEN else "")
         self._remove.setEnabled(bool(path))
 
     def _choose(self) -> None:
@@ -703,17 +731,38 @@ class SettingsWindow(QDialog):
         self._design_number = _ColorChoice("Design Number Color", default_label="Design's own")
         self._design_word = _ColorChoice("Design Word Color", default_label="Design's own")
         self._design_font_combo = _font_combo("Design's own font")
-        self._design_rows = []
-        for label, widget in (("Accent color", self._design_accent),
-                              ("Number color", self._design_number),
-                              ("Word color", self._design_word),
-                              ("Font", self._design_font_combo)):
+        self._design_panel = _ColorChoice("Design Panel Color", default_label="Design's own")
+        self._design_panel.setToolTip("The dark panel behind the text.")
+        self._seal_text = QLineEdit()
+        self._seal_text.setPlaceholderText("Design's own")
+        self._seal_text.setMaxLength(6)
+        self._seal_text.setToolTip("Your own sign or letters on the red seal.")
+        self._stone_text = QLineEdit()
+        self._stone_text.setPlaceholderText("R.I.P.")
+        self._stone_text.setMaxLength(16)
+        # The player's own pictures: the skull's for every design, the others per design.
+        self._part_images = {
+            part: _ImageChoice(f"{label} Picture", own="Design's own", can_hide=part != "skull")
+            for part, label in (("skull", "Skull"), *PARTS)
+        }
+        self._part_images["skull"].setToolTip(
+            "Shown in place of the skull, in every design. To leave it out, untick "
+            "Skull badge under Show.")
+        for label, widget in (
+            ("Accent color", self._design_accent),
+            ("Number color", self._design_number),
+            ("Word color", self._design_word),
+            ("Panel color", self._design_panel),
+            ("Font", self._design_font_combo),
+            ("Seal text", self._seal_text),
+            ("Text on the stone", self._stone_text),
+            ("Skull picture", self._part_images["skull"]),
+            *((f"{label} picture", self._part_images[part]) for part, label in PARTS),
+        ):
             design_form.addRow(label, widget)
-            self._design_rows.append((design_form.labelForField(widget), widget))
         design_note = QLabel(
-            "Classic card uses everything below. The other designs are complete looks "
-            "of their own, with the skull, your death word and the count. OBS shows the "
-            "same picture."
+            "Only the settings that work with the chosen design are shown, here and below. "
+            "A picture with a see-through background (PNG) fits best. OBS shows the same."
         )
         design_note.setObjectName("Muted")
         design_note.setWordWrap(True)
@@ -727,6 +776,10 @@ class SettingsWindow(QDialog):
         for mode, label in _BG_MODES:
             self._bg_mode_combo.addItem(label, userData=mode)
         overlay_form.addRow("Background", self._bg_mode_combo)
+        self._design_bg_combo = QComboBox()
+        for mode, label in _DESIGN_BG_MODES:
+            self._design_bg_combo.addItem(label, userData=mode)
+        overlay_form.addRow("Behind the design", self._design_bg_combo)
         self._card_color = _ColorChoice("Overlay Card Color", default_label="Default")
         overlay_form.addRow("Card color", self._card_color)
         self._overlay_image = _ImageChoice("Overlay Background")
@@ -735,7 +788,8 @@ class SettingsWindow(QDialog):
         self._opacity_spin.setRange(0.1, 1.0)
         self._opacity_spin.setSingleStep(0.05)
         self._opacity_spin.setToolTip(
-            "Of the card or image, or the whole design. Green screen is always solid."
+            "Of the card or image; with nothing behind a design, of the whole design. "
+            "Green screen is always solid."
         )
         overlay_form.addRow("Opacity", self._opacity_spin)
         self._radius_spin = QSpinBox()
@@ -755,6 +809,7 @@ class SettingsWindow(QDialog):
         transparent_note.setObjectName("Muted")
         transparent_note.setWordWrap(True)
         overlay_form.addRow(transparent_note)
+        self._transparent_note = transparent_note
         layout.addWidget(overlay_group)
 
         text_group = QGroupBox("Text")
@@ -773,6 +828,7 @@ class SettingsWindow(QDialog):
         text_form.addRow("Number color", color_row)
         self._secondary_color = _ColorChoice("Overlay Text Color", default_label="Auto")
         text_form.addRow("Other text color", self._secondary_color)
+        self._number_color_row = color_row
         self._text_edge_combo = QComboBox()
         for value, label in TEXT_EDGES:
             self._text_edge_combo.addItem(label, userData=value)
@@ -813,6 +869,7 @@ class SettingsWindow(QDialog):
         for value, label in _ALIGN_LABELS:
             self._align_combo.addItem(label, userData=value)
         text_form.addRow("Alignment", self._align_combo)
+        self._look_forms = (design_form, overlay_form, text_form)
         layout.addWidget(text_group)
 
         show_group = QGroupBox("Show")
@@ -862,6 +919,7 @@ class SettingsWindow(QDialog):
     # ----------------------------------------------------------------
     def _connect_preview(self) -> None:
         """Every look control previews on change (connected after loading the values)."""
+        self._overlay_image.changed.connect(self._show_chosen_image)
         self._gallery.theme_changed.connect(self._schedule_preview)
         for combo in (
             self._ui_font_combo,
@@ -870,11 +928,13 @@ class SettingsWindow(QDialog):
             self._overlay_font_combo,
             self._design_combo,
             self._design_font_combo,
+            self._design_bg_combo,
             self._text_edge_combo,
         ):
             combo.currentIndexChanged.connect(self._schedule_preview)
         self._align_combo.currentIndexChanged.connect(self._schedule_preview)
-        self._count_label_edit.textChanged.connect(self._schedule_preview)
+        for edit in (self._count_label_edit, self._seal_text, self._stone_text):
+            edit.textChanged.connect(self._schedule_preview)
         for combo in (self._word_position_combo, self._separator_combo):
             combo.currentIndexChanged.connect(self._schedule_preview)
         self._word_color.changed.connect(self._schedule_preview)
@@ -893,6 +953,8 @@ class SettingsWindow(QDialog):
             self._design_accent,
             self._design_number,
             self._design_word,
+            self._design_panel,
+            *self._part_images.values(),
         ):
             choice.changed.connect(self._schedule_preview)
         self._ui_bg_dim.valueChanged.connect(self._schedule_preview)
@@ -911,12 +973,33 @@ class SettingsWindow(QDialog):
             check.toggled.connect(self._schedule_preview)
         self._update_overlay_preview()
 
+    def _show_chosen_image(self) -> None:
+        """Choosing a background image also turns it on."""
+        if self._overlay_image.path():
+            drawn = is_design(self._design_combo.currentData())
+            _select_data(self._design_bg_combo if drawn else self._bg_mode_combo, "image")
+
     def _show_design_rows(self, *_args) -> None:
-        """The design's colour and font rows: only for a drawn design."""
-        drawn = self._design_combo.currentData() != "classic"
-        for label, widget in self._design_rows:
-            label.setVisible(drawn)
-            widget.setVisible(drawn)
+        """Only the rows that do something in the chosen design."""
+        design = self._design_combo.currentData()
+        drawn = is_design(design)
+        parts = swappable_parts(design)
+        design_form, overlay_form, text_form = self._look_forms
+        for widget in (self._design_accent, self._design_number, self._design_word,
+                       self._design_font_combo):
+            design_form.setRowVisible(widget, drawn)
+        design_form.setRowVisible(self._design_panel, has_panel(design))
+        design_form.setRowVisible(self._seal_text, "seal" in parts)
+        design_form.setRowVisible(self._stone_text, design == "tombstone")
+        for part, choice in self._part_images.items():
+            design_form.setRowVisible(choice, part == "skull" or part in parts)
+        overlay_form.setRowVisible(self._bg_mode_combo, not drawn)
+        overlay_form.setRowVisible(self._design_bg_combo, drawn)
+        overlay_form.setRowVisible(self._transparent_note, not drawn)
+        for row in (self._overlay_font_combo, self._number_color_row, self._word_position_combo,
+                    self._separator_combo, self._word_color, self._word_size_spin,
+                    self._bold_check, self._spacing_spin):
+            text_form.setRowVisible(row, not drawn)
 
     def _schedule_preview(self, *_args) -> None:
         self._dirty_timer.start()  # colours, images and themes change looks too
@@ -932,7 +1015,10 @@ class SettingsWindow(QDialog):
         preview.apply_display_settings(
             Settings({**self._prefs.stored(), **self._look_values()}))
         size = QSize(280, 150)
-        if not is_design(preview.design):  # a big number needs more room, up to a point
+        if is_design(preview.design):  # its own shape, with its lines
+            size = QSize(*preview.look.design_size).scaled(
+                340, 230, Qt.AspectRatioMode.KeepAspectRatio)
+        else:  # a big number needs more room, up to a point
             size = size.expandedTo(preview.layout().sizeHint()).boundedTo(QSize(520, 320))
         preview.setFixedSize(size)
 
@@ -962,6 +1048,12 @@ class SettingsWindow(QDialog):
             SETTING_OVERLAY_DESIGN_NUMBER: self._design_number.color(),
             SETTING_OVERLAY_DESIGN_WORD: self._design_word.color(),
             SETTING_OVERLAY_DESIGN_FONT: self._design_font_combo.currentData() or "",
+            SETTING_OVERLAY_DESIGN_PANEL: self._design_panel.color(),
+            SETTING_OVERLAY_DESIGN_BG_MODE: self._design_bg_combo.currentData(),
+            SETTING_OVERLAY_SEAL_TEXT: self._seal_text.text().strip(),
+            SETTING_OVERLAY_STONE_TEXT: self._stone_text.text().strip(),
+            **{SETTING_OVERLAY_PICTURE_PREFIX + part: choice.path()
+               for part, choice in self._part_images.items()},
             SETTING_OVERLAY_COUNTER_SOURCE: self._counter_source_combo.currentData(),
             SETTING_OVERLAY_TEXT_COLOR: self._text_color,
             SETTING_OVERLAY_FONT_SIZE: str(self._font_size_spin.value()),
@@ -1252,6 +1344,12 @@ class SettingsWindow(QDialog):
         self._design_number.set_color(settings.get(SETTING_OVERLAY_DESIGN_NUMBER))
         self._design_word.set_color(settings.get(SETTING_OVERLAY_DESIGN_WORD))
         _select_data(self._design_font_combo, settings.get(SETTING_OVERLAY_DESIGN_FONT))
+        self._design_panel.set_color(settings.get(SETTING_OVERLAY_DESIGN_PANEL))
+        _select_data(self._design_bg_combo, settings.get(SETTING_OVERLAY_DESIGN_BG_MODE))
+        self._seal_text.setText(settings.get(SETTING_OVERLAY_SEAL_TEXT))
+        self._stone_text.setText(settings.get(SETTING_OVERLAY_STONE_TEXT))
+        for part, choice in self._part_images.items():
+            choice.set_path(settings.get(SETTING_OVERLAY_PICTURE_PREFIX + part))
         self._show_design_rows()
         _select_data(
             self._counter_source_combo,

@@ -23,6 +23,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject
 
 from src.overlay.designs import png_bytes, render_png
+from src.overlay.designs.drawing import picture_pixmap
 from src.overlay.look import OverlayLook
 from src.ui.skulls import SKULL_BODY, skull_pixmap
 from src.utils.logger import get_logger
@@ -50,15 +51,12 @@ PAGE = """<!doctype html>
   @keyframes pop { 0% { transform: scale(1); } 35% { transform: scale(1.22); }
                    100% { transform: scale(1); } }
   .hidden { display: none !important; }
-  #art { display: inline-block; }
-  #frame { display: block; max-width: 100vw; max-height: 100vh; }
+  #frame { display: block; }
 </style></head>
 <body>
-<div id="art" class="hidden">
-  <img id="frame" alt="">
-</div>
 <div id="card">
   <div id="image" class="hidden"></div>
+  <img id="frame" class="hidden" alt="">
   <div id="game" class="line"></div>
   <div id="boss" class="line"></div>
   <div id="count" class="line"><img id="skull" alt=""><span id="text"></span></div>
@@ -84,21 +82,9 @@ function show(id, on, text) {
 }
 function render(s) {
   const card = document.getElementById("card");
-  const art = document.getElementById("art");
   const frame = document.getElementById("frame");
-  // A drawn design comes as one picture, the same as on the overlay window.
-  art.classList.toggle("hidden", !(s.active && s.frame));
-  card.classList.toggle("hidden", !s.active || !!s.frame);
+  card.classList.toggle("hidden", !s.active);
   if (!s.active) return;
-  if (s.frame) {
-    frame.style.opacity = s.opacity;
-    if (s.frame !== lastFrame) { lastFrame = s.frame; frame.src = "/frame.png?v=" + s.frame; }
-    if (lastNumber !== null && s.number !== lastNumber && s.animate) {
-      art.classList.remove("pop"); void art.offsetWidth; art.classList.add("pop");
-    }
-    lastNumber = s.number;
-    return;
-  }
   card.style.background = s.card || "transparent";
   card.style.boxShadow = s.border ? "inset 0 0 0 1px " + s.border : "none";
   const image = show("image", s.image);
@@ -108,7 +94,22 @@ function render(s) {
     image.style.backgroundImage = s.image ? "url(/image?v=" + s.image + ")" : "none";
   }
   card.style.borderRadius = (s.radius || 0) + "px";
-  card.style.padding = s.padding + "px " + Math.round(s.padding * 1.2) + "px";
+  card.style.padding = s.padding + "px " + Math.round(s.padding * (s.frame ? 1 : 1.2)) + "px";
+  // A drawn design comes as one picture, the same as on the overlay window.
+  frame.classList.toggle("hidden", !s.frame);
+  if (s.frame) {
+    for (const id of ["game", "boss", "count", "caption", "stats"]) show(id, false);
+    frame.style.opacity = s.art_opacity;
+    frame.style.maxWidth = `calc(100vw - ${2 * s.padding}px)`;
+    frame.style.maxHeight = `calc(100vh - ${2 * s.padding}px)`;
+    if (s.frame !== lastFrame) { lastFrame = s.frame; frame.src = "/frame.png?v=" + s.frame; }
+    if (lastNumber !== null && s.number !== lastNumber && s.animate) {
+      frame.classList.remove("pop"); void frame.offsetWidth; frame.classList.add("pop");
+    }
+    lastNumber = s.number;
+    return;
+  }
+  show("count", true);
   card.style.textAlign = s.align;
   card.style.fontFamily = s.font || "Segoe UI, sans-serif";
   // "outline": a solid black edge (8 directions); "true": a soft shadow.
@@ -220,13 +221,14 @@ class StreamOverlay(QObject):
         before, state = self.state(), look.stream_state(active)
         skull_png = frame_png = None
         if state["skull"] != before.get("skull"):
-            skull_png = png_bytes(skull_pixmap(
-                look.number, look.skull_px, SKULL_BODY, look.text_color, 2.0).toImage())
+            own = picture_pixmap(look.design_style.picture("skull"), look.skull_px, 2.0)
+            skull_png = png_bytes((own or skull_pixmap(
+                look.number, look.skull_px, SKULL_BODY, look.text_color, 2.0)).toImage())
         if state["frame"] and state["frame"] != self._frame_key:
             self._frame_key = state["frame"]
             frame_png = render_png(
                 look.design, look.count_style.word, look.number,
-                skull=look.show_skull, style=look.design_style,
+                skull=look.show_skull, style=look.design_style, lines=look.stream_lines(),
             )
         files = {}
         if state["image"]:

@@ -35,17 +35,19 @@ def _neon(painter: QPainter, word: str, deaths: int, skull: bool,
           style: DesignStyle) -> None:
     panel = QRectF(8, 26, 364, 168)
     painter.setPen(QPen(QColor(255, 255, 255, 30), 1.5))
-    painter.setBrush(QColor(28, 14, 38, 225))
+    painter.setBrush(style.panel_color(QColor(28, 14, 38, 225)))
     painter.drawRoundedRect(panel, 24, 24)
     pink = style.color(style.accent, _ACCENT)
-    tube = QPainterPath()
-    tube.addRoundedRect(QRectF(26, 50, 328, 124), 14, 14)
-    _glow(painter, tube, pink, 2.4)
-    if word:
+    own_frame = not style.replaced(painter, "frame", QRectF(12, 30, 356, 160))
+    if own_frame:
+        tube = QPainterPath()
+        tube.addRoundedRect(QRectF(26, 50, 328, 124), 14, 14)
+        _glow(painter, tube, pink, 2.4)
+    if word and own_frame:
         text = _neon_word(word, style)
         gap = text.boundingRect().adjusted(-16, -4, 16, 4)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(28, 14, 38, 255))
+        painter.setBrush(style.panel_color(QColor(28, 14, 38, 255)))
         painter.drawRect(QRectF(gap.left(), 42, gap.width(), 16))  # a gap in the tube
         for x in (gap.left(), gap.right()):  # the tube's mounts
             painter.setBrush(QColor("#0d0710"))
@@ -69,7 +71,9 @@ def _neon_text(painter: QPainter, word: str, deaths: int, skull: bool,
     cyan = style.color(style.number, "#4ee6ff")
     if skull:  # the evolving skull as neon tubes: cyan, or its tier's colour past 100
         _body, tier = tier_colors(deaths, cyan.name(), cyan.name())
-        _glow(painter, skull_at(deaths, QRectF(62, 72, 92, 92)), tier, 1.8)
+        place = style.skull_rect(62, 72, 92, 92)
+        if not style.replaced(painter, "skull", place):
+            _glow(painter, skull_at(deaths, place), tier, 1.8)
         digits = fit_font(style.families(SANS), number, 78, 172, 600)
         _glow(painter, text_path(digits, number, 250, 150), cyan, 1.2, fill=True)
     else:  # the number alone, in the middle
@@ -82,4 +86,6 @@ DESIGN = Design(
     label="Neon Sign",
     canvas=(380, 200),
     still=_neon,
+    parts=(("frame", "Neon frame"),),
+    has_panel=True,
 )

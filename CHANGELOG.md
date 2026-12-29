@@ -22,7 +22,20 @@ newest first. Downloads are on the
   DUDC saves one file with the picture and the game's detection setup, and opens GitHub for
   you to attach it. The pictures stay in memory until then, and nothing is sent by the app.
 
+- **Make the overlay designs your own** (Settings → Overlay).
+  - **Your own pictures:** swap the skull in any design, the Classic card too. Also the
+    seal (Kanji Seal), the neon frame (Neon Sign), the gravestone, candles, pumpkin and ghost
+    (Tombstone), the swirls (Death Banner) and the stripes (HUD Panel). Everything but the
+    skull can also be hidden.
+  - **Something behind the design:** your own image, a colored card or a green screen.
+  - Your own text on the seal and the gravestone, and the panel's color.
+
 ### Changed
+- **Everything under Show works in every overlay design.** Game name, boss name, what it
+  counts and the Session • All-time line only worked in the Classic card. If you already use
+  another design, these start unticked, so your stream looks the same until you tick them.
+  Settings now shows only what works with the chosen design, and the overlay's right-click
+  menu has them all under **Show**.
 - **Better overlays.**
   - Pick a design from pictures in Settings → Overlay.
   - Kanji Seal, Tombstone, Death Banner and HUD Panel are easier to read on any scene:

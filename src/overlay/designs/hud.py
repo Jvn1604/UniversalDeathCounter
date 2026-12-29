@@ -32,7 +32,8 @@ def _hud(painter: QPainter, word: str, deaths: int, skull: bool,
     faint.setAlpha(150)
     painter.setPen(QPen(QColor(8, 8, 10, 200), 2))  # a dark rim: seen on bright scenes too
     painter.setBrush(line)
-    for left in (4, 28):  # the two slanted stripes on the left
+    own = not style.replaced(painter, "stripes", QRectF(2, 26, 74, 52))
+    for left in (4, 28) if own else ():  # the two slanted stripes on the left
         painter.drawPath(_polygon([(left, 77), (left + 16, 77), (left + 64, 27),
                                    (left + 48, 27)]))
     outline = _polygon([(108, 24), (228, 24), (238, 15), (404, 15), (413, 6), (535, 6),
@@ -40,7 +41,7 @@ def _hud(painter: QPainter, word: str, deaths: int, skull: bool,
                         (228, 89), (80, 89), (63, 72)])
     painter.setPen(QPen(line, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap,
                         Qt.PenJoinStyle.MiterJoin))
-    painter.setBrush(QColor(8, 8, 10, 240))
+    painter.setBrush(style.panel_color(QColor(8, 8, 10, 240)))
     painter.drawPath(outline)
     painter.setPen(Qt.PenStyle.NoPen)  # faint diagonal sheen behind the number
     painter.setBrush(QColor(255, 255, 255, 12))
@@ -85,10 +86,11 @@ def _hud_text(painter: QPainter, word: str, deaths: int, skull: bool,
     painter.setFont(fit_font(style.families(_SQUARE), number, 72, 196 / 1.25, 700))
     painter.drawText(QRectF(-84, 14, 168, 84), Qt.AlignmentFlag.AlignCenter, number)
     painter.restore()
-    if skull:
+    place = style.skull_rect(472, 18, 72, 74)
+    if skull and not style.replaced(painter, "skull", place):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(style.color(style.accent, _ACCENT))
-        painter.drawPath(skull_at(deaths, QRectF(472, 18, 72, 74)))
+        painter.drawPath(skull_at(deaths, place))
 
 
 DESIGN = Design(
@@ -96,4 +98,6 @@ DESIGN = Design(
     label="HUD Panel",
     canvas=(560, 112),
     still=_hud,
+    parts=(("stripes", "Stripes"),),
+    has_panel=True,
 )

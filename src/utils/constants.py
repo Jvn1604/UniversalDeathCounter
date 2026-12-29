@@ -204,6 +204,17 @@ SETTING_OVERLAY_DESIGN_ACCENT: str = "overlay_design_accent"
 SETTING_OVERLAY_DESIGN_NUMBER: str = "overlay_design_number"
 SETTING_OVERLAY_DESIGN_WORD: str = "overlay_design_word"
 SETTING_OVERLAY_DESIGN_FONT: str = "overlay_design_font"
+SETTING_OVERLAY_DESIGN_PANEL: str = "overlay_design_panel"  # the dark panel's colour
+SETTING_OVERLAY_DESIGN_BG_MODE: str = "overlay_design_bg_mode"  # what's behind a design
+SETTING_OVERLAY_SEAL_TEXT: str = "overlay_seal_text"  # "" = the kanji
+SETTING_OVERLAY_STONE_TEXT: str = "overlay_stone_text"  # "" = R.I.P.
+# The overlay's parts that can be the player's own picture (+ the part's name):
+# "" = the design's own, OVERLAY_PICTURE_HIDDEN = left out, else a picture's path.
+SETTING_OVERLAY_PICTURE_PREFIX: str = "overlay_picture_"
+OVERLAY_PICTURE_HIDDEN: str = "hidden"
+OVERLAY_PICTURE_PARTS: tuple[str, ...] = (
+    "skull", "seal", "frame", "stone", "candles", "pumpkin", "ghost", "swirls", "stripes",
+)
 SETTING_STREAM_OVERLAY: str = "stream_overlay"  # "true" = OBS Browser Source page is served
 # Console players
 SETTING_PHONE_REMOTE: str = "phone_remote_enabled"  # "true" = serve the phone page

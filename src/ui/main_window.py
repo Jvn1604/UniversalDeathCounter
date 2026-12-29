@@ -120,7 +120,7 @@ from src.detection.status import AUTO_DETECT_OFF, FAILED, Status
 from src.hotkeys.gamepad import GamepadManager, combo_label
 from src.hotkeys.hotkey_manager import HotkeyManager
 from src.overlay.capture_window import available_screen_rects
-from src.overlay.designs import DESIGNS
+from src.overlay.designs import DESIGNS, is_design
 from src.overlay.overlay_window import OverlayWindow
 from src.overlay.state import OFF as OVERLAY_OFF
 from src.overlay.state import OverlayState
@@ -252,11 +252,16 @@ from src.utils.constants import (
     SETTING_OVERLAY_CLICK_THROUGH,
     SETTING_OVERLAY_COUNTER_SOURCE,
     SETTING_OVERLAY_DESIGN,
+    SETTING_OVERLAY_DESIGN_BG_MODE,
     SETTING_OVERLAY_EVER_SHOWN,
     SETTING_OVERLAY_FONT_SIZE,
     SETTING_OVERLAY_GEOMETRY,
     SETTING_OVERLAY_LOCKED,
+    SETTING_OVERLAY_SHOW_BOSS,
+    SETTING_OVERLAY_SHOW_CAPTION,
+    SETTING_OVERLAY_SHOW_GAME,
     SETTING_OVERLAY_SHOW_SKULL,
+    SETTING_OVERLAY_SHOW_STATS,
     SETTING_PHONE_REMOTE,
     SETTING_PHONE_REMOTE_KEY,
     SETTING_QUICK_START_HIDDEN,
@@ -3210,6 +3215,14 @@ class MainWindow(QMainWindow):
         """Startup and profile switch: the look, plus where the windows were."""
         self._apply_features()
         settings = self._prefs
+        if SETTING_OVERLAY_DESIGN_BG_MODE not in settings.stored():
+            # Once: designs show the ticked lines now. One that's already on a stream
+            # keeps looking as it did until the player ticks them.
+            if is_design(settings.get(SETTING_OVERLAY_DESIGN)):
+                for key in (SETTING_OVERLAY_SHOW_GAME, SETTING_OVERLAY_SHOW_BOSS,
+                            SETTING_OVERLAY_SHOW_CAPTION, SETTING_OVERLAY_SHOW_STATS):
+                    settings.set(key, False)
+            settings.set(SETTING_OVERLAY_DESIGN_BG_MODE, "transparent")
         self._apply_appearance(settings)
         self._place_window(self._overlay, settings.get(SETTING_OVERLAY_GEOMETRY))
         # On, behind the windows, or off, as this profile left it: shown a tick
@@ -4745,9 +4758,14 @@ class MainWindow(QMainWindow):
             self._hide_overlay_from_screen()  # ON for the stream, not in the player's way
         return url
 
+    def _overlay_bg_key(self) -> str:
+        """Which setting says what's behind the overlay: designs have their own."""
+        drawn = is_design(self._prefs.get(SETTING_OVERLAY_DESIGN))
+        return SETTING_OVERLAY_DESIGN_BG_MODE if drawn else SETTING_OVERLAY_BG_MODE
+
     def _show_overlay_for_obs(self) -> None:
         """Green-screen background (for OBS's Chroma Key) and make the overlay visible."""
-        self._prefs.set(SETTING_OVERLAY_BG_MODE, "chroma")
+        self._prefs.set(self._overlay_bg_key(), "chroma")
         self._apply_appearance(self._prefs)
         self._overlay.keep_on_screen()
         self._overlay.show()
@@ -4821,11 +4839,11 @@ class MainWindow(QMainWindow):
         has_image = bool(settings.get(SETTING_OVERLAY_BG_IMAGE))
         choices(
             "Background",
-            SETTING_OVERLAY_BG_MODE,
+            self._overlay_bg_key(),
             (("dark", "Card", True), ("chroma", "Green Screen (Chroma Key)", True),
              ("transparent", "Transparent", True),
              ("image", "Image" if has_image else "Image (choose one in Settings)", has_image)),
-            settings.get(SETTING_OVERLAY_BG_MODE),
+            settings.get(self._overlay_bg_key()),
         )
         try:
             size = int(settings.get(SETTING_OVERLAY_FONT_SIZE))
@@ -4839,14 +4857,19 @@ class MainWindow(QMainWindow):
             action.triggered.connect(
                 lambda _=False, v=new_size: self._set_overlay_setting(SETTING_OVERLAY_FONT_SIZE, v)
             )
+        show_menu = menu.addMenu("Show")
         menu.addSeparator()
         for key, label in (
+            (SETTING_OVERLAY_SHOW_GAME, "Game Name"),
+            (SETTING_OVERLAY_SHOW_BOSS, "Boss Name"),
             (SETTING_OVERLAY_SHOW_SKULL, "Skull Badge"),
+            (SETTING_OVERLAY_SHOW_CAPTION, "What It Counts"),
+            (SETTING_OVERLAY_SHOW_STATS, "Session • All-Time Line"),
             (SETTING_OVERLAY_LOCKED, "Lock Position"),
             (SETTING_OVERLAY_ALWAYS_ON_TOP, "Always on Top"),
             (SETTING_OVERLAY_CLICK_THROUGH, "Click-Through (off again: tray menu)"),
         ):
-            action = menu.addAction(label)
+            action = (show_menu if "_show_" in key else menu).addAction(label)
             action.setCheckable(True)
             on = settings.get(key)
             action.setChecked(on)
