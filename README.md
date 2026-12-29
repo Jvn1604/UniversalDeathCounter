@@ -49,20 +49,6 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 
 </details>
 
-## Coming in the next version
-
-These are finished and described below, but not in the 3.0.6 download yet. The pictures show them too.
-
-- **Black Myth: Wukong** counts deaths by itself, from the game's own save.
-- **Fewer missed and false deaths:** death screens are recognized better, above all over changing scenes, in fixed-camera games and through OBS, and the health bar works in many more games.
-- **Report a wrong or missed death with its picture** from Check Detection.
-- **Clearer skulls:** each of the 16 steps now looks different, also at the overlay's size.
-- **Easier to start:** pick your game from a list of open windows, and an overlay design from pictures.
-- **Safer data:** a death still counts while another program holds the data file, and a damaged file no longer stops the app.
-- **The speedrun timer is gone:** DUDC is a death counter only. Your deaths, bosses and sessions stay.
-
-The full list is in the [changelog](CHANGELOG.md).
-
 ## Screenshots
 
 <p align="center">
@@ -124,7 +110,12 @@ Every 10 deaths your skull earns something new: a crack, horns, blood, fangs, a 
 - **`deaths.txt`** for OBS Text sources, with your own template, e.g. `{game} - {boss}: {deaths}`.
 - **OBS Setup** (sidebar) walks you through every method, with one-click setup buttons. Best: the **Browser Source**. OBS shows the counter straight from the app, truly transparent (no green screen), and the number pops on every death. Only this PC can open its link.
 - **Right-click the overlay** to count from it, switch what the big number shows, change the background or number size, lock it in place, keep it on top, make it click-through, or move it to another display. **Hide From My Screen** moves it behind your other windows (your game covers it) and lets clicks through, while it keeps counting live for OBS (Window Capture or the Browser Source); the overlay key, the sidebar or *Bring Back* puts it in front again. **Turn Overlay Off** turns it off everywhere. It comes back the way you left it next time you start the app. Double-click it for all its settings.
-- **Overlay designs:** besides the classic card, five complete looks drawn by the app: **Kanji Seal** (a red 死 seal), **Neon Sign** (glowing neon tubes and a neon skull), **Tombstone** (an R.I.P. gravestone with candles, a pumpkin and a ghost), **Death Banner** (a gothic title with ornate swirls) and **HUD Panel** (an angular black-and-white game HUD). Pick one in Settings → Overlay or the overlay's right-click menu; it shows the same in the OBS Browser Source. Give any of them your own accent, number and word colours and font (Settings → Overlay → Design). No image files: they stay sharp at any size.
+- **Overlay designs:** besides the classic card, five complete looks drawn by the app: **Kanji Seal** (a red 死 seal), **Neon Sign** (glowing neon tubes and a neon skull), **Tombstone** (an R.I.P. gravestone with candles, a pumpkin and a ghost), **Death Banner** (a gothic title with ornate swirls) and **HUD Panel** (an angular black-and-white game HUD). Pick one in Settings → Overlay or the overlay's right-click menu; it shows the same in the OBS Browser Source. No image files: they stay sharp at any size.
+- **Make a design your own** (Settings → Overlay): accent, number, word and panel colours, font, skull size, and your own text on the seal or the gravestone. **Use your own pictures** for the skull, the seal, the neon frame, the gravestone, candles, pumpkin, ghost, swirls or stripes, or hide the parts you don't want. Put **your own image, a card or a green screen behind it**, and choose which lines show: game, boss, what it counts, session and all-time. Each design remembers its own settings.
+- **Drag and resize every part** of a design in the Settings preview, and give each line of text its own colour, size and place. Add a line of your own, such as `{game} - try {deaths}`.
+- **Save your looks**, share them with a friend as one file, and let each game use its own.
+- **Move to a new PC with one file:** every profile, death, setting, look and picture.
+- **An effect when you die:** pop, shake, glow or a splash of blood, on the overlay and in OBS.
 
   <img src="docs/screenshots/overlay-designs.png" alt="The five drawn overlay designs: Kanji Seal, Neon Sign, Tombstone, Death Banner and HUD Panel" width="760">
 
@@ -277,8 +268,12 @@ False positives happen with unsigned apps. DUDC uses the system's own hotkey API
 - **Installer:** `%APPDATA%\UniversalDeathCounter\saves\`
 - **Portable:** the `saves` folder next to the exe.
 
-**Save and load your progress:**
-- **⋮ (top right) → Save Progress… (Ctrl+S)** saves everything to one file, including the session in progress. Copy it anywhere: another PC, a reinstall, a backup drive.
+**Move everything to another PC, or keep a full backup:**
+- **⋮ (top right) → Back Up Everything…** puts every profile, death, setting, look and picture in one `.dudcbackup` file. Your OBS password isn't in it.
+- **⋮ → Restore Everything…** replaces what's in the app with that file. What you had is backed up first, in `Saved Progress`. The app closes; open it again and everything is there.
+
+**Save and load one profile's progress:**
+- **⋮ → Save Progress… (Ctrl+S)** saves the open profile's games to one file, including the session in progress.
 - **⋮ → Load Save…** brings it back and carries on with that session. Replace swaps your data for the save's (yours is saved first); Add puts its games next to yours. Older backups load too.
 - **Auto-save:** about 15 seconds after any change, every 5 minutes and when you close the app, to `Saved Progress` in the data folder above.
 - **Closing asks first**, and your progress is already saved by the time it asks. Turn the question off in Settings → General.

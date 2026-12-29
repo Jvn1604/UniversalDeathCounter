@@ -11,6 +11,14 @@ _SQUARE = ["Bahnschrift", "DIN Alternate", "Arial", "DejaVu Sans"]  # the HUD's 
 _ACCENT = "#f2f2f2"
 
 
+_PLACES = {
+    "stripes": QRectF(2, 26, 74, 52),
+    "word": QRectF(92, 34, 138, 48),
+    "number": QRectF(250, 18, 202, 76),
+    "skull": QRectF(472, 18, 72, 74),
+}
+
+
 def _counter_title(word: str) -> str:
     """The HUD's heading: "DEATH COUNTER" for the default word, else the player's."""
     return "DEATH COUNTER" if word in ("", "Deaths") else word.upper()
@@ -30,17 +38,19 @@ def _hud(painter: QPainter, word: str, deaths: int, skull: bool,
     line = style.color(style.accent, _ACCENT)
     faint = QColor(line)
     faint.setAlpha(150)
-    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setPen(QPen(QColor(8, 8, 10, 200), 2))  # a dark rim: seen on bright scenes too
     painter.setBrush(line)
-    for left in (4, 28):  # the two slanted stripes on the left
-        painter.drawPath(_polygon([(left, 77), (left + 16, 77), (left + 64, 27),
-                                   (left + 48, 27)]))
+    with style.at(painter, "stripes", _PLACES["stripes"]):
+        own = not style.replaced(painter, "stripes", _PLACES["stripes"])
+        for left in (4, 28) if own else ():  # the two slanted stripes on the left
+            painter.drawPath(_polygon([(left, 77), (left + 16, 77), (left + 64, 27),
+                                       (left + 48, 27)]))
     outline = _polygon([(108, 24), (228, 24), (238, 15), (404, 15), (413, 6), (535, 6),
                         (551, 22), (551, 90), (537, 105), (413, 105), (404, 96), (238, 96),
                         (228, 89), (80, 89), (63, 72)])
     painter.setPen(QPen(line, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap,
                         Qt.PenJoinStyle.MiterJoin))
-    painter.setBrush(QColor(8, 8, 10, 240))
+    painter.setBrush(style.panel_color(QColor(8, 8, 10, 240)))
     painter.drawPath(outline)
     painter.setPen(Qt.PenStyle.NoPen)  # faint diagonal sheen behind the number
     painter.setBrush(QColor(255, 255, 255, 12))
@@ -61,8 +71,8 @@ def _hud(painter: QPainter, word: str, deaths: int, skull: bool,
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(line)
     for step in range(5):  # tick marks by the skull box
-        x = 414 + step * 8
-        painter.drawPath(_polygon([(x + 3, 86), (x + 7, 86), (x + 4, 93), (x, 93)]))
+        x = 416 + step * 8
+        painter.drawPath(_polygon([(x + 3, 94), (x + 7, 94), (x + 4, 101), (x, 101)]))
     _hud_text(painter, word, deaths, skull, style)
 
 
@@ -70,25 +80,29 @@ def _hud_text(painter: QPainter, word: str, deaths: int, skull: bool,
               style: DesignStyle) -> None:
     """The label, count and skull in their boxes."""
     number = str(deaths)
-    label = make_font(style.families(SANS), 14, 600, italic=True)
-    label.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 6)
+    label = make_font(style.families(SANS), 18, 700, italic=True)
+    label.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 4)
     painter.setFont(label)
     painter.setPen(style.color(style.word, "#f2f2f2"))
     first, _space, rest = _counter_title(word).partition(" ")
-    painter.drawText(QPointF(104, 52 if rest else 62), first)
-    if rest:  # the second line steps left, along the slanted end
-        painter.drawText(QPointF(96, 74), rest)
+    with style.at(painter, "word", _PLACES["word"]):
+        painter.drawText(QPointF(106, 53 if rest else 63), first)
+        if rest:  # the second line steps left, along the slanted end
+            painter.drawText(QPointF(96, 77), rest)
     painter.setPen(style.color(style.number, "#ffffff"))
-    painter.save()  # wide, blocky digits: the font drawn stretched sideways
-    painter.translate(351, 0)
-    painter.scale(1.25, 1)
-    painter.setFont(fit_font(style.families(_SQUARE), number, 72, 196 / 1.25, 700))
-    painter.drawText(QRectF(-84, 14, 168, 84), Qt.AlignmentFlag.AlignCenter, number)
-    painter.restore()
-    if skull:
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(style.color(style.accent, _ACCENT))
-        painter.drawPath(skull_at(deaths, QRectF(472, 18, 72, 74)))
+    with style.at(painter, "number", _PLACES["number"]):
+        painter.save()  # wide, blocky digits: the font drawn stretched sideways
+        painter.translate(351, 0)
+        painter.scale(1.25, 1)
+        painter.setFont(fit_font(style.families(_SQUARE), number, 72, 196 / 1.25, 700))
+        painter.drawText(QRectF(-84, 14, 168, 84), Qt.AlignmentFlag.AlignCenter, number)
+        painter.restore()
+    place = _PLACES["skull"]
+    with style.at(painter, "skull", place):
+        if skull and not style.replaced(painter, "skull", place):
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(style.color(style.accent, _ACCENT))
+            painter.drawPath(skull_at(deaths, place))
 
 
 DESIGN = Design(
@@ -96,4 +110,7 @@ DESIGN = Design(
     label="HUD Panel",
     canvas=(560, 112),
     still=_hud,
+    places=_PLACES,
+    parts=(("stripes", "Stripes"),),
+    has_panel=True,
 )

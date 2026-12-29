@@ -44,18 +44,18 @@ def _hover(widget, inside: bool) -> None:
 def test_resize_grip_only_shows_while_hovering(window) -> None:
     from PySide6.QtWidgets import QApplication
 
-    for capture in (window._overlay, window._timer_window):
-        capture.setGeometry(300, 300, 320, 170)  # away from the test cursor
-        capture.show()
-        QApplication.processEvents()
-        grip = capture._size_grip
-        assert not grip.isVisible()  # never on stream
-        _hover(capture, True)
-        assert grip.isVisible()
-        assert grip.geometry().bottomRight() == capture.rect().bottomRight()
-        _hover(capture, False)
-        assert not grip.isVisible()
-        capture.hide()
+    capture = window._overlay
+    capture.setGeometry(300, 300, 320, 170)  # away from the test cursor
+    capture.show()
+    QApplication.processEvents()
+    grip = capture._size_grip
+    assert not grip.isVisible()  # never on stream
+    _hover(capture, True)
+    assert grip.isVisible()
+    assert grip.geometry().bottomRight() == capture.rect().bottomRight()
+    _hover(capture, False)
+    assert not grip.isVisible()
+    capture.hide()
 
 
 def test_settings_preview_has_no_grip(window) -> None:

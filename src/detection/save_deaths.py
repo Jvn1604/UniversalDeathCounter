@@ -27,6 +27,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.detection import wukong_save
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_WINDOWS
 
@@ -57,13 +58,15 @@ class SaveReadError(OSError):
     """The save can't be read (missing, locked, encrypted, …)."""
 
 
-def find_known_saves(appdata: str | None = None) -> list[tuple[str, Path]]:
-    """``(game, path)`` for every known save on this PC, newest first."""
+def find_known_saves(appdata: str | None = None,
+                     exe_path: str | None = None) -> list[tuple[str, Path]]:
+    """
+    ``(game, path)`` for every known save on this PC, newest first.
+    ``exe_path``: the current game's, for saves kept in the game's own folder.
+    """
     base = Path(appdata or os.environ.get("APPDATA", ""))
-    found: list[tuple[str, Path]] = []
-    if not base.name:
-        return found
-    for game, folder, name, _key in KNOWN_SAVES:
+    found = [(wukong_save.GAME, path) for path in wukong_save.find_saves(exe_path)]
+    for game, folder, name, _key in KNOWN_SAVES if base.name else ():
         root = base / folder
         if root.is_dir():
             found += [(game, path) for path in root.glob(f"*/{name}")]
@@ -78,6 +81,25 @@ def _key_for(path: Path) -> bytes | None:
 
 
 # ---------------------------------------------------------------- reading
+def has_known_count(path: str | Path) -> bool:
+    """Whether where this save keeps its death count is known: nothing to learn."""
+    return wukong_save.is_wukong_save(path)
+
+
+def read_known_save(path: str | Path) -> wukong_save.WukongSave:
+    """The death count (and more) of a save :func:`has_known_count` knows."""
+    path = Path(path)
+    try:
+        return wukong_save.read(path.read_bytes())
+    except OSError as exc:
+        raise SaveReadError(f"Can't read {path.name}: {exc.strerror or exc}") from exc
+    except ValueError as exc:
+        logger.warning("Couldn't read the death count in %s: %s", path.name, exc)
+        raise SaveReadError(
+            f"Can't find the death count in {path.name}. The save may be damaged, or a game "
+            "update changed it.") from exc
+
+
 def read_save(path: str | Path) -> list[bytes] | str:
     """
     The save's contents: its parts (character slots) as bytes, or the text
@@ -246,6 +268,7 @@ class SaveLocation:
     before: str = ""  # hex bytes before the field / text before the number
     after: str = ""  # hex bytes after the field
     nth: int = 0  # text: which number with that text before it
+    only: bool = False  # nothing else in the save went up with each death: sure enough to count
 
     @property
     def is_text(self) -> bool:
@@ -261,8 +284,11 @@ class SaveLocation:
         except (ValueError, TypeError):
             return None
 
-    def read(self, contents: list[bytes] | str) -> int | None:
-        """The count, or None if it can't be found any more (the save changed shape)."""
+    def read(self, contents: list[bytes] | str, sure: bool = False) -> int | None:
+        """
+        The count, or None if it can't be found any more (the save changed shape).
+        ``sure``: also None if it moved and could be in more than one place.
+        """
         if isinstance(contents, str):
             if not self.is_text:
                 return None
@@ -270,7 +296,7 @@ class SaveLocation:
         if self.is_text or self.entry >= len(contents):
             return None
         data = contents[self.entry]
-        offset = self._find(data)
+        offset = self._find(data, sure)
         if offset is None:
             return None
         # Remember the surroundings as they are now: they may change slowly.
@@ -279,7 +305,7 @@ class SaveLocation:
         self.after = data[offset + 4: offset + 4 + _CONTEXT].hex()
         return struct.unpack_from("<I", data, offset)[0]
 
-    def _find(self, data: bytes) -> int | None:
+    def _find(self, data: bytes, sure: bool) -> int | None:
         before, after = bytes.fromhex(self.before), bytes.fromhex(self.after)
         offset = self.offset
         if (0 <= offset <= len(data) - 4 and data[offset - len(before): offset] == before
@@ -293,6 +319,8 @@ class SaveLocation:
         if len(after) == _CONTEXT and not spots:
             spots += [m.start() - 4 for m in re.finditer(re.escape(after), data)]
         spots = [s for s in spots if 0 <= s <= len(data) - 4]
+        if sure and len(spots) > 1:
+            return None
         return min(spots, key=lambda s: abs(s - offset)) if spots else None
 
 
@@ -416,28 +444,25 @@ class SaveLearner:
         if self._text_candidates is not None:
             if not self._text_candidates:
                 self._restart()
-            elif len(self._text_candidates) == 1 and self.deaths_seen >= DEATHS_TO_LEARN:
-                (before, nth), = self._text_candidates
-                self.location = SaveLocation(offset=-1, before=before, nth=nth)
+            elif (self.deaths_seen >= DEATHS_TO_LEARN
+                  and len(set(self._text_candidates.values())) == 1):
+                before, nth = next(iter(self._text_candidates))
+                self.location = SaveLocation(offset=-1, before=before, nth=nth,
+                                             only=len(self._text_candidates) == 1)
             return
         if self._candidates is None:
             return
         count = self.candidate_count
         if count == 0:
             self._restart()
-        elif self.deaths_seen >= DEATHS_TO_LEARN and (
-            count == 1 or self.deaths_seen >= DEATHS_TO_LEARN + 2
-        ):
-            # Still more than one after a few more deaths: the highest count
-            # (an all-time total rather than a per-area one), first in the file.
-            best = None
-            for index, (offsets, values) in self._candidates.items():
-                for offset, value in zip(offsets.tolist(), values.tolist(), strict=True):
-                    key = (-value, index, offset)
-                    if best is None or key < best[0]:
-                        best = (key, index, offset)
-            if best is not None:
-                self.location = SaveLocation(entry=best[1], offset=best[2])
+        elif self.deaths_seen >= DEATHS_TO_LEARN:
+            # Different numbers that all go up with each death (deaths, times loaded...):
+            # keep learning. The same number stored more than once: any of them shows it.
+            if len({v for _offsets, values in self._candidates.values()
+                    for v in values.tolist()}) == 1:
+                index, (offsets, _values) = next(iter(self._candidates.items()))
+                self.location = SaveLocation(entry=index, offset=int(offsets[0]),
+                                             only=count == 1)
 
     def _restart(self) -> None:
         """Nothing fits (a death the app didn't count?): start again from the next save."""

@@ -23,6 +23,7 @@ from src.detection import (
     screen_watch,  # noqa: E402
 )
 from src.detection.matchers import DeathTemplate, TemplateMatcher  # noqa: E402
+from src.detection.status import Status  # noqa: E402
 from src.utils.platform_info import IS_WINDOWS  # noqa: E402
 
 REGION = (0.30, 0.40, 0.40, 0.15)
@@ -86,7 +87,7 @@ def _watcher(monkeypatch):
     matcher = TemplateMatcher(DeathTemplate.from_frame(frame, REGION))
     watcher = dw.DeathWatcher(cooldown_seconds=0.0)
     deaths: list[int] = []
-    statuses: list[str] = []
+    statuses: list[Status] = []
     watcher.death_detected.connect(deaths.append, Qt.ConnectionType.DirectConnection)
     watcher.status_changed.connect(statuses.append, Qt.ConnectionType.DirectConnection)
     watcher.configure(dw.WatchConfig(game_id=7, exe_path="", matcher=matcher, screen_display=1))
@@ -100,7 +101,7 @@ def test_black_capture_switches_to_desktop_duplication(monkeypatch) -> None:
     capture = dxgi_capture.FallbackCapture(_BlackScreen())
     _watch(capture, 0.4, watcher)
     assert capture.duplicating and deaths == []
-    assert not any("black" in s for s in statuses)
+    assert not any("black" in s.text for s in statuses)
     _Duplicator.screen = _screen(death=True)  # the fullscreen game's death screen
     _watch(capture, 0.6, watcher)
     assert deaths and deaths[0] == 7
@@ -118,7 +119,7 @@ def test_without_desktop_duplication_the_black_hint_still_shows(monkeypatch) -> 
     capture = dxgi_capture.FallbackCapture(_BlackScreen())
     _watch(capture, 0.6, watcher)
     assert not capture.duplicating and deaths == []
-    assert any("is black" in s and "OBS" in s for s in statuses)
+    assert any("is black" in s.text and "OBS" in s.text for s in statuses)
 
 
 def test_a_rectangle_is_cut_to_its_display() -> None:

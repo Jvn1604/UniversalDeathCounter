@@ -13,8 +13,27 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 
-from src.overlay.designs.drawing import SANS, Design, DesignStyle, fit_font, make_font, skull_at
+from src.overlay.designs.drawing import (
+    SANS,
+    Design,
+    DesignStyle,
+    fit_font,
+    skull_at,
+    text_path,
+)
 from src.ui.skulls import tier_colors
+
+_LEFT_CANDLE, _RIGHT_CANDLE = QRectF(6, 200, 84, 92), QRectF(290, 200, 84, 92)
+_PLACES = {
+    "candles": _LEFT_CANDLE.united(_RIGHT_CANDLE),
+    "stone": QRectF(90, 52, 200, 240),
+    "skull": QRectF(168, 65, 44, 44),
+    "text": QRectF(98, 108, 184, 22),
+    "word": QRectF(98, 128, 184, 30),
+    "number": QRectF(110, 162, 160, 72),
+    "pumpkin": QRectF(70, 236, 84, 66),
+    "ghost": QRectF(300, 4, 66, 68),
+}
 
 
 def _candle(painter: QPainter, x: float, base: float) -> None:
@@ -86,35 +105,65 @@ def _stone_text(painter: QPainter, word: str, deaths: int, skull: bool,
                 style: DesignStyle) -> None:
     """What's written on the stone: the skull, R.I.P., the word and the count."""
     number = str(deaths)
-    ink = style.color(style.number, "#2b2440")
-    word_ink = style.color(style.word, ink.name())
+    ink = style.color(style.number, "#fff4e0")
+    word_ink = style.color(style.word, "#241d38")
     # The evolving skull, carved into the top of the stone: a light edge below
     # the dark cut, like a chiselled groove.
-    if skull:
-        carving = skull_at(deaths, QRectF(171, 55, 38, 38))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(255, 248, 240, 110))
-        painter.drawPath(carving.translated(0.9, 1.2))
-        _body, tier = tier_colors(deaths, "#3a3157", "#3a3157")
-        painter.setBrush(tier)  # the stone's dark ink, or its tier's colour past 100
-        painter.drawPath(carving)
+    place = _PLACES["skull"]
+    with style.at(painter, "skull", place):
+        if skull and not style.replaced(painter, "skull", place):
+            carving = skull_at(deaths, place)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(255, 248, 240, 110))
+            painter.drawPath(carving.translated(0.9, 1.2))
+            _body, tier = tier_colors(deaths, "#3a3157", "#3a3157")
+            painter.setBrush(tier)  # the stone's dark ink, or its tier's colour past 100
+            painter.drawPath(carving)
     painter.setPen(word_ink)
-    rip = make_font(style.families(SANS), 15, 800)
+    line = style.stone_text or "R.I.P."
+    rip = fit_font(style.families(SANS), line, 17, 160 - 4 * len(line), 800)
     rip.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 4)
     painter.setFont(rip)
-    painter.drawText(QRectF(98, 92, 184, 22), Qt.AlignmentFlag.AlignCenter, "R.I.P.")
+    with style.at(painter, "text", _PLACES["text"]):
+        painter.drawText(_PLACES["text"], Qt.AlignmentFlag.AlignCenter, line)
     if word:
-        painter.setFont(fit_font(style.families(SANS), word, 21, 160, 700))
-        painter.drawText(QRectF(98, 118, 184, 30), Qt.AlignmentFlag.AlignCenter, word)
-    painter.setPen(ink)
-    painter.setFont(fit_font(style.families(SANS), number, 60, 140, 900))
-    painter.drawText(QRectF(98, 150, 184, 80), Qt.AlignmentFlag.AlignCenter, number)
+        painter.setFont(fit_font(style.families(SANS), word, 24, 160, 800))
+        with style.at(painter, "word", _PLACES["word"]):
+            painter.drawText(_PLACES["word"], Qt.AlignmentFlag.AlignCenter, word)
+    # The count, light with a dark rim: it's what viewers look for.
+    digits = text_path(fit_font(style.families(SANS), number, 78, 152, 900), number, 190, 226)
+    with style.at(painter, "number", _PLACES["number"]):
+        painter.setPen(QPen(QColor("#241d38"), 9, Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawPath(digits)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(ink)
+        painter.drawPath(digits)
 
 
 def _tombstone(painter: QPainter, word: str, deaths: int, skull: bool,
                style: DesignStyle) -> None:
-    _candle(painter, 48, 292)
-    _candle(painter, 332, 292)
+    with style.at(painter, "candles", _PLACES["candles"]):
+        if not style.replaced(painter, "candles", _LEFT_CANDLE, _RIGHT_CANDLE):
+            _candle(painter, 48, 292)
+            _candle(painter, 332, 292)
+    with style.at(painter, "stone", _PLACES["stone"]):
+        own_stone = not style.replaced(painter, "stone", _PLACES["stone"])
+        if own_stone:
+            _stone(painter, style)
+    _stone_text(painter, word, deaths, skull, style)
+    if own_stone:
+        with style.at(painter, "stone", _PLACES["stone"]):
+            _crack(painter)
+    with style.at(painter, "pumpkin", _PLACES["pumpkin"]):
+        if not style.replaced(painter, "pumpkin", _PLACES["pumpkin"]):
+            _pumpkin(painter, 112, 248)
+    with style.at(painter, "ghost", _PLACES["ghost"]):
+        if not style.replaced(painter, "ghost", _PLACES["ghost"]):
+            _ghost(painter, 306, 8)
+
+
+def _stone(painter: QPainter, style: DesignStyle) -> None:
     stone = QPainterPath()
     stone.moveTo(98, 284)
     stone.lineTo(98, 120)
@@ -142,7 +191,9 @@ def _tombstone(painter: QPainter, word: str, deaths: int, skull: bool,
     painter.drawPath(shine)
     painter.setPen(QPen(QColor("#f4ebe1"), 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
     painter.drawLine(QPointF(70, 290), QPointF(310, 290))  # the ground
-    _stone_text(painter, word, deaths, skull, style)
+
+
+def _crack(painter: QPainter) -> None:
     painter.setBrush(Qt.BrushStyle.NoBrush)
     crack = QPainterPath()
     crack.moveTo(270, 222)
@@ -152,8 +203,6 @@ def _tombstone(painter: QPainter, word: str, deaths: int, skull: bool,
     painter.setPen(QPen(QColor(43, 36, 64, 160), 2.4, Qt.PenStyle.SolidLine,
                         Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
     painter.drawPath(crack)
-    _pumpkin(painter, 112, 248)
-    _ghost(painter, 306, 8)
 
 
 DESIGN = Design(
@@ -161,4 +210,7 @@ DESIGN = Design(
     label="Tombstone",
     canvas=(380, 330),
     still=_tombstone,
+    places=_PLACES,
+    parts=(("stone", "Gravestone"), ("candles", "Candles"), ("pumpkin", "Pumpkin"),
+           ("ghost", "Ghost")),
 )

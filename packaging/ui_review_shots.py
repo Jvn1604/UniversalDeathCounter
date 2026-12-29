@@ -56,19 +56,19 @@ w._note("Version 2.21.0 is out.", "circle-arrow-up", "Update", lambda: None)
 w._note("Another app is using F9 (+1 Death). DUDC keeps trying.", "keyboard", "Change Keys",
         lambda: None)
 
-pages = {"home": mw._PAGE_HOME, "counter": mw._PAGE_COUNTER, "timer": mw._PAGE_TIMER,
+pages = {"home": mw._PAGE_HOME, "counter": mw._PAGE_COUNTER,
          "stats": mw._PAGE_STATS, "detection": mw._PAGE_DETECTION,
          "console": mw._PAGE_CONSOLE}
 for theme in ("dark", "light"):
     db.set_setting("theme", theme)
-    w._apply_appearance(db.get_all_settings())
+    w._apply_appearance(w._prefs)
     for name, index in pages.items():
         w._show_page(index)
         settle()
         w.grab().save(str(OUT / f"{theme}_{name}.png"))
     w._show_page(mw._PAGE_SETTINGS)
     settings = w._ensure_settings()
-    for tab, label in enumerate(("general", "appearance", "overlay", "speedrun", "controls")):
+    for tab, label in enumerate(("general", "appearance", "overlay", "controls")):
         settings.set_tab(tab)
         settle()
         w.grab().save(str(OUT / f"{theme}_settings_{label}.png"))

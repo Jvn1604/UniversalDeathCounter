@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.database.database import Database  # noqa: E402
+from src.database.database import Database, is_locked  # noqa: E402
 
 
 @pytest.fixture()
@@ -122,6 +123,49 @@ def test_saves_append_to_a_wal_and_survive_reopening(tmp_path) -> None:
     second = Database(path)
     assert second.get_game(game)["name"] == "Sekiro"
     second.close()
+
+
+def test_a_death_is_tried_again_on_a_new_connection(tmp_path) -> None:
+    """The retry never ran: closing the old connection's cursor raised another error."""
+    database = Database(tmp_path / "d.db")
+    game = database.create_game("Wuchang")
+    session = database.start_session(game)
+    database._connection.execute("PRAGMA query_only = 1")  # this connection can't write any more
+    database.add_death_event(game, None, session, 1)
+    assert database.get_total_deaths(game) == 1
+    database.close()
+
+
+def test_a_locked_file_is_waited_for_once_and_only_as_long_as_asked(tmp_path) -> None:
+    database = Database(tmp_path / "d.db")
+    game = database.create_game("Wuchang")
+    session = database.start_session(game)
+    other = sqlite3.connect(tmp_path / "d.db")
+    other.execute("BEGIN IMMEDIATE")
+    started = time.monotonic()
+    with database.waiting_at_most(0.1), pytest.raises(sqlite3.OperationalError) as error:
+        database.add_death_event(game, None, session, 1)
+    assert is_locked(error.value)
+    assert time.monotonic() - started < 2  # not the usual 5 s, nor twice
+    assert database._connection.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+    other.close()
+    database.close()
+
+
+@pytest.mark.parametrize("text", [b"CREATE TABLE games", b"delta INTEGER"])
+def test_a_file_damaged_into_unreadable_text_is_set_aside(tmp_path, text) -> None:
+    """SQLite names the damaged part in its error; not valid text, it stopped the app opening."""
+    path = tmp_path / "d.db"
+    database = Database(path)
+    database.create_game("Sekiro")
+    database.close()
+    raw = path.read_bytes()
+    assert text in raw
+    path.write_bytes(raw.replace(text, text[:7] + b"\xd4\xff" + text[9:]))
+    database = Database(path)
+    assert database.get_games() == []
+    assert Database.damaged.pop(path).exists()  # kept under another name
+    database.close()
 
 
 def test_a_broken_connection_does_not_lose_deaths(tmp_path) -> None:

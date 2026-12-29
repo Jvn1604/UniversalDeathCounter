@@ -128,3 +128,29 @@ def test_cancelling_adds_nothing(window, monkeypatch) -> None:
     _run_wizard(monkeypatch, lambda wizard: wizard.reject())
     window._open_add_game_wizard()
     assert window._database.get_games() == []
+
+
+def test_no_window_is_picked_by_itself(window) -> None:
+    from PySide6.QtGui import QFocusEvent
+    from PySide6.QtWidgets import QApplication
+
+    from src.detection.game_window import WindowInfo
+    from src.ui.add_game_wizard import SOURCE_STORE, AddGameWizard
+
+    wizard = AddGameWizard("F9", lambda: [WindowInfo("Chrome", "C:/chrome.exe", 800, 600)], window)
+    wizard._on_source(SOURCE_STORE)
+    games = wizard._running
+    games.refresh()
+    QApplication.sendEvent(games.list, QFocusEvent(QFocusEvent.Type.FocusIn))
+    assert games.selected() is None and not wizard._next.isEnabled()
+    games.list.setCurrentRow(0)
+    assert wizard._next.isEnabled()
+
+
+def test_the_rarer_ways_wait_behind_a_click(window) -> None:
+    from src.ui.add_game_wizard import DEATH_LOG, DEATH_SAVE, DeathMethodPicker
+
+    picker = DeathMethodPicker("F9", window)
+    assert picker._buttons[DEATH_LOG].isHidden()
+    picker.set_method(DEATH_SAVE)  # a game that already uses one shows it
+    assert not picker._buttons[DEATH_SAVE].isHidden() and picker.method() == DEATH_SAVE

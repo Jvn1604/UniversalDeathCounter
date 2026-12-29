@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from html import escape
 from pathlib import Path
@@ -24,6 +25,7 @@ from PySide6.QtCore import (
     QObject,
     QPoint,
     QPointF,
+    QStandardPaths,
     Qt,
     QTimer,
     QUrl,
@@ -53,7 +55,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -74,26 +75,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.core import game_profiles
-from src.core.controls import RUN_ONLY_ACTIONS, Controls
+from src.core import full_backup, game_profiles
 from src.core.counter_manager import COUNTER_CAPTIONS, CounterSnapshot
-from src.core.current_run import Acted, CurrentRun
 from src.core.game_launch import decide_launch
 from src.core.saved_progress import LoadFailed, SavedProgress
 from src.core.settings import ARTWORK_MISSING, ARTWORK_PATH, Settings
-from src.core.speedrun import (
-    AHEAD,
-    BEHIND,
-    FINISHED,
-    GOLD,
-    IDLE,
-    RUNNING,
-    RunRecord,
-    SpeedrunController,
-    SpeedrunTimer,
-    format_time,
-)
-from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
+from src.database.database import SCREEN_DEATH, SCREEN_VICTORY, Database
 from src.detection.checkup import ACTION_CAPTURE, ACTION_RESUME, ACTION_SETUP, ScoreHistory, check
 from src.detection.death_watcher import (
     DeathWatcher,
@@ -112,8 +99,9 @@ from src.detection.matchers import (
     SOULS_PRESET_EXES,
     DeathTemplate,
 )
+from src.detection.moments import Moment
 from src.detection.obs_client import ObsClient, ObsError
-from src.detection.save_deaths import find_known_saves
+from src.detection.save_deaths import find_known_saves, has_known_count
 from src.detection.save_watcher import SaveCount, SaveWatcher
 from src.detection.setup import (
     DEATH_HEALTH,
@@ -121,13 +109,21 @@ from src.detection.setup import (
     DEATH_LOG,
     DEATH_SAVE,
     DEATH_SCREEN,
+    NEEDS_DEATH_SCREEN,
+    NEEDS_HEALTH_BAR,
+    NEEDS_LOG,
+    NEEDS_METHOD,
+    NEEDS_SOURCE,
+    READY,
     DetectionSetup,
     obs_settings,
 )
+from src.detection.status import AUTO_DETECT_OFF, FAILED, Status
 from src.hotkeys.gamepad import GamepadManager, combo_label
 from src.hotkeys.hotkey_manager import HotkeyManager
+from src.overlay import looks
 from src.overlay.capture_window import available_screen_rects
-from src.overlay.designs import DESIGNS
+from src.overlay.designs import DESIGNS, is_design
 from src.overlay.overlay_window import OverlayWindow
 from src.overlay.state import OFF as OVERLAY_OFF
 from src.overlay.state import OverlayState
@@ -154,9 +150,10 @@ from src.ui.auto_detect_window import (
     first_death_hint,
 )
 from src.ui.boss_window import BossWindow
-from src.ui.check_window import ACTION_LOWER, CheckDetectionDialog
+from src.ui.check_window import ACTION_LOWER, ACTION_MOMENT, CheckDetectionDialog
 from src.ui.dashboard import BossRanking, ProgressRing, SkullBadge, StartBanner, WeekChart
 from src.ui.death_log_window import DeathLogWindow
+from src.ui.detection_report_window import DetectionReportDialog
 from src.ui.guide_dialog import (
     ACTION_ADD_EXE,
     ACTION_APPEARANCE,
@@ -170,7 +167,6 @@ from src.ui.guide_dialog import (
     ACTION_REPORT,
     ACTION_SAVE,
     ACTION_TEMPLATE,
-    ACTION_TIMER,
     STEPS,
     GuideDialog,
 )
@@ -182,7 +178,6 @@ from src.ui.report_window import ErrorLogWindow, ProblemCounter, ReportBugDialog
 from src.ui.session_history_window import SessionHistoryWindow
 from src.ui.settings_window import SettingsWindow
 from src.ui.statistics_window import StatisticsWindow
-from src.ui.timer_window import RunHistoryDialog, SplitsDialog, TimerWindow
 from src.ui.whats_new_window import WhatsNewWindow
 from src.ui.widgets import (
     ActionButton,
@@ -224,7 +219,6 @@ from src.utils.constants import (
     DETECTION_MODE_OFF,
     DETECTION_MODE_SOULS,
     DETECTION_MODE_TEMPLATE,
-    EDITIONS,
     FEATURES,
     ICONS_DIR,
     OPTION_SCREEN_DISPLAY,
@@ -237,12 +231,9 @@ from src.utils.constants import (
     SETTING_DEATHS_TXT_TEMPLATE,
     SETTING_DETECT_FLASH,
     SETTING_DETECT_SOUND,
-    SETTING_EDITION_APPLIED,
     SETTING_FEATURE_CONSOLE,
-    SETTING_FEATURE_COUNTER,
     SETTING_FEATURE_MINI,
     SETTING_FEATURE_STATS,
-    SETTING_FEATURE_TIMER,
     SETTING_GAME_ARTWORK,
     SETTING_HOTKEY_CALIBRATE,
     SETTING_HOTKEY_INCREMENT,
@@ -264,26 +255,29 @@ from src.utils.constants import (
     SETTING_OVERLAY_CLICK_THROUGH,
     SETTING_OVERLAY_COUNTER_SOURCE,
     SETTING_OVERLAY_DESIGN,
+    SETTING_OVERLAY_DESIGN_BG_MODE,
     SETTING_OVERLAY_EVER_SHOWN,
     SETTING_OVERLAY_FONT_SIZE,
     SETTING_OVERLAY_GEOMETRY,
     SETTING_OVERLAY_LOCKED,
+    SETTING_OVERLAY_SHOW_BOSS,
+    SETTING_OVERLAY_SHOW_CAPTION,
+    SETTING_OVERLAY_SHOW_GAME,
     SETTING_OVERLAY_SHOW_SKULL,
+    SETTING_OVERLAY_SHOW_STATS,
     SETTING_PHONE_REMOTE,
     SETTING_PHONE_REMOTE_KEY,
     SETTING_QUICK_START_HIDDEN,
     SETTING_SIDEBAR_COLLAPSED,
     SETTING_STREAM_OVERLAY,
     SETTING_THEME,
-    SETTING_TIMER_AUTOSAVE,
-    SETTING_TIMER_GEOMETRY,
-    SETTING_TIMER_VISIBLE,
     SETTING_UI_BG_DIM,
     SETTING_UI_BG_IMAGE,
     SETTING_UI_COUNTER_COLOR,
     SETTING_UI_FONT,
     SETTING_UI_TEXT_COLOR,
     SETTING_WELCOME_SHOWN,
+    pad_setting,
 )
 from src.utils.exporters import write_csv_summary
 from src.utils.extras import ExtraDownload
@@ -304,7 +298,6 @@ from src.utils.updater import (
     ROLLBACK_ARGS,
     UpdateError,
     download_installer,
-    edition_file,
     is_installed_copy,
     launch_installer,
 )
@@ -313,19 +306,11 @@ logger = get_logger(__name__)
 
 # Last entry of the Game dropdown, which opens the add-game-from-.exe flow.
 _ADD_GAME_SENTINEL = "__add_game_from_exe__"
+_DELETE_PROFILE_SENTINEL = "__delete_profile__"  # the profile box's last entry
 _ADD_GAME_LABEL = "+ Add a game…"
 _GAME_LAUNCH_POLL_MS = 3000
-_AUTOSAVE_MS = 10_000  # a run in progress is saved this often (crash recovery)
 _PROGRESS_SAVE_MS = 5 * 60_000  # the auto-save file (save_files) is rewritten this often
 _UPDATE_RECHECK_MS = 6 * 60 * 60 * 1000  # while open, look for a new version this often
-# Timer page buttons: (label, icon).
-_TIMER_BUTTONS = {
-    "split": ("Start / Split", "flag"),
-    "pause": ("Pause", "pause"),
-    "undo": ("Undo", "undo-2"),
-    "skip": ("Skip", "skip-forward"),
-    "reset": ("Reset", "rotate-ccw"),
-}
 
 
 class _UpdateDownload(QObject):
@@ -375,16 +360,14 @@ def _load_banner(path: Path) -> QPixmap | None:
 (
     _PAGE_HOME,
     _PAGE_COUNTER,
-    _PAGE_TIMER,
     _PAGE_STATS,
     _PAGE_DETECTION,
     _PAGE_CONSOLE,
     _PAGE_SETTINGS,
-) = range(7)
+) = range(6)
 _PAGES = (
     ("Home", "house"),
     ("Death Counter", "skull"),
-    ("Timer", "timer"),
     ("Stats", "chart-column"),
     ("Detection", "scan-eye"),
     ("Console", "gamepad-2"),
@@ -392,7 +375,6 @@ _PAGES = (
 _PAGE_NAMES = [name for name, _icon in _PAGES] + ["Settings"]  # Settings sits under Tools
 _COMPACT_BELOW = 820  # page width (px) under which rows rearrange to fit
 _SIDEBAR_WIDTH, _SIDEBAR_COLLAPSED_WIDTH = 214, 68
-_TIMER_STATUS_COLORS = {AHEAD: "#3ad07a", BEHIND: "#ff5c5c", GOLD: "#ffd24a"}
 _MODE_NAMES = {
     DETECTION_MODE_OFF: "Off",
     DETECTION_MODE_TEMPLATE: "Death screen",
@@ -509,19 +491,19 @@ class MainWindow(QMainWindow):
         self._phone_remote.action_requested.connect(self._on_phone_action)
         self._phone_remote.phone_seen.connect(self._on_phone_seen)
         self._mini.action_requested.connect(self._on_mini_action)
-        self._timer_window = TimerWindow()
-        self._timer_window.action_requested.connect(self._on_timer_window_action)
-        self._timer_window.geometry_changed.connect(lambda: self._place_save.start())
         self._death_watcher = DeathWatcher(parent=self)
         self._save_watcher = SaveWatcher(self)
         self._save_watcher.count_changed.connect(self._on_save_count_changed)
+        self._save_watcher.deaths_found.connect(self._on_save_deaths)
+        self._save_watcher.learned.connect(self._offer_save_counting)
+        self._save_watcher.count_lost.connect(self._on_save_count_lost)
         self._save_watcher.status_changed.connect(self._on_save_status)
         self._log_watcher = LogWatcher(parent=self)
         self._detection_paused = False  # not persisted: every launch starts active
         self._score_history = ScoreHistory()  # for Check Detection
+        self._death_watcher.moment_kept.connect(self._on_moment_kept)
         self._quitting = False
         self._closed = False  # cleanup ran; a second close must not touch the database
-        self._run_keys_active = False  # see RUN_ONLY_ACTIONS
         self._update_page_url = ""
         self._update_version = ""
         self._menu_icons: list[tuple[QAction, str]] = []  # re-tinted with the theme
@@ -559,15 +541,15 @@ class MainWindow(QMainWindow):
         QGuiApplication.instance().screenRemoved.connect(self._on_screen_removed)
         QGuiApplication.instance().screenAdded.connect(self._on_screen_added)
         self._reload_games()
-        self._autosave_timer = QTimer(self)
-        self._autosave_timer.setInterval(_AUTOSAVE_MS)
-        self._autosave_timer.timeout.connect(self._autosave)
-        self._autosave_timer.start()
         # A full save file shortly after any change (deaths are saved instantly anyway).
         self._progress_soon = QTimer(self)
         self._progress_soon.setSingleShot(True)
         self._progress_soon.setInterval(15_000)
         self._progress_soon.timeout.connect(self._write_progress_autosave)
+        # Deaths counted while another program held the data file: tried until saved.
+        self._waiting_timer = QTimer(self)
+        self._waiting_timer.setInterval(1000)
+        self._waiting_timer.timeout.connect(self._save_waiting_deaths)
         self._progress_timer = QTimer(self)
         self._progress_timer.setInterval(_PROGRESS_SAVE_MS)
         self._progress_timer.timeout.connect(self._write_progress_autosave)
@@ -579,13 +561,10 @@ class MainWindow(QMainWindow):
         self._trim_timer.start()
         # Windows shutting down or logging off (the app in the tray): save first.
         QGuiApplication.instance().commitDataRequest.connect(
-            lambda _manager: self._write_progress_autosave()
+            lambda _manager: (self._counter_manager.save_waiting(),
+                              self._write_progress_autosave())
         )
         QShortcut(QKeySequence.StandardKey.Save, self, self._save_progress)
-        # Once the window is up; a QTimer (not singleShot) so closing can cancel it.
-        self._recovery_timer = QTimer(self)
-        self._recovery_timer.setSingleShot(True)
-        self._recovery_timer.timeout.connect(self._offer_run_recovery)
         icons.name_icon_buttons(self)
         # Buttons take focus from Tab only: a mouse click leaves no focus ring behind.
         for button in self.findChildren(QPushButton):
@@ -602,7 +581,6 @@ class MainWindow(QMainWindow):
                 "data from before is in Saved Progress.", "OK", lambda: None,
                 seconds=10, icon="users",
             ))
-        self._recovery_timer.start(0)
         self._maybe_check_updates()
         self._refresh_extras()
         if (self._prefs.get(SETTING_PHONE_REMOTE)
@@ -636,7 +614,7 @@ class MainWindow(QMainWindow):
         The top bar's menus: profiles, and the "more" menu (backups, about, quit).
 
         Everything else has one home: pages in the sidebar, the overlay and
-        tools under Tools, the timer window and splits on the Timer page.
+        tools under Tools.
         """
         self._profile_menu = QMenu(self)
         self._rebuild_profile_menu()
@@ -645,6 +623,8 @@ class MainWindow(QMainWindow):
         save.setShortcut(QKeySequence.StandardKey.Save)  # shown; the QShortcut fires it
         save.setShortcutVisibleInContextMenu(True)
         self._menu_action(menu, "upload", "Load Save…", self._load_save)
+        self._menu_action(menu, "download", "Back Up Everything…", self._back_up_everything)
+        self._menu_action(menu, "rotate-ccw", "Restore Everything…", self._restore_everything)
         menu.addSeparator()
         self._menu_action(menu, "scroll-text", "Error Log…", self._open_error_log)
         self._menu_action(
@@ -679,10 +659,13 @@ class MainWindow(QMainWindow):
             for name in self._profile_manager.list_profiles():
                 label = name
                 if name == DEFAULT_PROFILE_NAME and not self._profile_has_games(name):
-                    label = f"{name} (no game)"
+                    label = "No game yet"
                 combo.addItem(game_icon, label, userData=name)
             combo.addItem(icons.icon("plus", icons.color(icons.NORMAL), size=16),
                           "Add a game…", userData=_ADD_GAME_SENTINEL)
+            if self._profile_manager.list_profiles() != [DEFAULT_PROFILE_NAME]:
+                combo.addItem(icons.icon("trash-2", icons.color(icons.NORMAL), size=16),
+                              "Delete a Game's Profile…", userData=_DELETE_PROFILE_SENTINEL)
             combo.setCurrentIndex(max(combo.findData(active), 0))
             combo.blockSignals(False)
         for name in self._profile_manager.list_profiles():
@@ -702,7 +685,7 @@ class MainWindow(QMainWindow):
     # Central UI
     # ----------------------------------------------------------------
     def _build_ui(self) -> None:
-        """Top bar, sidebar navigation, and a stack of pages (Home, Timer, Stats, Detection)."""
+        """Top bar, sidebar navigation, and a stack of pages (Home, Death Counter, Stats...)."""
         central = self._background = _BackgroundHost()
         self.setCentralWidget(central)
         shell = QVBoxLayout(central)
@@ -723,7 +706,6 @@ class MainWindow(QMainWindow):
         for builder in (
             self._build_home_page,
             self._build_counter_page,
-            self._build_timer_page,
             self._build_stats_page,
             self._build_detection_page,
             self._build_console_page,
@@ -742,8 +724,6 @@ class MainWindow(QMainWindow):
         self._pages.addWidget(self._settings_host)
         self._pages.installEventFilter(self)  # resizes: see _fit_to_width
         self._pages.currentChanged.connect(self._on_page_changed)
-        self._page_timer = QTimer(self)  # live Timer page while it's showing
-        self._page_timer.timeout.connect(self._refresh_timer_page)
         last_page = self._prefs.get(SETTING_LAST_PAGE)
         self._show_page(
             int(last_page) if last_page.isdigit() and int(last_page) < _PAGE_SETTINGS
@@ -889,7 +869,7 @@ class MainWindow(QMainWindow):
             if text == "Mini Mode":
                 self._mini_nav = button
         settings_button = nav_button("Settings", "settings")
-        settings_button.setToolTip("Look, themes, overlay, timer and controls")
+        settings_button.setToolTip("Look, themes, overlay and controls")
         settings_button.clicked.connect(lambda: self._show_page(_PAGE_SETTINGS))
         self._nav_group.addButton(settings_button, _PAGE_SETTINGS)
         self._nav_buttons.append(settings_button)  # index == _PAGE_SETTINGS
@@ -1062,7 +1042,7 @@ class MainWindow(QMainWindow):
 
         detect, detect_layout = card(margins=16)
         detect_layout.addWidget(section_title("Auto-detect"))
-        self._home_detect = StatusPill("Auto-detect off")
+        self._home_detect = StatusPill()
         self._home_detect.setWordWrap(True)
         detect_layout.addWidget(self._home_detect)  # no alignment: long text wraps
         detect_layout.addStretch()
@@ -1294,7 +1274,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(actions)
 
         status, status_layout = card(margins=14)
-        self._detect_status_label = StatusPill("Auto-detect off")
+        self._detect_status_label = StatusPill()
         self._detect_last_label = AutoHideLabel()
         self._detect_last_label.setObjectName("Muted")
         self._detect_last_label.setWordWrap(True)
@@ -1344,83 +1324,6 @@ class MainWindow(QMainWindow):
         layout.addStretch()
         return page
 
-    # Timer ------------------------------------------------------------
-    def _build_timer_page(self) -> QWidget:
-        page, layout = self._page_layout()
-        layout.addWidget(
-            page_header(
-                "Speedrun Timer",
-                "Splits, personal best and game time. The hotkeys work while you play.",
-            )
-        )
-        hero, hero_layout = card("HeroCard", margins=22)
-        self._timer_page_time = QLabel("0:00.00")
-        self._timer_page_time.setObjectName("TimerValue")
-        self._timer_page_time.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._timer_page_info = QLabel("")
-        self._timer_page_info.setObjectName("Muted")
-        self._timer_page_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._timer_page_split = QLabel("")
-        self._timer_page_split.setObjectName("CounterCaption")
-        self._timer_page_split.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hero_layout.addWidget(self._timer_page_split)
-        hero_layout.addWidget(self._timer_page_time)
-        hero_layout.addWidget(self._timer_page_info)
-        layout.addWidget(hero)
-
-        # Keys come from _update_hotkey_labels().
-        self._timer_buttons: dict[str, ActionButton] = {}
-        for action, (text, icon_name) in _TIMER_BUTTONS.items():
-            split = action == "split"
-            role = icons.ACCENT if split else icons.DANGER if action == "reset" else icons.NORMAL
-            button = ActionButton(text, icon_name, role)
-            if split:
-                button.setObjectName("AccentButton")
-            elif action == "reset":
-                button.setObjectName("DangerButton")
-            button.clicked.connect(lambda _=False, a=action: self._timer_action(a))
-            self._timer_buttons[action] = button
-        self._timer_buttons["split"].setMinimumHeight(58)
-        layout.addWidget(self._timer_buttons["split"])
-        layout.addLayout(
-            row(*(self._timer_buttons[a] for a in ("pause", "undo", "skip", "reset")))
-        )
-
-        self._timer_tiles = {
-            "pb": StatTile("Personal best"),
-            "sob": StatTile("Sum of best"),
-            "attempts": StatTile("Attempts"),
-            "deaths": StatTile("Deaths this run"),
-        }
-        tiles = QHBoxLayout()
-        tiles.setSpacing(10)
-        for tile in self._timer_tiles.values():
-            tiles.addWidget(tile, 1)
-        layout.addLayout(tiles)
-
-        self._timer_window_btn = NavToggle("Timer Window", "app-window", object_name="")
-        self._timer_window_btn.setToolTip(
-            "The timer's own window: what you capture in OBS. Right-click it for options."
-        )
-        self._timer_window_btn.clicked.connect(self._toggle_timer_window)
-        self._timer_window.visibility_changed.connect(self._timer_window_btn.set_on)
-        splits_button = QPushButton(" Edit Splits…")
-        icons.set_icon(splits_button, "list-ordered", size=16)
-        splits_button.clicked.connect(self._open_splits_dialog)
-        history_button = QPushButton(" Run History && Records…")
-        icons.set_icon(history_button, "history", size=16)
-        history_button.clicked.connect(self._open_run_history)
-        layout.addLayout(row(self._timer_window_btn, splits_button, history_button))
-        hint = QLabel(
-            "Timing method, comparison, precision and auto-pause are in "
-            "Settings → Speedrun. Splits can come from your boss list."
-        )
-        hint.setObjectName("Muted")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-        layout.addStretch()
-        return page
-
     # Stats ------------------------------------------------------------
     def _build_stats_page(self) -> QWidget:
         page, layout = self._page_layout()
@@ -1435,11 +1338,9 @@ class MainWindow(QMainWindow):
             "rate": StatTile("Deaths per hour"),
             "everything": StatTile("Deaths, all games"),
         }
-        grid = QGridLayout()
-        grid.setSpacing(10)
-        for index, tile in enumerate(self._stat_tiles.values()):
-            grid.addWidget(tile, index // 4, index % 4)
-        layout.addLayout(grid)
+        grid = BentoGrid([(tile, 1) for tile in self._stat_tiles.values()], spacing=10)
+        self._responsive.append(grid)
+        layout.addWidget(grid)
 
         layout.addWidget(section_title("Recent deaths"))
         self._recent_list = QListWidget()
@@ -1467,15 +1368,7 @@ class MainWindow(QMainWindow):
         counting_layout.addWidget(section_title("Counting"))
         self._match_label = QLabel("Live match: shows here while DUDC watches the game.")
         self._match_label.setTextFormat(Qt.TextFormat.RichText)
-        check_button = QPushButton(" Check Detection")
-        icons.set_icon(check_button, "circle-check", size=16)
-        check_button.setToolTip("A death wasn't counted? See why, and what to do about it.")
-        check_button.clicked.connect(self._open_check_dialog)
-        self._needs_game.append(check_button)
-        match_row = QHBoxLayout()
-        match_row.addWidget(self._match_label, 1)
-        match_row.addWidget(check_button)
-        counting_layout.addLayout(match_row)
+        counting_layout.addWidget(self._match_label)
         row = QHBoxLayout()
         row.addWidget(QLabel("Counts when the screen matches at least"))
         self._threshold_slider = QSlider(Qt.Orientation.Horizontal)
@@ -1539,7 +1432,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(
             page_header(
                 "Detection",
-                "Deaths, boss kills and loads are read from the screen or a log file: "
+                "Deaths and boss kills are read from the screen or a log file: "
                 "nothing is injected, so it's safe with anti-cheat.",
             )
         )
@@ -1548,6 +1441,18 @@ class MainWindow(QMainWindow):
         self._detect_status_label_mirror = pill
         status_layout.addWidget(section_title("Status"))
         status_layout.addWidget(pill)
+        # The next thing to do, in one sentence, and the button that does it.
+        self._detect_step = QLabel()
+        self._detect_step.setTextFormat(Qt.TextFormat.RichText)
+        self._detect_step.setWordWrap(True)
+        status_layout.addSpacing(4)
+        status_layout.addWidget(self._detect_step)
+        self._detect_step_btn = QPushButton()
+        self._detect_step_btn.setObjectName("AccentButton")
+        self._detect_step_btn.setMinimumHeight(42)
+        self._detect_step_btn.clicked.connect(lambda: self._detect_step_action())
+        self._detect_step_action: Callable[[], object] = self._open_add_game_wizard
+        status_layout.addWidget(self._detect_step_btn, 0, Qt.AlignmentFlag.AlignLeft)
         self._detect_page_info = QLabel("")
         self._detect_page_info.setObjectName("Muted")
         # Short fixed lines: word-wrapped rich text inside a scroll area gets
@@ -1555,7 +1460,11 @@ class MainWindow(QMainWindow):
         self._detect_page_info.setTextFormat(Qt.TextFormat.RichText)
         status_layout.addWidget(self._detect_page_info)
         layout.addWidget(status)
-        layout.addWidget(self._build_counting_card())
+        # Everything a set-up game doesn't need sits behind "More Options".
+        self._detect_more = QWidget()
+        more_layout = QVBoxLayout(self._detect_more)
+        more_layout.setContentsMargins(0, 0, 0, 0)
+        more_layout.setSpacing(layout.spacing())
 
         watch, watch_layout = card(margins=18)
         watch_layout.addWidget(section_title("What to watch"))
@@ -1608,13 +1517,14 @@ class MainWindow(QMainWindow):
         self._watch_hint.setWordWrap(True)
         watch_layout.addWidget(self._watch_hint)
         self._watch_card = watch
-        layout.addWidget(watch)
+        more_layout.addWidget(watch)
+        more_layout.addWidget(self._build_counting_card())
 
         setup_button = QPushButton(" Set Up Detection…")
-        setup_button.setObjectName("AccentButton")
-        icons.set_icon(setup_button, "wand-sparkles", icons.ACCENT, size=16)
+        icons.set_icon(setup_button, "wand-sparkles", size=16)
+        setup_button.setToolTip("All of this game's detection settings in one window.")
         setup_button.clicked.connect(self._open_auto_detect_window)
-        capture_button = QPushButton(" Capture Screen")
+        capture_button = self._capture_btn = QPushButton(" Capture Screen")
         icons.set_icon(capture_button, "camera", size=16)
         capture_button.setToolTip(
             "A death wasn't counted, or teach a boss victory banner: pick the screen "
@@ -1638,16 +1548,29 @@ class MainWindow(QMainWindow):
             "count for this game."
         )
         no_screen_button.clicked.connect(self._open_death_method_dialog)
+        check_button = QPushButton(" Check Detection")
+        icons.set_icon(check_button, "circle-check", size=16)
+        check_button.setToolTip("A death wasn't counted? See why, and what to do about it.")
+        check_button.clicked.connect(self._open_check_dialog)
         for button in (setup_button, capture_button, self._pause_btn_detect, library_button,
-                       no_screen_button):
+                       no_screen_button, check_button):
             button.setMinimumHeight(42)
-        self._needs_game += [setup_button, library_button, capture_button,
-                             self._pause_btn_detect, no_screen_button]
-        layout.addLayout(
-            row(setup_button, library_button, capture_button, no_screen_button,
-                self._pause_btn_detect)
+        actions = self._detect_actions = QWidget()
+        actions_layout = QVBoxLayout(actions)
+        actions_layout.setContentsMargins(0, 0, 0, 0)
+        actions_layout.addLayout(
+            row(check_button, capture_button, no_screen_button, self._pause_btn_detect)
         )
-        layout.addWidget(self._build_save_card())
+        more_button = self._detect_more_btn = QPushButton(" More Options")
+        more_button.setObjectName("GhostButton")
+        more_button.setCheckable(True)
+        more_button.toggled.connect(self._show_more_detection)
+        actions_layout.addWidget(more_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self._show_more_detection(False)
+        layout.addWidget(actions)
+        layout.addWidget(self._detect_more)
+        more_layout.addLayout(row(setup_button, library_button))
+        more_layout.addWidget(self._build_save_card())
 
         tips, tips_layout = card(margins=18)
         tips_layout.addWidget(section_title("How it learns"))
@@ -1656,18 +1579,22 @@ class MainWindow(QMainWindow):
             "afterwards with Capture Screen, which also takes a screenshot file or "
             "Win+Shift+S paste.<br>"
             "• <b>Boss victory</b>: after a boss, Capture Screen → \"A boss victory "
-            "screen\". Kills then mark the boss defeated and can split the timer.<br>"
+            "screen\". Kills then mark the boss defeated.<br>"
             "• <b>No death screen?</b> Click No Death Screen? and pick the health bar, "
-            "the game's log file, its own death count, or a key.<br>"
-            "• <b>Speedruns</b>: mark pause and loading screens there too, so game time "
-            "leaves them out."
+            "the game's log file, its own death count, or a key."
         )
         tip.setWordWrap(True)
         tip.setTextFormat(Qt.TextFormat.RichText)
         tips_layout.addWidget(tip)
-        layout.addWidget(tips)
+        more_layout.addWidget(tips)
         layout.addStretch()
         return page
+
+    def _show_more_detection(self, shown: bool) -> None:
+        """Open or close the Detection page's More Options."""
+        self._detect_more_btn.setChecked(shown)
+        self._detect_more.setVisible(shown)
+        icons.set_icon(self._detect_more_btn, "chevron-down" if shown else "chevron-right", size=16)
 
     def _build_save_card(self) -> QWidget:
         """The game's own death count, read from its save file."""
@@ -1679,7 +1606,11 @@ class MainWindow(QMainWindow):
             "Shows the death total the game itself keeps in your save: every death of "
             "that character, from before you used this app too, and from earlier NG+ "
             "cycles. Pick the save, then play: after your next 2 deaths it knows where "
-            "the count is. Only the file is read."
+            "the count is. Only the file is read.<br>"
+            "<b>Black Myth: Wukong:</b> pick your character's save and new deaths count by "
+            "themselves when the game saves, a moment after you die. Don't press +1 too.<br>"
+            "<b>Other games:</b> once the count is found, tick the box below to count new "
+            "deaths from the save too."
         )
         intro.setObjectName("Muted")
         intro.setWordWrap(True)
@@ -1706,6 +1637,9 @@ class MainWindow(QMainWindow):
         self._save_status = QLabel()
         self._save_status.setWordWrap(True)
         save_layout.addWidget(self._save_status)
+        self._save_counts_check = QCheckBox("Count deaths from this save")
+        self._save_counts_check.clicked.connect(self._on_save_counting_clicked)
+        save_layout.addWidget(self._save_counts_check)
         self._save_cycle_check = QCheckBox("Count this cycle only (NG+)")
         self._save_cycle_check.setToolTip(
             "Show the deaths since the cycle started, instead of the save's whole total."
@@ -1747,6 +1681,13 @@ class MainWindow(QMainWindow):
             self._refresh_counters()
             self._refresh_save_card()
 
+    def _on_save_deaths(self, game_id: int, deaths: int) -> None:
+        """The save shows new deaths (a game whose save is where they're counted)."""
+        if self._detection_paused:
+            return
+        for _death in range(deaths):
+            self._on_death_detected(game_id)
+
     def _on_save_status(self, _text: str) -> None:
         self._refresh_save_card()
 
@@ -1760,7 +1701,8 @@ class MainWindow(QMainWindow):
         self._save_combo.blockSignals(True)
         self._save_combo.clear()
         self._save_combo.addItem("Choose this game's save…", userData="")
-        for game, found in find_known_saves():
+        exe_path = self._detection(game_id).exe_path if game_id is not None else None
+        for game, found in find_known_saves(exe_path=exe_path):
             self._save_combo.addItem(f"{game} ({found.name})", userData=str(found))
         if path and self._save_combo.findData(path) < 0:
             self._save_combo.addItem(Path(path).name, userData=path)
@@ -1773,9 +1715,21 @@ class MainWindow(QMainWindow):
         self._save_forget_btn.setVisible(bool(path))
         status = self._save_watcher.status if path else ""
         self._save_status.setText(status or (
-            "Not set up. Elden Ring, Sekiro and Dark Souls II/III saves are listed when "
-            "found; for other games choose the save file."
+            "Not set up. Elden Ring, Sekiro, Dark Souls II/III and Black Myth: Wukong saves "
+            "are listed when found; for other games choose the save file."
         ))
+        # Always so for Wukong, whose count is known: nothing to choose.
+        self._save_counts_check.setVisible(bool(path) and not has_known_count(path))
+        can_count = count is not None and count.can_count
+        self._save_counts_check.setEnabled(can_count)
+        self._save_counts_check.setChecked(count is not None and count.counts_deaths)
+        self._save_counts_check.setToolTip(
+            "New deaths count when the game saves, which can be a while after you die. The "
+            "death screen, health bar and log aren't used meanwhile, so no death counts twice."
+            if can_count else
+            "Only once exactly one number in the save goes up with each death. A number found "
+            "by an older version doesn't count: press Stop, then pick the save again."
+        )
         has_count = count is not None and count.last is not None
         for widget in (self._save_cycle_check, self._save_cycle_btn, self._save_show_btn):
             widget.setEnabled(has_count)
@@ -1793,12 +1747,67 @@ class MainWindow(QMainWindow):
         if count is None or not count.set_path(path):
             return
         self._configure_save_watcher()
+        self._configure_detection()  # some saves count the deaths instead of the screen
         self._refresh_counters()
-        if path:
+        if count.counts_deaths:
+            self._toast.show_message(
+                f"Reading {Path(path).name}. New deaths count by themselves when the game "
+                "saves.", seconds=6, icon="save",
+            )
+        elif path:
             self._toast.show_message(
                 f"Reading {Path(path).name}. Die as usual: after 2 deaths the game's "
                 "own count appears.", seconds=6, icon="save",
             )
+
+    def _on_save_counting_clicked(self, on: bool) -> None:
+        if on:
+            self._ask_to_count_from_save()
+        else:
+            self._set_save_counting(False)
+
+    def _ask_to_count_from_save(self) -> None:
+        """The player checks the number first: a wrong one would add deaths that weren't."""
+        count = self._save_count()
+        if count is not None and count.can_count:
+            answer = QMessageBox.question(
+                self, "Count Deaths From This Save",
+                f"The save says this character has died {count.last:,} times. Is that right?\n\n"
+                "If it is, new deaths count when the game saves, which can be a while after "
+                "you die. The death screen, health bar and log aren't used meanwhile.",
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                self._set_save_counting(True)
+                return
+        self._refresh_save_card()  # the box as it was
+
+    def _set_save_counting(self, on: bool) -> None:
+        count = self._save_count()
+        if count is None:
+            return
+        count.set_counting(on)
+        self._configure_save_watcher()
+        self._configure_detection()  # nothing else counts too: a death would count twice
+        self._toast.say("New deaths count when the game saves" if on
+                        else "The save only shows its number now", icon="save", seconds=6)
+
+    def _offer_save_counting(self, game_id: int) -> None:
+        """The count was just found: say once that deaths can count from it."""
+        self._refresh_save_card()
+        if SaveCount(self._database, game_id).offer_counting():
+            self._note("Found this game's own death count in its save. New deaths can count "
+                       "from it by themselves.", "save", "Show Me", self._show_save_card)
+
+    def _show_save_card(self) -> None:
+        self._go_to(_PAGE_DETECTION)
+        self._show_more_detection(True)  # the save's card is in there
+
+    def _on_save_count_lost(self, _game_id: int) -> None:
+        self._configure_detection()
+        self._refresh_save_card()
+        self._note("The death count in the game's save can't be found any more, so deaths "
+                   "don't count from it. Your earlier way of counting is back.", "save",
+                   "Detection", self._show_save_card)
 
     def _on_save_picked(self, index: int) -> None:
         path = self._save_combo.itemData(index) or ""
@@ -1866,7 +1875,7 @@ class MainWindow(QMainWindow):
         phone_intro = QLabel(
             "Your controller talks to the console, so the PC's hotkeys can't hear it. "
             "Switch this on and open the link on your phone (same Wi-Fi): big +1, Undo, "
-            "boss and timer buttons, no app to install."
+            "and boss buttons, no app to install."
         )
         phone_intro.setObjectName("Muted")
         phone_intro.setWordWrap(True)
@@ -1911,7 +1920,7 @@ class MainWindow(QMainWindow):
             "Show the game on this PC, then pick its window below: <b>PS Remote Play</b>, "
             "the <b>Xbox app</b>, your capture card's app (e.g. Elgato 4K Capture Utility), "
             "or in <b>OBS</b>: right-click the capture card source → Windowed Projector. "
-            "Deaths, boss kills and timer pauses are then read from that window."
+            "Deaths and boss kills are then read from that window."
         )
         capture_intro.setObjectName("Muted")
         capture_intro.setWordWrap(True)
@@ -2163,9 +2172,8 @@ class MainWindow(QMainWindow):
             self._run_action(action)
 
     def _run_action(self, action: str) -> None:
-        """A key, controller combo or phone button: run it if its feature is on."""
-        if Controls(self._prefs).allowed(action):
-            self._action_handlers[action]()
+        """A key, controller combo or phone button."""
+        self._action_handlers[action]()
 
     # Page switching and refresh --------------------------------------
     def _show_page(self, index: int) -> None:
@@ -2177,66 +2185,28 @@ class MainWindow(QMainWindow):
         self._nav_buttons[index].setChecked(True)
         self._page_badge.setText(_PAGE_NAMES[index])
 
-    def _apply_edition(self) -> None:
-        """
-        The installer's choice (everything, death counter only, speedrun timer
-        only), applied once: changing the features in Settings afterwards sticks,
-        silent updates write the same choice again.
-        """
-        path = edition_file()
-        try:
-            edition = path.read_text(encoding="utf-8").strip() if path is not None else ""
-        except OSError:
-            return
-        if edition not in EDITIONS:
-            return
-        if self._prefs.get(SETTING_EDITION_APPLIED) == edition:
-            return
-        for key, value in EDITIONS[edition].items():
-            self._prefs.set(key, value)
-        self._prefs.set(SETTING_EDITION_APPLIED, edition)
-        logger.info("Installed as %r: features set to match", edition)
-
     def _feature_on(self, key: str) -> bool:
         return self._prefs.get(key)
 
     def _show_feature_pages(self, states: dict[str, bool]) -> None:
         """Sidebar entries for the features ticked (live while ticking in Settings)."""
-        counter = states.get(SETTING_FEATURE_COUNTER, True)
-        for key, index in ((SETTING_FEATURE_TIMER, _PAGE_TIMER),
-                           (SETTING_FEATURE_STATS, _PAGE_STATS),
+        for key, index in ((SETTING_FEATURE_STATS, _PAGE_STATS),
                            (SETTING_FEATURE_CONSOLE, _PAGE_CONSOLE)):
             self._nav_buttons[index].setVisible(states.get(key, True))
-        # A speedrun timer only: no death counter pages, overlay or mini mode.
-        for index in (_PAGE_HOME, _PAGE_COUNTER):
-            self._nav_buttons[index].setVisible(counter)
-        if not counter:
-            self._nav_buttons[_PAGE_STATS].setVisible(False)
-        self._overlay_nav.setVisible(counter)
-        self._mini_nav.setVisible(counter and states.get(SETTING_FEATURE_MINI, True))
+        self._mini_nav.setVisible(states.get(SETTING_FEATURE_MINI, True))
 
     def _apply_features(self) -> None:
-        """Show what's switched on; hide what's off, free its keys, stop its work."""
+        """Show what's switched on; hide what's off and stop its work."""
         if not hasattr(self, "_mini_nav"):
             return
-        timer = self._feature_on(SETTING_FEATURE_TIMER)
-        counter = self._feature_on(SETTING_FEATURE_COUNTER)
         console = self._feature_on(SETTING_FEATURE_CONSOLE)
-        mini = self._feature_on(SETTING_FEATURE_MINI) and counter
+        mini = self._feature_on(SETTING_FEATURE_MINI)
         states = {key: self._feature_on(key) for key, _label, _tip in FEATURES}
         self._show_feature_pages(states)
         if not self._nav_buttons[self._pages.currentIndex()].isVisibleTo(self):
-            self._show_page(_PAGE_HOME if counter else _PAGE_TIMER)
-        for key, actions in self._tray_feature_actions.items():
-            for action in actions:
-                action.setVisible(self._feature_on(key))
-        if not counter and self._overlay_active():
-            self._turn_overlay_off()
-        if not timer:
-            self._timer_window.hide()
-            source = self._prefs.get(SETTING_OVERLAY_COUNTER_SOURCE)
-            if source == "run":  # nothing to count without the timer
-                self._prefs.set(SETTING_OVERLAY_COUNTER_SOURCE, "total")
+            self._show_page(_PAGE_HOME)
+        if self._tray_mini_action is not None:
+            self._tray_mini_action.setVisible(mini)
         if not mini and self._mini.isVisible():
             self._exit_mini_mode()
         if not console and self._phone_remote.running:
@@ -2244,7 +2214,7 @@ class MainWindow(QMainWindow):
             self._set_phone_ui()
         elif (console and not self._phone_remote.running
               and self._prefs.get(SETTING_PHONE_REMOTE)
-              and hasattr(self, "_autosave_timer")):  # not during startup: it starts then
+              and hasattr(self, "_progress_timer")):  # not during startup: it starts then
             self._set_phone_remote(True)
 
     def _on_settings_saved(self, before: dict[str, str]) -> None:
@@ -2305,6 +2275,7 @@ class MainWindow(QMainWindow):
             self._settings.settings_changed.connect(self._on_settings_changed)
             self._settings.preview_changed.connect(self._preview_appearance)
             self._settings.saved.connect(self._on_settings_saved)
+            self._settings.effect_requested.connect(self._overlay.play_effect)
             self._settings.features_previewed.connect(self._show_feature_pages)
             self._settings_host.layout().addWidget(self._settings)
         return self._settings
@@ -2326,10 +2297,6 @@ class MainWindow(QMainWindow):
             settings = self._ensure_settings()
             if not settings.has_changes():
                 settings.reload_if_changed()  # e.g. changed from the overlay's menu meanwhile
-        if index == _PAGE_TIMER:
-            self._refresh_timer_page()
-        else:
-            self._page_timer.stop()
         if index == _PAGE_HOME:
             self._refresh_home()
         elif index == _PAGE_STATS:
@@ -2338,48 +2305,6 @@ class MainWindow(QMainWindow):
             self._refresh_detection_page()
         elif index == _PAGE_CONSOLE:
             self._refresh_console_page()
-
-    def _refresh_timer_page(self) -> None:
-        """Mirror the timer onto its page (ticks only while the page can be seen)."""
-        if self._pages.currentIndex() != _PAGE_TIMER:
-            self._page_timer.stop()
-            return
-        controller = self._speedrun
-        if controller is None or controller.game_id is None:
-            self._timer_page_time.setText("0:00.00")
-            self._timer_page_split.setText("SELECT A GAME")
-            self._timer_page_info.setText("")
-            self._page_timer.stop()
-            return
-        view = controller.view(max_rows=len(controller.timer.split_names))
-        style = f"color: {color};" if (color := _TIMER_STATUS_COLORS.get(view.time_status)) else ""
-        if style != self._timer_page_time.styleSheet():  # restyling 20 times a second costs 4x
-            self._timer_page_time.setStyleSheet(style)
-        self._timer_page_time.setText(view.time)
-        current = next((r.name for r in view.rows if r.current), "")
-        if view.state == IDLE:
-            first = controller.timer.split_names[0]
-            self._timer_page_split.setText(f"READY  ·  FIRST SPLIT: {first.upper()}")
-        elif view.state == FINISHED:
-            self._timer_page_split.setText("FINISHED")
-        else:
-            self._timer_page_split.setText(f"NOW: {current.upper()}" if current else "")
-        info = [part for part in (view.paused_reason, view.other_time) if part]
-        if view.previous_segment:
-            info.append(f"Previous segment {view.previous_segment}")
-        info.append(f"vs {view.comparison}")
-        self._timer_page_info.setText("   ·   ".join(info))
-        self._timer_tiles["pb"].set_value(view.pb)
-        self._timer_tiles["sob"].set_value(view.sum_of_best)
-        self._timer_tiles["attempts"].set_value(str(view.attempts))
-        self._timer_tiles["deaths"].set_value(str(view.deaths))
-        if not self.isVisible() or self.isMinimized():  # e.g. in the tray mid-run
-            self._page_timer.stop()  # showing the window again restarts it
-            return
-        # Fast while the clock moves, slow otherwise (to catch hotkeys and auto-pause).
-        interval = 50 if view.state == RUNNING else 500
-        if not self._page_timer.isActive() or self._page_timer.interval() != interval:
-            self._page_timer.start(interval)
 
     def _refresh_stats_page(self) -> None:
         game_id = self._counter_manager.current_game_id
@@ -2407,9 +2332,7 @@ class MainWindow(QMainWindow):
         if totals:
             worst = max(totals, key=lambda row: row["total"])
             tiles["worst"].set_value(f"{worst['total']}", tooltip=worst["name"])
-            name = worst["name"].upper()
-            name = name if len(name) <= 22 else name[:21].rstrip() + "…"
-            tiles["worst"].caption.setText(f"MOST DEATHS: {name}")
+            tiles["worst"].caption.setText(f"MOST DEATHS: {worst['name'].upper()}")
         else:
             tiles["worst"].set_value("–")
             tiles["worst"].caption.setText("MOST DEATHS ON")
@@ -2431,14 +2354,12 @@ class MainWindow(QMainWindow):
 
     def _refresh_detection_page(self) -> None:
         game_id = self._counter_manager.current_game_id
-        self._watch_card.setVisible(game_id is not None)
-        self._counting_card.setVisible(game_id is not None)
+        self._detect_actions.setVisible(game_id is not None)
+        self._detect_page_info.setVisible(game_id is not None)
+        self._detect_more.setVisible(game_id is not None and self._detect_more_btn.isChecked())
         self._refresh_save_card()  # hidden without a game; saves found since are listed
+        self._refresh_detection_step()
         if game_id is None:
-            self._detect_page_info.setText(
-                "Add a game first: in the game list on the Death Counter page, choose "
-                "<b>+ Add game from .exe…</b> or <b>+ Add game without .exe…</b>"
-            )
             return
         if not self._watch_display_combo.count():  # listing displays takes a moment
             for number, label in list_displays():
@@ -2464,8 +2385,8 @@ class MainWindow(QMainWindow):
                 f"Watching {Path(setup.exe_path).name}. If it keeps saying "
                 "\"Waiting for … to start\" while you play, choose A whole display."
                 if has_exe
-                else "Pick the game's .exe. Microsoft Store / Game Pass game? Start it and "
-                "use Pick a Running Game. Or choose A whole display."
+                else "Easiest: start the game and use Pick a Running Game. Or pick its .exe, "
+                "or choose A whole display."
             )
         mode = setup.mode
         self._threshold_slider.blockSignals(True)
@@ -2475,41 +2396,84 @@ class MainWindow(QMainWindow):
         exe = Path(setup.exe_path).name if setup.exe_path else "not set"
         watched = f"Display {display} (no .exe)" if display else exe
         counts = {kind: setup.screen_count(kind)
-                  for kind in (SCREEN_DEATH, SCREEN_VICTORY, SCREEN_PAUSE)}
+                  for kind in (SCREEN_DEATH, SCREEN_VICTORY)}
+        method = "Save file" if setup.counts_from_save else _MODE_NAMES.get(mode, mode)
         self._detect_page_info.setText(
-            f"{self._detection_next_step(game_id, mode, counts[SCREEN_DEATH])}"
-            f"<b>Method:</b> {_MODE_NAMES.get(mode, mode)} &nbsp; · &nbsp; "
+            f"<b>Method:</b> {method}"
+            " &nbsp; · &nbsp; "
             f"<b>Watching:</b> {watched}<br>"
             f"<b>Saved screens:</b> death {counts[SCREEN_DEATH]} · "
-            f"boss victory {counts[SCREEN_VICTORY]} · pause/loading {counts[SCREEN_PAUSE]}"
+            f"boss victory {counts[SCREEN_VICTORY]}"
         )
 
-    def _detection_next_step(self, game_id: int, mode: str, death_screens: int) -> str:
-        """Setting up auto-detect, in three steps: which one is next (a line of HTML)."""
-        source = self._detection(game_id).has_source
+    def _refresh_detection_step(self) -> None:
+        text, label, icon_name, action = self._detection_next_step(
+            self._counter_manager.current_game_id)
+        self._detect_step.setText(text)
+        self._detect_step.setVisible(bool(text))
+        self._detect_step_btn.setVisible(bool(label))
+        if label:
+            self._detect_step_btn.setText(f" {label}")
+            icons.set_icon(self._detect_step_btn, icon_name, icons.ACCENT, size=16)
+            self._detect_step_action = action
+        # The same button twice only makes people wonder which one is right.
+        self._capture_btn.setVisible(label != "Capture Screen")
+
+    def _detection_next_step(
+            self, game_id: int | None) -> tuple[str, str, str, Callable[[], object]]:
+        """
+        What to do next so deaths count by themselves: a line of HTML, and the
+        button that does it as (label, icon, action). No label: nothing to do.
+        No line either while detection fails: the status above says what to do.
+        """
+        if game_id is None:
+            return ("<b>Start here:</b> add the game you're playing.",
+                    "Add a Game…", "plus", self._open_add_game_wizard)
+        setup = self._detection(game_id)
+        readiness, method = setup.readiness, setup.death_method
         calibrate = self._prefs.get(SETTING_HOTKEY_CALIBRATE).upper()
         undo = self._prefs.get(SETTING_HOTKEY_UNDO).upper()
-        reads_itself = mode in (DETECTION_MODE_SOULS, DETECTION_MODE_LOG, DETECTION_MODE_HEALTH)
-        if not source and mode != DETECTION_MODE_LOG:
-            step = ("Step 1 of 3: tell it what to watch. Pick the game's .exe below, or "
-                    "choose A whole display.")
-        elif not death_screens and not reads_itself:
-            step = (f"Step 2 of 3: teach it your death screen. In the game, when the death "
-                    f"screen shows, press <b>{calibrate}</b> and drag a box around the death "
-                    "text. Or click Set Up Detection.")
-        elif mode == DETECTION_MODE_OFF:
-            step = "Last step: turn it on with Set Up Detection."
-        else:
-            step = (f"Step 3 of 3: ready. Die once: the count goes up by itself "
-                    f"(<b>{undo}</b> takes back a wrong one).")
-        number, _colon, rest = step.partition(":")
-        return f"<b>{number}:</b>{rest}<br>"
+        open_setup = ("Set Up Detection…", "wand-sparkles", self._open_auto_detect_window)
+        nothing = ("", "", lambda: None)
+        if setup.counts_from_save:
+            return ("<b>Ready:</b> die once. The count goes up by itself when the game saves, "
+                    "usually as you come back to life.", *nothing)
+        if method == DEATH_SAVE:
+            return ("<b>Reading the game's save:</b> its death total is under More Options.",
+                    "Show It", "save", lambda: self._show_more_detection(True))
+        if readiness == NEEDS_LOG:
+            return ("<b>Next:</b> choose the game's log file and the text it writes when "
+                    "you die.", *open_setup)
+        if readiness == NEEDS_SOURCE or (readiness == NEEDS_METHOD and not setup.has_source):
+            return ("<b>Step 1 of 3:</b> show it your game. Start the game, then pick it from "
+                    "the list.", "Pick Your Game…", "app-window",
+                    lambda: self._pick_running_game_exe(game_id))
+        if readiness == NEEDS_HEALTH_BAR:
+            return (f"<b>Step 2 of 3:</b> show it your health bar. In the game, at full "
+                    f"health, press <b>{calibrate}</b> and drag a box around the bar.",
+                    *open_setup)
+        if readiness == NEEDS_METHOD and not setup.screen_count():
+            return (f"<b>You count with a key:</b> press <b>{self._increment_key()}</b> when you "
+                    "die. Want it to count by itself?",
+                    "Count Automatically…", "wand-sparkles", self._open_death_method_dialog)
+        if readiness == NEEDS_METHOD:
+            return ("<b>Last step:</b> auto-detect is off for this game. Turn it on.",
+                    "Turn On", "scan-eye", lambda: self._apply_death_method(game_id, DEATH_SCREEN))
+        if readiness == NEEDS_DEATH_SCREEN:
+            return (f"<b>Step 2 of 3:</b> show it your death screen. When you die, press "
+                    f"<b>{calibrate}</b> and drag a box around the death text. Too late? Pick "
+                    "it from the last few seconds:",
+                    "Capture Screen", "camera", self._open_death_screen_dialog)
+        if self._detect_status_label.status.kind == FAILED:
+            return ("", *nothing)
+        return (f"<b>All set:</b> die once and the count goes up by itself. <b>{undo}</b> takes "
+                "back a wrong one.", *nothing)
 
     # ----------------------------------------------------------------
     # System tray
     # ----------------------------------------------------------------
     def _build_tray(self) -> None:
-        self._tray_feature_actions: dict[str, tuple[QAction, ...]] = {}
+        self._tray_mini_action: QAction | None = None
         self._tray: QSystemTrayIcon | None = None
         self._tray_overlay_action: QAction | None = None
         self._click_through_action: QAction | None = None
@@ -2535,17 +2499,9 @@ class MainWindow(QMainWindow):
         pause_action = menu.addAction("Pause / Resume Auto-detect")
         pause_action.triggered.connect(self._toggle_detection_pause)
         menu.addSeparator()
-        split_action = menu.addAction("Timer: Start / Split")
-        split_action.triggered.connect(lambda: self._timer_action("split"))
-        timer_window_action = menu.addAction("Show / Hide Timer Window")
-        timer_window_action.triggered.connect(self._toggle_timer_window)
         mini_action = menu.addAction("Mini Mode")
         mini_action.triggered.connect(self._toggle_mini_mode)
-        self._tray_feature_actions = {
-            SETTING_FEATURE_TIMER: (split_action, timer_window_action),
-            SETTING_FEATURE_MINI: (mini_action,),
-            SETTING_FEATURE_COUNTER: (plus_action, minus_action, undo_action, defeated_action),
-        }
+        self._tray_mini_action = mini_action
         menu.addSeparator()
         overlay_action = menu.addAction("Overlay")
         overlay_action.setCheckable(True)
@@ -2597,16 +2553,10 @@ class MainWindow(QMainWindow):
             for action, _label, setting_key, _default in CONTROL_ACTIONS
         }
 
-    def _sync_run_hotkeys(self) -> None:
-        """Register the run-only timer keys while a run is going (or just finished)."""
-        active = self._current_run.going()
-        if active != self._run_keys_active:
-            self._run_keys_active = active
-            self._hotkey_manager.update_bindings(**self._registered_bindings())
-
-    def _registered_bindings(self) -> dict[str, str]:
-        """The keyboard combos to register now (see :class:`Controls`)."""
-        return Controls(self._prefs).keys(self._run_keys_active)
+    def _pad_bindings(self) -> dict[str, str]:
+        """Controller combos from settings, keyed by action ("" = unbound)."""
+        return {action: self._prefs.get(pad_setting(action))
+                for action, _label, _key, _default in CONTROL_ACTIONS}
 
     def _update_hotkey_labels(self, bindings: dict[str, str], pads: dict[str, str]) -> None:
         """Keyboard key on each button; keyboard + controller bindings in its tooltip."""
@@ -2646,12 +2596,6 @@ class MainWindow(QMainWindow):
         self._defeated_btn.setToolTip(
             tooltip("boss_defeated", "Boss defeated: mark it beaten and move to the next boss")
         )
-        for action, button in self._timer_buttons.items():
-            button.set_key(key(f"timer_{action}"))
-            what = _TIMER_BUTTONS[action][0]
-            if f"timer_{action}" in RUN_ONLY_ACTIONS:
-                what += "\nThe key works in-game while a run is going."
-            button.setToolTip(tooltip(f"timer_{action}", what))
 
     def _setup_hotkeys(self) -> None:
         self._action_handlers = {
@@ -2664,21 +2608,16 @@ class MainWindow(QMainWindow):
             "prev_boss": lambda: self._select_adjacent_boss(-1),
             "next_boss": lambda: self._select_adjacent_boss(+1),
             "boss_defeated": lambda: self._defeat_current_boss(detected=False),
-            "timer_split": lambda: self._timer_action("split"),
-            "timer_pause": lambda: self._timer_action("pause"),
-            "timer_reset": lambda: self._timer_action("reset"),
-            "timer_undo": lambda: self._timer_action("undo"),
-            "timer_skip": lambda: self._timer_action("skip"),
         }
         bindings = self._hotkey_bindings()
-        self._hotkey_manager = HotkeyManager(**self._registered_bindings(), parent=self)
+        self._hotkey_manager = HotkeyManager(**bindings, parent=self)
         self._hotkey_manager.action_triggered.connect(self._run_action)
         self._hotkey_manager.action_triggered.connect(self._note_key_received)
         self._hotkey_manager.registration_failed.connect(self._on_hotkeys_failed)
         self._hotkey_manager.registration_recovered.connect(self._on_hotkeys_recovered)
         self._hotkey_manager.start()
 
-        pads = Controls(self._prefs).pads()
+        pads = self._pad_bindings()
         self._gamepad_manager = GamepadManager(pads, parent=self)
         self._gamepad_manager.action_triggered.connect(self._run_action)
         self._gamepad_manager.start()
@@ -2721,10 +2660,10 @@ class MainWindow(QMainWindow):
             if button is not None:
                 button.mark_key_taken(taken)
 
-    def _note_detection_trouble(self, status: str) -> None:
-        """Auto-detect statuses worth keeping in the bell (the rest only show on the page)."""
-        if status.startswith(("Auto-detect stopped", "Screen capture blocked", "Capture of ")):
-            self._note(status, "scan-eye", "Detection", lambda: self._go_to(_PAGE_DETECTION))
+    def _note_detection_trouble(self, status: Status) -> None:
+        """A failure is worth keeping in the bell (the rest only shows on the page)."""
+        if status.kind == FAILED:
+            self._note(status.text, "scan-eye", "Detection", lambda: self._go_to(_PAGE_DETECTION))
 
     def _on_hotkeys_failed(self, failures: list) -> None:
         labels = {action: label for action, label, _key, _default in CONTROL_ACTIONS}
@@ -2753,13 +2692,15 @@ class MainWindow(QMainWindow):
     # Auto death detection
     # ----------------------------------------------------------------
     def _setup_death_watcher(self) -> None:
-        self._death_watcher.status_changed.connect(self._detect_status_label.setText)
+        self._death_watcher.status_changed.connect(self._detect_status_label.show_status)
         self._death_watcher.score_changed.connect(self._show_match_score)
         self._death_watcher.status_changed.connect(self._note_detection_trouble)
+        self._death_watcher.status_changed.connect(self._refresh_detection_step)
         self._death_watcher.death_detected.connect(self._on_death_detected)
-        self._death_watcher.activity_changed.connect(self._on_game_activity)
         self._death_watcher.boss_defeated.connect(self._on_boss_victory_detected)
-        self._log_watcher.status_changed.connect(self._detect_status_label.setText)
+        self._log_watcher.status_changed.connect(self._detect_status_label.show_status)
+        self._log_watcher.status_changed.connect(self._note_detection_trouble)
+        self._log_watcher.status_changed.connect(self._refresh_detection_step)
         self._log_watcher.death_detected.connect(self._on_death_detected)
         self._death_watcher.start()
         # Switch to a configured game automatically when its exe starts.
@@ -2783,7 +2724,7 @@ class MainWindow(QMainWindow):
         """Point the screen and log watchers at the current game's detection config."""
         game_id = self._counter_manager.current_game_id
         if game_id is None:
-            screen_config, log_config, status = None, None, "Auto-detect off"
+            screen_config, log_config, status = None, None, AUTO_DETECT_OFF
             cooldown = DetectionSetup(self._database, -1).cooldown()
         else:
             setup = self._detection(game_id)
@@ -2793,7 +2734,6 @@ class MainWindow(QMainWindow):
                 paused=self._detection_paused,
                 can_capture=detection_available(),
                 boss_id=self._counter_manager.current_boss_id,
-                timer_watch=self._current_run.needs_watching(game_id),
             )
             if watch.ask_capture_permission:
                 request_capture_permission()  # macOS asks once for Screen Recording
@@ -2802,7 +2742,7 @@ class MainWindow(QMainWindow):
         self._death_watcher.configure(screen_config, cooldown_seconds=cooldown)
         self._log_watcher.configure(log_config)
         if status is not None:  # shown when neither watcher reports its own
-            self._detect_status_label.setText(status)
+            self._detect_status_label.show_status(status)
         if self._pages.currentIndex() == _PAGE_DETECTION:
             self._refresh_detection_page()
 
@@ -2813,7 +2753,7 @@ class MainWindow(QMainWindow):
     def _defeat_current_boss(self, detected: bool) -> None:
         """
         Mark the selected boss defeated (saving its deaths until victory), then
-        optionally split a running speedrun and select the next boss.
+        optionally select the next boss.
         """
         game_id = self._counter_manager.current_game_id
         boss_id = self._counter_manager.current_boss_id
@@ -2824,12 +2764,11 @@ class MainWindow(QMainWindow):
         boss = self._database.get_boss(boss_id)
         if boss is None or boss["defeated"]:
             return
+        self._counter_manager.save_waiting_now()  # they're part of its deaths until victory
         self._database.set_boss_defeated(boss_id, True)
         deaths = self._database.get_boss_deaths(boss_id)
         settings = self._prefs
 
-        split = self._current_run.split_on_boss_kill(game_id)
-        self._show_acted(split, "split")
 
         self._reload_bosses(game_id)  # show it beaten, still on this boss
         if settings.get(SETTING_BOSS_AUTO_ADVANCE):
@@ -2837,8 +2776,6 @@ class MainWindow(QMainWindow):
 
         plural = "" if deaths == 1 else "s"
         message = f"{boss['name']} defeated after {deaths} death{plural}!"
-        if split:
-            message += " Split recorded."
         self._detect_last_label.setText(
             message
             + (" Wrong? Unmark it in Games & Bosses on the Death Counter page."
@@ -2876,6 +2813,8 @@ class MainWindow(QMainWindow):
             running_exe_paths(list(games) + list(others)), games, others,
             self._counter_manager.current_game_id, frozenset(self._running_game_ids),
         )
+        if launch.switch_to is not None and self._counter_manager.waiting:
+            return  # its data file can't be closed yet: the next look switches
         if launch.switch_to is not None:
             self._switch_profile(launch.switch_to)
             if self._tray is not None:
@@ -2927,7 +2866,8 @@ class MainWindow(QMainWindow):
         if game_id != self._counter_manager.current_game_id:
             return  # game switched while the frame was being processed
         self._score_history.count(time.monotonic())
-        self._on_increment()
+        if not self._apply_counted("increment"):
+            return  # it said why; no sound or "auto-counted" for a death that wasn't
         self._death_feedback()
         undo_key = self._prefs.get(SETTING_HOTKEY_UNDO).upper()
         self._detect_last_label.setText(
@@ -2983,11 +2923,11 @@ class MainWindow(QMainWindow):
         def look():
             game_id = self._counter_manager.current_game_id
             setup = self._detection(game_id) if game_id is not None else None
-            status = self._detect_status_label.text()
+            status = self._detect_status_label.status
             taught = setup is not None and setup.mode == DETECTION_MODE_TEMPLATE
             return (check(setup, self._score_history, status, paused=self._detection_paused,
                           can_capture=detection_available()),
-                    status, setup.threshold if taught else None)
+                    status.text, setup.threshold if taught else None)
 
         dialog = CheckDetectionDialog(look, self._score_history, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -3000,6 +2940,25 @@ class MainWindow(QMainWindow):
             self._toggle_detection_pause()
         elif dialog.choice == ACTION_LOWER and dialog.finding.lower_to is not None:
             self._threshold_slider.setValue(round(dialog.finding.lower_to * 100))
+        elif dialog.choice == ACTION_MOMENT and dialog.moment is not None:
+            self._report_moment(dialog.moment)
+
+    def _on_moment_kept(self, moment: Moment) -> None:
+        if moment.game_id == self._counter_manager.current_game_id:
+            self._score_history.moments.add(moment)
+
+    def _report_moment(self, moment: Moment) -> None:
+        """The player says auto-detect was wrong here: a report with its picture."""
+        try:
+            preset = presets.export_preset(self._database, moment.game_id)
+        except presets.PresetError as exc:
+            logger.info("The report has no setup in it: %s", exc)
+            preset = None
+        dialog = DetectionReportDialog(
+            moment, self._game_combo.currentText(), self._detection(moment.game_id).mode,
+            preset, save_files.saves_folder(self._database.path).with_name("Reports"), self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.saved is not None:
+            self._toast.say(f"Report saved: {dialog.saved.name}", icon="save", seconds=8)
 
     def _open_death_screen_dialog(self) -> None:
         game_id = self._counter_manager.current_game_id
@@ -3016,7 +2975,7 @@ class MainWindow(QMainWindow):
             return
         self._save_death_template(game_id, dialog.template)
         if dialog.count_death:
-            self._on_increment()
+            self._apply_counted("increment")
 
     def _choose_running_game(self) -> RunningGameDialog | None:
         """
@@ -3057,12 +3016,14 @@ class MainWindow(QMainWindow):
         """Set a game up for the way its deaths show, and open the next step."""
         setup = self._detection(game_id)
         setup.apply_method(method)
+        self._configure_save_watcher()  # another method: the save stops counting
         if method == DEATH_KEYS:
             self._show_page(_PAGE_COUNTER)
             self._toast.say(f"Press {self._increment_key()} (or your controller button) "
                             "for each death", icon="keyboard", seconds=8)
         elif method == DEATH_SAVE:
             self._show_page(_PAGE_DETECTION)
+            self._show_more_detection(True)  # the save's card is in there
             self._choose_save_file()
         elif method in (DEATH_HEALTH, DEATH_LOG):
             self._show_page(_PAGE_DETECTION)
@@ -3226,8 +3187,7 @@ class MainWindow(QMainWindow):
         self._detection(game_id).set_exe(str(Path(path)))
 
     def _window_places(self) -> dict:
-        return {self._overlay: SETTING_OVERLAY_GEOMETRY,
-                self._timer_window: SETTING_TIMER_GEOMETRY}
+        return {self._overlay: SETTING_OVERLAY_GEOMETRY}
 
     def _place_window(self, window, saved: str) -> None:
         """
@@ -3263,15 +3223,10 @@ class MainWindow(QMainWindow):
 
     def _apply_saved_settings(self) -> None:
         """Startup and profile switch: the look, plus where the windows were."""
-        self._apply_edition()
         self._apply_features()
         settings = self._prefs
+        looks.start(settings)
         self._apply_appearance(settings)
-        self._place_window(self._timer_window, settings.get(SETTING_TIMER_GEOMETRY))
-        self._timer_window.setVisible(
-            settings.get(SETTING_TIMER_VISIBLE)
-            and settings.get(SETTING_FEATURE_TIMER)
-        )
         self._place_window(self._overlay, settings.get(SETTING_OVERLAY_GEOMETRY))
         # On, behind the windows, or off, as this profile left it: shown a tick
         # later, once the window is placed; off at once.
@@ -3318,7 +3273,6 @@ class MainWindow(QMainWindow):
         self._refresh_artwork(settings)
         self._overlay.apply_display_settings(settings)
         self._push_stream_state()
-        self._timer_window.apply_display_settings(settings)
         self._mini.apply_display_settings(settings)
         self._overlay_state.apply_flags(settings)
         self._overlay.set_locked(settings.get(SETTING_OVERLAY_LOCKED))
@@ -3499,9 +3453,6 @@ class MainWindow(QMainWindow):
                 "undo",
                 "calibrate",
                 "toggle_overlay",
-                "timer_split",
-                "timer_pause",
-                "timer_reset",
             )
         }
 
@@ -3559,7 +3510,6 @@ class MainWindow(QMainWindow):
             ACTION_COUNTER: _PAGE_COUNTER,
             ACTION_DETECTION: _PAGE_DETECTION,
             ACTION_CONSOLE: _PAGE_CONSOLE,
-            ACTION_TIMER: _PAGE_TIMER,
         }
         if action == ACTION_ADD_EXE:
             self._open_add_game_wizard()
@@ -3596,21 +3546,11 @@ class MainWindow(QMainWindow):
         """Which Quick Start steps the player has done (cheap: a few small queries)."""
         db = self._database
         game_id = self._counter_manager.current_game_id
-        detect = False
-        if game_id is not None:
-            setup = self._detection(game_id)
-            mode, source = setup.mode, setup.has_source
-            if mode == DETECTION_MODE_LOG:
-                detect = True
-            elif mode == DETECTION_MODE_TEMPLATE:
-                detect = source and bool(setup.screen_count(SCREEN_DEATH))
-            elif mode != DETECTION_MODE_OFF:
-                detect = source
         return {
             "game": game_id is not None or bool(db.get_games()),
             "death": db.get_total_deaths() > 0,
             "bosses": game_id is not None and self._boss_combo.count() > 1,
-            "detect": detect,
+            "detect": game_id is not None and self._detection(game_id).readiness == READY,
             "stream": self._overlay.isVisible()
             or self._prefs.get(SETTING_OVERLAY_EVER_SHOWN)
             or self._prefs.get(SETTING_DEATHS_TXT_ENABLED),
@@ -3959,6 +3899,10 @@ class MainWindow(QMainWindow):
             self._rebuild_profile_menu()  # back on the game being played
             self._show_add_game_menu(self._profile_combo)
             return
+        if name == _DELETE_PROFILE_SENTINEL:
+            self._rebuild_profile_menu()
+            self._delete_profile()
+            return
         if name != self._profile_manager.active_profile:
             self._switch_profile(name)
 
@@ -3968,6 +3912,7 @@ class MainWindow(QMainWindow):
         already its own) and the app switches to it. Returns the game's id in
         the profile now open.
         """
+        self._counter_manager.save_waiting_now()  # before their game moves away
         moved = self._profiles.give_own_profile(self._database)
         if not moved:
             return game_id
@@ -3976,11 +3921,10 @@ class MainWindow(QMainWindow):
         if target is None:
             self._reload_games()
             return game_id
-        session_start, run = self._in_progress(game_id)
+        session_start = self._session_start(game_id)
         self._switch_profile(target)
         new_id = int(self._prefs.get(SETTING_LAST_GAME_ID) or game_id)
-        self._prefs.set(SETTING_TIMER_AUTOSAVE, "")  # carried on right here
-        self._carry_on(new_id, session_start, run)
+        self._carry_on(new_id, session_start)
         self._toast.say(f"{target} has its own profile now (top right)", icon="users")
         return new_id
 
@@ -3993,31 +3937,25 @@ class MainWindow(QMainWindow):
             self._update_window_title()
             self._rebuild_profile_menu()
 
-    def _in_progress(self, game_id: int) -> tuple[str | None, dict | None]:
-        """The session start and speedrun run in progress for this game, to carry on."""
-        session_start = (
+    def _session_start(self, game_id: int) -> str | None:
+        """When this game's session in progress started, to carry it on."""
+        return (
             self._profiles.session_start(
                 self._database, game_id, self._session_manager.current_session_id)
             if self._counter_manager.current_game_id == game_id else None
         )
-        return session_start, self._current_run.snapshot_of(game_id)
 
-    def _carry_on(self, game_id: int, session_start: str | None, run: dict | None) -> None:
-        """In the game's new profile: the same session and run as before the move."""
+    def _carry_on(self, game_id: int, session_start: str | None) -> None:
+        """In the game's new profile: the same session as before the move."""
         if session_start is not None:
             session_id = self._profiles.session_started_at(self._database, game_id, session_start)
             if session_id is not None:
                 self._session_manager.continue_session(game_id, session_id)
                 self._refresh_counters()
-        if run is not None:
-            try:
-                self._resume_recovered_run(game_id, SpeedrunTimer.restore(run))
-            except (ValueError, KeyError, TypeError):
-                logger.warning("The run in progress couldn't be carried over")
 
     def _open_profile(self) -> None:
         """The active profile's database, sessions, counter and statistics."""
-        opened = self._profiles.open(self._run_deaths)
+        opened = self._profiles.open()
         self._database = opened.database
         self._session_manager = opened.sessions
         self._counter_manager = opened.counter
@@ -4025,26 +3963,26 @@ class MainWindow(QMainWindow):
         self._prefs = opened.settings  # the player's settings (self._settings is its page)
         if hasattr(self, "_overlay_state"):  # made with the overlay, after the first profile
             self._overlay_state.settings = opened.settings
-        self._current_run = CurrentRun(opened.database, opened.settings)
-        self._saved_progress = SavedProgress(opened.database, opened.sessions, self._current_run)
+        self._saved_progress = SavedProgress(opened.database, opened.sessions)
         opened.database.detection_listeners.append(self._on_detection_changed)
         if Database.damaged:
             QTimer.singleShot(500, self, self._tell_damaged_files)  # once the window shows
 
-    @property
-    def _speedrun(self) -> SpeedrunController | None:
-        """The run's timer controller (None before a game's timer is loaded)."""
-        return self._current_run.controller
-
     def _switch_profile(self, name: str) -> None:
         if name == self._profile_manager.active_profile:
             return
+        try:
+            self._counter_manager.save_waiting_now()
+        except sqlite3.Error:
+            self._rebuild_profile_menu()  # back on the game being played
+            self._toast.say("Couldn't switch: some deaths aren't saved yet. Try again soon",
+                            icon="save")
+            raise  # nothing was closed; the caller mustn't go on as if it had switched
         self._toast.hide()  # its Undo belongs to the game being left
         # The player's settings (keys, look...) come along to the other profile.
         carried = game_profiles.shared_settings(self._database)
         # Persist current state, tear down, and rebuild on the new database.
         self._write_progress_autosave()
-        self._end_speedrun()
         self._prefs.set(SETTING_OVERLAY_GEOMETRY, self._overlay.geometry_string())
         self._session_manager.end_current_session()
         self._database.close()
@@ -4096,29 +4034,30 @@ class MainWindow(QMainWindow):
                 "There's no profile to delete. The Default profile can't be deleted.",
             )
             return
+        active = self._profile_manager.active_profile
         name, ok = QInputDialog.getItem(
-            self, "Delete Profile", "Profile to delete:", candidates, 0, False
+            self, "Delete Profile", "Profile to delete:", candidates,
+            candidates.index(active) if active in candidates else 0, False,
         )
-        if not ok:
+        if not ok or not self._confirm(
+                "Delete Profile",
+                f"Delete the profile '{name}' with all its games, bosses and deaths?\n\n"
+                "A copy is saved first in the Saved Progress folder, so Load Save can "
+                "bring its deaths back.", "Delete Profile"):
             return
-        confirm = QMessageBox.warning(
-            self,
-            "Delete Profile",
-            f"Delete profile '{name}' with all its games, deaths and settings? "
-            "This can't be undone.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if confirm != QMessageBox.StandardButton.Yes:
-            return
-        switching_away = name == self._profile_manager.active_profile
-        if switching_away:
+        if name == active:
             self._switch_profile(DEFAULT_PROFILE_NAME)
         try:
-            self._profiles.delete(name)
-        except ValueError as exc:
-            QMessageBox.warning(self, "Couldn't Delete Profile", str(exc))
+            copy = self._profiles.delete(name)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Couldn't Delete Profile",
+                                f"Nothing was deleted: {exc}")
+            return
         self._rebuild_profile_menu()
+        if copy:
+            self._note(f"Profile deleted: {name}. A copy is in Saved Progress (Load Save "
+                       "brings it back).", "trash-2", "Open Folder", self._open_saves_folder)
+        self._toast.say(f"Profile deleted: {name}", icon="trash-2")
 
     # ----------------------------------------------------------------
     # Data loading
@@ -4155,7 +4094,7 @@ class MainWindow(QMainWindow):
             self._reload_bosses(None)
             self._refresh_counters()
             self._configure_detection()
-            self._load_speedrun()  # drops a run of a game that was just deleted
+            self._configure_save_watcher()  # or it keeps the last game's, in a closed profile
             self._first_game_btn.show()
             self._show_has_game(False)
 
@@ -4222,12 +4161,15 @@ class MainWindow(QMainWindow):
         game_id = self._game_combo.itemData(index)
         game_name = self._game_combo.itemText(index) if index >= 0 else None
         self._counter_manager.set_current_game(game_id, game_name)
+        if looks.wear_for_game(self._prefs, game_id):
+            self._overlay.apply_display_settings(self._prefs)
+            if self._settings is not None and not self._settings.has_changes():
+                self._settings.reload_if_changed()
         self._reload_bosses(game_id)
         self._refresh_counters()
         self._detect_last_label.setText("")
         self._configure_detection()
         self._configure_save_watcher()
-        self._load_speedrun()
         self._refresh_artwork()
 
     def _on_boss_changed(self, index: int) -> None:
@@ -4246,7 +4188,8 @@ class MainWindow(QMainWindow):
     # Counter actions
     # ----------------------------------------------------------------
     def _on_increment(self) -> None:
-        self._apply_counted("increment")
+        if self._apply_counted("increment"):
+            self._death_watcher.keep_by_hand()  # auto-detect probably missed it
 
     def _on_decrement(self) -> None:
         self._apply_counted("decrement")
@@ -4254,17 +4197,18 @@ class MainWindow(QMainWindow):
     def _on_undo(self) -> None:
         self._apply_counted("undo")
 
-    def _apply_counted(self, action: str) -> None:
-        """Run a +1/-1/undo, show it, and pass the change on to a speedrun in progress."""
+    def _apply_counted(self, action: str) -> bool:
+        """Run a +1/-1/undo, and show it. Returns whether it changed anything."""
         if self._counter_manager.current_game_id is None:
             self._say_no_game()
-            return
+            return False
         try:
             counted = self._counter_manager.count(action)
         except sqlite3.Error:  # logged; not shown as counted, because it wasn't
-            self._toast.say("Couldn't save that. Try again, or restart the app", icon="save")
-            return
-        snapshot = counted.snapshot
+            self._toast.say(
+                "Couldn't undo that, try again" if action == "undo"
+                else "Couldn't save that. Try again, or restart the app", icon="save")
+            return False
         if not counted.changed:
             reason = counted.reason
             now = time.monotonic()
@@ -4272,17 +4216,30 @@ class MainWindow(QMainWindow):
             if last[0] != reason or now - last[1] >= 3:  # not again while keys are mashed
                 self._notify(reason, 3000)
             self._no_change_at = (reason, now)
-            return
+            return False
         self._bump_counter(up=counted.total_change > 0)
         if not self.isActiveWindow() and self._prefs.get(SETTING_DETECT_FLASH):
             self._overlay.flash()  # a key pressed in the game: proof it counted
-        if self._current_run.going():
-            self._current_run.add_deaths(
-                self._counter_manager.current_game_id, counted.session_change
-            )
-            self._timer_window.refresh()
-            snapshot = self._counter_manager.get_snapshot()  # the run's count moved too
-        self._apply_snapshot(snapshot)
+        self._apply_snapshot(counted.snapshot)
+        if self._counter_manager.waiting and not self._waiting_timer.isActive():
+            self._waiting_since: float | None = time.monotonic()  # None: the bell has a note
+            self._waiting_timer.start()
+            self._toast.say("Counted. It will be saved in a moment", icon="save")
+        return True
+
+    def _save_waiting_deaths(self) -> None:
+        """Once a second while a counted death isn't in the data file yet."""
+        if self._counter_manager.save_waiting():
+            self._waiting_timer.stop()
+            self._refresh_counters()  # the statistics and the save file get them too
+        elif self._waiting_since is not None and time.monotonic() - self._waiting_since >= 30:
+            self._waiting_since = None
+            self._note(f"{self._waiting_text()} yet. Another program may be using the data "
+                       "file; DUDC keeps trying.", "save")
+
+    def _waiting_text(self) -> str:
+        count = self._counter_manager.waiting
+        return "1 count isn't saved" if count == 1 else f"{count} counts aren't saved"
 
     def _bump_counter(self, up: bool) -> None:
         """The big numbers light up for a moment (bright for +1, muted for -1/undo)."""
@@ -4396,11 +4353,8 @@ class MainWindow(QMainWindow):
             ("total", "All-time deaths in this game"),
             ("session", "Deaths this session"),
             ("boss", "Deaths on this boss"),
-            ("run", "Deaths this run"),
             ("save", "In-game deaths (from the save file, experimental)"),
         ):
-            if value == "run" and not self._feature_on(SETTING_FEATURE_TIMER):
-                continue
             action = menu.addAction(text)
             action.setCheckable(True)
             action.setChecked(value == current)
@@ -4434,10 +4388,6 @@ class MainWindow(QMainWindow):
 
     def _refresh_counters(self) -> None:
         self._apply_snapshot(self._counter_manager.get_snapshot())
-
-    def _run_deaths(self, game_id: int) -> int:
-        """Deaths in ``game_id``'s speedrun in progress (0 when no run is going)."""
-        return self._current_run.deaths_in(game_id)
 
     def _apply_snapshot(self, snapshot: CounterSnapshot) -> None:
         self._save_watcher.note_deaths(snapshot.total_deaths)
@@ -4597,8 +4547,68 @@ class MainWindow(QMainWindow):
             seconds=6, icon="save",
         )
 
+    def _back_up_everything(self) -> None:
+        """Every profile, setting, look and picture in one file, for another PC."""
+        folder = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DocumentsLocation)
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Back Up Everything", str(Path(folder) / full_backup.file_name()),
+            full_backup.FILE_FILTER)
+        if not path:
+            return
+        try:
+            self._counter_manager.save_waiting_now()
+            self._write_progress_autosave()
+            with self._busy():
+                full_backup.back_up(self._profile_manager.saves_dir, Path(path))
+        except (OSError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Backup Failed", f"No backup was made: {exc}")
+            return
+        self._toast.show_message(
+            f"Everything backed up: {Path(path).name}", "Show",
+            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent))),
+            seconds=6, icon="download",
+        )
+
+    def _restore_everything(self) -> None:
+        """Checked and unpacked now, put in place at the next start (nothing is open then)."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Restore Everything", QStandardPaths.writableLocation(
+                QStandardPaths.StandardLocation.DocumentsLocation), full_backup.FILE_FILTER)
+        if not path or not self._confirm(
+                "Restore Everything",
+                f"Replace every game, death, setting, look and picture with those in "
+                f"{Path(path).name}?\n\nWhat you have now is backed up first, in the Saved "
+                "Progress folder. Only restore a backup you made yourself.\n\n"
+                f"{APP_SHORT_NAME} then closes. Open it again and everything is there.",
+                "Restore and Close"):
+            return
+        try:
+            self._counter_manager.save_waiting_now()
+            with self._busy():
+                full_backup.prepare_restore(Path(path), self._profile_manager.saves_dir)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Restore Failed", f"{exc}\n\nNothing was changed.")
+            return
+        self._quit_app(confirm=False)
+
+    def say_restored(self) -> None:
+        """The first start after Restore Everything."""
+        self._note("Your backup was restored. What you had before is in Saved Progress. "
+                   "If you use OBS, enter its password again.", "rotate-ccw",
+                   "Open Folder", self._open_saves_folder)
+        self._toast.say("Your backup was restored", icon="rotate-ccw")
+
+    @contextmanager
+    def _busy(self):
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            yield
+        finally:
+            QApplication.restoreOverrideCursor()
+
     def _load_save(self) -> None:
-        """Load a save (or an older backup) and resume its session and run."""
+        """Load a save (or an older backup) and resume its session."""
         folder = self._saved_progress.folder
         path, _ = QFileDialog.getOpenFileName(
             self, "Load Save", str(folder if folder.exists() else ""),
@@ -4633,8 +4643,13 @@ class MainWindow(QMainWindow):
     def _apply_save(self, data: dict, replace: bool) -> None:
         before = self._game_names()
         try:
+            self._counter_manager.save_waiting_now()  # loading can give games new ids
             loaded = self._saved_progress.load(
                 data, self._counter_manager.current_game_id, replace)
+        except sqlite3.Error:
+            QMessageBox.warning(self, "Load Failed", f"{self._waiting_text()} yet. Try again "
+                                "soon. Your own games are unchanged.")
+            return
         except LoadFailed as exc:
             QMessageBox.warning(self, "Load Failed", f"{exc} Your own games are unchanged.")
             self._reload_games()
@@ -4644,11 +4659,8 @@ class MainWindow(QMainWindow):
                 self, "Load Failed",
                 f"Couldn't save a copy of your data first, so nothing was loaded: {exc}")
             return
-        self._timer_window.set_controller(None)  # its run ended with the load
         self._follow_game(before, loaded.game_id)
         self._reload_games(select_game_id=loaded.game_id if loaded.resumed else None)
-        if loaded.run is not None:
-            self._resume_recovered_run(loaded.game_id, loaded.run)
         self._write_progress_autosave()
         if loaded.game_id is not None:
             self._own_profile(loaded.game_id)
@@ -4818,9 +4830,14 @@ class MainWindow(QMainWindow):
             self._hide_overlay_from_screen()  # ON for the stream, not in the player's way
         return url
 
+    def _overlay_bg_key(self) -> str:
+        """Which setting says what's behind the overlay: designs have their own."""
+        drawn = is_design(self._prefs.get(SETTING_OVERLAY_DESIGN))
+        return SETTING_OVERLAY_DESIGN_BG_MODE if drawn else SETTING_OVERLAY_BG_MODE
+
     def _show_overlay_for_obs(self) -> None:
         """Green-screen background (for OBS's Chroma Key) and make the overlay visible."""
-        self._prefs.set(SETTING_OVERLAY_BG_MODE, "chroma")
+        self._prefs.set(self._overlay_bg_key(), "chroma")
         self._apply_appearance(self._prefs)
         self._overlay.keep_on_screen()
         self._overlay.show()
@@ -4835,16 +4852,14 @@ class MainWindow(QMainWindow):
     def _on_settings_changed(self) -> None:
         self._apply_features()
         self._apply_appearance(self._prefs)
-        self._current_run.apply_options()
-        self._timer_window.set_controller(self._speedrun)
         self._configure_detection()
         self._on_settings_changed_hotkeys()
         self._refresh_counters()
 
     def _on_settings_changed_hotkeys(self) -> None:
         bindings = self._hotkey_bindings()
-        pads = Controls(self._prefs).pads()
-        self._hotkey_manager.update_bindings(**self._registered_bindings())
+        pads = self._pad_bindings()
+        self._hotkey_manager.update_bindings(**bindings)
         self._gamepad_manager.update_bindings(pads)
         self._update_hotkey_labels(bindings, pads)
 
@@ -4882,26 +4897,27 @@ class MainWindow(QMainWindow):
         choices(
             "Design",
             SETTING_OVERLAY_DESIGN,
-            tuple((value, label, True) for value, label in DESIGNS),
-            settings.get(SETTING_OVERLAY_DESIGN),
+            (*((value, label, True) for value, label in DESIGNS),
+             *((slot, looks.saved_name(slot).replace("&", "&&"), True)
+               for slot in looks.remembered(settings) if looks.saved_name(slot))),
+            looks.slot(settings),
         )
         choices(
             "Big Number Shows",
             SETTING_OVERLAY_COUNTER_SOURCE,
             (("total", "All-Time", True), ("session", "This Session", True),
              ("boss", "This Boss", True),
-             ("run", "This Speedrun Run", self._feature_on(SETTING_FEATURE_TIMER)),
              ("save", "In-Game (Save File, Experimental)", True)),
             settings.get(SETTING_OVERLAY_COUNTER_SOURCE),
         )
         has_image = bool(settings.get(SETTING_OVERLAY_BG_IMAGE))
         choices(
             "Background",
-            SETTING_OVERLAY_BG_MODE,
+            self._overlay_bg_key(),
             (("dark", "Card", True), ("chroma", "Green Screen (Chroma Key)", True),
              ("transparent", "Transparent", True),
              ("image", "Image" if has_image else "Image (choose one in Settings)", has_image)),
-            settings.get(SETTING_OVERLAY_BG_MODE),
+            settings.get(self._overlay_bg_key()),
         )
         try:
             size = int(settings.get(SETTING_OVERLAY_FONT_SIZE))
@@ -4915,14 +4931,19 @@ class MainWindow(QMainWindow):
             action.triggered.connect(
                 lambda _=False, v=new_size: self._set_overlay_setting(SETTING_OVERLAY_FONT_SIZE, v)
             )
+        show_menu = menu.addMenu("Show")
         menu.addSeparator()
         for key, label in (
+            (SETTING_OVERLAY_SHOW_GAME, "Game Name"),
+            (SETTING_OVERLAY_SHOW_BOSS, "Boss Name"),
             (SETTING_OVERLAY_SHOW_SKULL, "Skull Badge"),
+            (SETTING_OVERLAY_SHOW_CAPTION, "What It Counts"),
+            (SETTING_OVERLAY_SHOW_STATS, "Session • All-Time Line"),
             (SETTING_OVERLAY_LOCKED, "Lock Position"),
             (SETTING_OVERLAY_ALWAYS_ON_TOP, "Always on Top"),
             (SETTING_OVERLAY_CLICK_THROUGH, "Click-Through (off again: tray menu)"),
         ):
-            action = menu.addAction(label)
+            action = (show_menu if "_show_" in key else menu).addAction(label)
             action.setCheckable(True)
             on = settings.get(key)
             action.setChecked(on)
@@ -4941,7 +4962,10 @@ class MainWindow(QMainWindow):
         del self._menu_icons[self._menu_icons_before:]  # this menu is gone
 
     def _set_overlay_setting(self, key: str, value: object) -> None:
-        self._prefs.set(key, value)
+        if key == SETTING_OVERLAY_DESIGN:
+            looks.wear(self._prefs, str(value))
+        else:
+            self._prefs.set(key, value)
         self._apply_appearance(self._prefs)
         self._refresh_counters()  # "Big number shows" also changes this window
 
@@ -4954,30 +4978,6 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         dialog.exec()
-
-    # ----------------------------------------------------------------
-    # Speedrun timer
-    # ----------------------------------------------------------------
-    def _load_speedrun(self, force: bool = False) -> None:
-        """Point the timer at the selected game (a run that's going is kept, see CurrentRun)."""
-        game_id = self._counter_manager.current_game_id
-        if self._current_run.load(game_id, self._game_combo.currentText(), force):
-            self._timer_window.set_controller(self._speedrun)
-            self._sync_run_hotkeys()
-
-    def _end_speedrun(self) -> None:
-        """Save the attempt in progress (if any), e.g. before closing or switching."""
-        self._current_run.end()
-        self._timer_window.set_controller(None)
-
-    def _on_game_activity(self, game_id: int, activity: str) -> None:
-        """Auto-pause the speedrun timer from what the game is doing."""
-        if self._current_run.on_game_activity(game_id, activity):
-            self._notify(
-                "The game closed or crashed, so the timer is paused. "
-                "Resume it with the pause key when you're back in."
-            )
-        self._timer_window.refresh()
 
     def _note(self, text: str, icon: str = "info", label: str = "", action=None) -> None:
         """Keep a message in the notification bell (top bar)."""
@@ -5004,134 +5004,6 @@ class MainWindow(QMainWindow):
                 APP_BRAND, message, QSystemTrayIcon.MessageIcon.Information, msecs
             )
 
-    # Auto-save / crash recovery ------------------------------------------
-    def _autosave(self) -> None:
-        """Save a snapshot of the run in progress (cleared once it's stored)."""
-        self._current_run.autosave()
-
-    def _offer_run_recovery(self) -> None:
-        """After a crash, offer the run that was in progress back."""
-        recovery = self._current_run.recovery()
-        if recovery is None:
-            return
-        timer = recovery.timer
-        done = sum(1 for t in timer.split_times if t is not None)
-        pause_key = self._hotkey_bindings().get("timer_pause_key", "").upper() or "Pause"
-        box = QMessageBox(self)
-        box.setWindowTitle("Recover Run")
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setText(
-            f"A {recovery.game_name} run was still going when {APP_SHORT_NAME} last closed "
-            "unexpectedly.\n\n"
-            f"Time {format_time(timer.elapsed_ms())}   •   "
-            f"Split {done + 1 if timer.state != FINISHED else done}/{len(timer.split_names)}   •   "
-            f"Deaths {timer.deaths}\n\n"
-            f"Resume brings it back paused at that time; press {pause_key} to go on."
-        )
-        resume = box.addButton("Resume Run", QMessageBox.ButtonRole.AcceptRole)
-        keep = box.addButton("Save as Attempt", QMessageBox.ButtonRole.ActionRole)
-        box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is resume:
-            self._resume_recovered_run(recovery.game_id, timer)
-            return
-        self._current_run.settle(recovery, keep=clicked is keep)
-        self._timer_window.set_controller(self._speedrun)
-
-    def _resume_recovered_run(self, game_id: int, timer: SpeedrunTimer) -> None:
-        index = self._game_combo.findData(game_id)
-        if index >= 0 and self._game_combo.currentIndex() != index:
-            self._game_combo.setCurrentIndex(index)  # loads that game's timer
-        self._current_run.resume(game_id, self._game_combo.currentText(), timer)
-        self._timer_window.set_controller(self._speedrun)
-        if not self._timer_window.isVisible():
-            self._toggle_timer_window()
-        self._timer_window.refresh()
-        self._configure_detection()
-        self._sync_run_hotkeys()
-
-    def _timer_action(self, action: str) -> None:
-        self._show_acted(
-            self._current_run.act(action, self._counter_manager.current_game_id), action
-        )
-
-    def _show_acted(self, acted: Acted | None, action: str) -> None:
-        """Show what a timer action changed."""
-        if acted is None:
-            return
-        if acted.new_pb_ms is not None:
-            self._notify(f"New personal best! {format_time(acted.new_pb_ms, 2)}", 8000)
-        if acted.other_game_ended:
-            self._load_speedrun()  # the finished-with game's run is saved; follow the UI
-        if action == "split" and not self._timer_window.isVisible():
-            self._toggle_timer_window()  # starting a run shows the timer
-        if acted.started_or_stopped:
-            self._configure_detection()  # start/stop watching for loads and crashes
-        self._timer_window.refresh()
-        self._refresh_timer_page()
-        self._sync_run_hotkeys()
-        self._refresh_counters()  # "Deaths this run" starts or ends with the run
-
-    def _on_timer_window_action(self, action: str) -> None:
-        if action == "edit_splits":
-            self._open_splits_dialog()
-        elif action == "hide":
-            self._toggle_timer_window()
-        elif action == "history":
-            self._open_run_history()
-        else:
-            self._timer_action(action)
-
-    def _toggle_timer_window(self) -> None:
-        self._timer_window.toggle_visibility()
-        self._prefs.set(
-            SETTING_TIMER_VISIBLE, self._timer_window.isVisible())
-
-    def _open_run_history(self) -> None:
-        if self._current_run.game_id is None:
-            QMessageBox.information(self, "Select a Game", "Select or add a game first.")
-            return
-        dialog = RunHistoryDialog(self._database, self._speedrun, parent=self)
-        dialog.exec()
-        if dialog.continue_run is not None:
-            self._continue_saved_run(self._current_run.game_id, dialog.continue_run)
-            return
-        self._timer_window.set_controller(self._speedrun)  # history may have changed
-
-    def _continue_saved_run(self, game_id: int, run: RunRecord) -> None:
-        """Carry on a reset attempt: paused at its time, with its splits and deaths."""
-        if self._current_run.running:
-            return
-        timer = SpeedrunTimer.restore(run.resume_data())
-        if run.run_id is not None:
-            # It's an attempt in progress again; it's saved anew when it ends.
-            self._database.delete_speedrun_run(run.run_id)
-        self._resume_recovered_run(game_id, timer)
-        self._autosave()
-        self._refresh_timer_page()
-        self._refresh_counters()
-        pause_key = self._hotkey_bindings().get("timer_pause_key", "").upper() or "Pause"
-        self._notify(
-            f"Run continued at {format_time(timer.elapsed_ms())}: press {pause_key} to go on."
-        )
-
-    def _open_splits_dialog(self) -> None:
-        game_id = self._counter_manager.current_game_id
-        if game_id is None:
-            QMessageBox.information(self, "Select a Game", "Select or add a game first.")
-            return
-        if self._current_run.running:
-            QMessageBox.information(
-                self, "Run in Progress", "Reset the timer before editing the splits."
-            )
-            return
-        dialog = SplitsDialog(
-            self._database, game_id, self._game_combo.currentText(), parent=self
-        )
-        if dialog.exec() == SplitsDialog.DialogCode.Accepted or dialog.history_cleared:
-            self._load_speedrun(force=True)
-
     # ----------------------------------------------------------------
     # Lifecycle
     # ----------------------------------------------------------------
@@ -5155,9 +5027,12 @@ class MainWindow(QMainWindow):
         box.setIcon(QMessageBox.Icon.Question)
         box.setText(f"Close {APP_SHORT_NAME}?")
         box.setInformativeText(
-            "Your session and timer run are saved. Load Save… brings them back "
-            "any time." if saved else "Your deaths are saved."
+            "Your session is saved. Load Save… brings it back any time."
+            if saved else "Your deaths are saved."
         )
+        if self._counter_manager.waiting:
+            box.setInformativeText(f"{self._waiting_text()} yet: another program may be using "
+                                   "the data file.")
         never = QCheckBox("Don't ask again")
         box.setCheckBox(never)
         close = box.addButton("Close", QMessageBox.ButtonRole.AcceptRole)
@@ -5234,7 +5109,6 @@ class MainWindow(QMainWindow):
         if fitted.topLeft() != self.frameGeometry().topLeft():
             self.move(fitted.topLeft())
         self._overlay.keep_on_screen()
-        self._timer_window.keep_on_screen()
         self._mini.keep_on_screen()
 
     def _on_screen_removed(self, _screen: QScreen) -> None:
@@ -5246,16 +5120,6 @@ class MainWindow(QMainWindow):
         # Not "no window of ours has focus": the overlay can hold it for a whole session.
         if not self.isActiveWindow():
             trim_idle_memory()
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        if hasattr(self, "_page_timer"):
-            self._refresh_timer_page()  # ticks again once it can be seen
-
-    def changeEvent(self, event) -> None:  # noqa: N802
-        super().changeEvent(event)
-        if event.type() == QEvent.Type.WindowStateChange and hasattr(self, "_page_timer"):
-            self._refresh_timer_page()  # minimized: stops; restored: ticks again
 
     def closeEvent(self, event) -> None:  # noqa: N802
         """Minimize to tray if configured; otherwise clean up and exit."""
@@ -5284,35 +5148,43 @@ class MainWindow(QMainWindow):
             event.ignore()
             self._quitting = False
             return
-        self.closing.emit()
-        self._prefs.set(SETTING_LAST_PAGE, str(self._pages.currentIndex()))
-        self._write_progress_autosave()  # covers quitting without the question too
-        self._end_speedrun()
-        self._remember_window_places()
+        self._waiting_timer.stop()
         self._place_save.stop()
-        self._prefs.set(SETTING_MINI_GEOMETRY, self._mini.geometry_string())
-        self._prefs.set(
-            SETTING_MAIN_WINDOW_GEOMETRY, bytes(self.saveGeometry().toBase64()).decode("ascii")
-        )
-        self._session_manager.end_current_session()
+        try:
+            self._counter_manager.save_waiting_now()
+        except sqlite3.Error:
+            QMessageBox.warning(self, "Not Saved", f"{self._waiting_text()}: another program "
+                                "may be using the data file. The log file lists them.")
+        self.closing.emit()
+        self._write_progress_autosave()  # covers quitting without the question too
+        try:
+            # Deaths still waiting: it was just waited for, so not again.
+            wait = 0 if self._counter_manager.waiting else 5
+            with self._database.waiting_at_most(wait):
+                self._prefs.set(SETTING_LAST_PAGE, str(self._pages.currentIndex()))
+                self._remember_window_places()
+                self._prefs.set(SETTING_MINI_GEOMETRY, self._mini.geometry_string())
+                self._prefs.set(
+                    SETTING_MAIN_WINDOW_GEOMETRY,
+                    bytes(self.saveGeometry().toBase64()).decode("ascii"),
+                )
+                self._session_manager.end_current_session()
+        except sqlite3.Error:  # still close properly: only window places are lost
+            logger.exception("Couldn't save the window places on closing")
         self._hotkey_manager.stop()
         self._gamepad_manager.stop()
         self._phone_remote.stop()
         self._stream.stop()
-        self._autosave_timer.stop()
         self._problems.close()
         self._progress_timer.stop()
         self._progress_soon.stop()
         self._trim_timer.stop()
         self._home_refresh.stop()  # it reads the database being closed
-        self._recovery_timer.stop()
         self._game_launch_timer.stop()  # it reads the database being closed
-        self._page_timer.stop()
         self._death_watcher.stop()
         self._log_watcher.stop()
         self._save_watcher.stop()
         self._overlay.close()
-        self._timer_window.close()
         self._mini.close()
         if self._tray is not None:
             self._tray.hide()

@@ -204,18 +204,17 @@ def test_sidebar_switches_pages(window) -> None:
         _PAGE_HOME,
         _PAGE_SETTINGS,
         _PAGE_STATS,
-        _PAGE_TIMER,
     )
 
     assert window._pages.currentIndex() == _PAGE_HOME
     for index in (
-        _PAGE_COUNTER, _PAGE_TIMER, _PAGE_STATS, _PAGE_DETECTION, _PAGE_CONSOLE,
+        _PAGE_COUNTER, _PAGE_STATS, _PAGE_DETECTION, _PAGE_CONSOLE,
         _PAGE_SETTINGS, _PAGE_HOME,
     ):
         window._nav_buttons[index].click()
         assert window._pages.currentIndex() == index
         assert window._nav_buttons[index].isChecked()
-    assert window._pages.count() == 7
+    assert window._pages.count() == 6
 
 
 def test_stats_page_shows_this_games_numbers(window) -> None:
@@ -241,12 +240,14 @@ def test_stats_page_shows_this_games_numbers(window) -> None:
 
 
 def test_detection_status_shows_on_both_pages(window) -> None:
+    from src.detection.status import FAILED, WATCHING, Status
     from src.ui.main_window import _PAGE_DETECTION
 
-    window._detect_status_label.setText("Watching game.exe for deaths")
+    window._detect_status_label.show_status(
+        Status(WATCHING, "Watching game.exe for deaths"))
     assert window._detect_status_label_mirror.text() == "Watching game.exe for deaths"
     assert window._detect_status_label.property("state") == "active"
-    window._detect_status_label.setText("Capture of game.exe is black.")
+    window._detect_status_label.show_status(Status(FAILED, "Capture of game.exe is black."))
     assert window._detect_status_label_mirror.property("state") == "warning"
     window._toggle_detection_pause()
     assert window._pause_btn.text() == " Resume"
@@ -257,40 +258,6 @@ def test_detection_status_shows_on_both_pages(window) -> None:
     window._reload_games(select_game_id=game_id)
     window._show_page(_PAGE_DETECTION)
     assert "death 0" in window._detect_page_info.text()
-
-
-def test_timer_page_mirrors_the_timer(window) -> None:
-    from src.ui.main_window import _PAGE_TIMER
-
-    db = window._database
-    game_id = db.create_game("Elden Ring")
-    db.set_speedrun_splits(game_id, ["Margit", "Godrick"])
-    window._reload_games(select_game_id=game_id)
-    window._show_page(_PAGE_TIMER)
-    window.show()  # it ticks only while it can be seen
-    assert "FIRST SPLIT: MARGIT" in window._timer_page_split.text()
-    window._timer_action("split")
-    assert window._timer_page_split.text() == "NOW: MARGIT"
-    assert window._page_timer.isActive() and window._page_timer.interval() == 50
-    window._show_page(0)
-    assert not window._page_timer.isActive()  # no ticking while hidden
-
-
-def test_the_timer_page_stops_ticking_while_the_window_is_hidden(window) -> None:
-    import src.ui.main_window as mw
-
-    game_id = window._database.create_game("Elden Ring")
-    window._reload_games(select_game_id=game_id)
-    window._show_page(mw._PAGE_TIMER)
-    window.show()
-    window._timer_action("split")  # a run going: the page ticks fast
-    assert window._page_timer.isActive()
-    window.hide()  # e.g. sent to the tray while playing
-    window._refresh_timer_page()
-    assert not window._page_timer.isActive()
-    assert window._timer_page_time.text()  # still filled in for when it's shown
-    window.show()
-    assert window._page_timer.isActive()
 
 
 def test_a_huge_banner_is_decoded_smaller(tmp_path) -> None:

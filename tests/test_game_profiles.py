@@ -171,12 +171,12 @@ def test_a_new_game_gets_its_own_profile(tmp_path) -> None:
 
 def test_opening_a_profile_builds_its_counter_on_its_own_database(tmp_path) -> None:
     game_profiles = _game_profiles(tmp_path)
-    opened = game_profiles.open(run_deaths=lambda _game: 4)
+    opened = game_profiles.open()
     try:
         game = opened.database.create_game("Lies of P")
         opened.counter.set_current_game(game, "Lies of P")
         snapshot = opened.counter.increment()
-        assert snapshot.total_deaths == 1 and snapshot.run_deaths == 4
+        assert snapshot.total_deaths == 1
         assert opened.sessions.current_session_id is not None
         assert opened.database.path == game_profiles.manager.active_db_path()
     finally:
@@ -249,7 +249,8 @@ def test_a_profile_the_player_named_keeps_its_name(tmp_path) -> None:
 
 
 @pytest.mark.parametrize("content", [
-    b"\0" * 126, b"\xff\xfe{[", b'{"active": 5, "profiles": "x"}', b'{"active": "x"}'])
+    b"\0" * 126, b"\xff\xfe{[", pytest.param(b"[" * 100_000, id="deep"),
+    b'{"active": 5, "profiles": "x"}', b'{"active": "x"}'])
 def test_a_damaged_profile_list_is_made_again_from_the_databases(tmp_path, content) -> None:
     manager = ProfileManager(tmp_path)
     for name in ("Lies of P", "Wuchang"):

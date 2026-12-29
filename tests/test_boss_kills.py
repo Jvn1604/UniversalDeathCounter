@@ -1,4 +1,4 @@
-"""Boss-kill detection: victory screens, marking defeated, next boss, auto-split."""
+"""Boss-kill detection: victory screens, marking defeated, next boss."""
 
 from __future__ import annotations
 
@@ -91,28 +91,13 @@ def test_detected_kill_marks_defeated_and_selects_next_boss(window) -> None:
     assert not db.get_boss(godrick)["defeated"]
 
 
-def test_kill_splits_a_running_speedrun(window) -> None:
-    db = window._database
-    game_id, (margit, _, _) = _game_with_bosses(window)
-    db.set_speedrun_splits(game_id, ["Margit", "Godrick", "Rennala"])
-    window._load_speedrun(force=True)
-    window._action_handlers["timer_split"]()  # start
-    window._on_boss_victory_detected(game_id)
-    assert len(window._speedrun.timer.split_times) == 1
-
-
-def test_auto_advance_and_auto_split_can_be_turned_off(window) -> None:
+def test_auto_advance_can_be_turned_off(window) -> None:
     db = window._database
     db.set_setting("boss_auto_advance", "false")
-    db.set_setting("boss_auto_split", "false")
     game_id, (margit, _, _) = _game_with_bosses(window)
-    db.set_speedrun_splits(game_id, ["Margit", "Godrick", "Rennala"])
-    window._load_speedrun(force=True)
-    window._action_handlers["timer_split"]()
     window._on_boss_victory_detected(game_id)
     assert db.get_boss(margit)["defeated"]
     assert window._counter_manager.current_boss_id == margit  # stayed
-    assert window._speedrun.timer.split_times == []  # no split
 
 
 def test_boss_defeated_key_and_repeats(window) -> None:
@@ -206,8 +191,8 @@ def test_boss_settings_round_trip(window) -> None:
     db = window._database
     dialog = SettingsWindow(db)
     assert all(check.isChecked() for check in dialog._boss_checks.values())
-    dialog._boss_checks["boss_auto_split"].setChecked(False)
+    dialog._boss_checks["boss_auto_advance"].setChecked(False)
     assert dialog._apply()
-    assert db.get_setting("boss_auto_split") == "false"
+    assert db.get_setting("boss_auto_advance") == "false"
     assert db.get_setting("boss_detection") == "true"
     dialog.close()

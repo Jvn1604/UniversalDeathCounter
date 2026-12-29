@@ -10,18 +10,22 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
-from src.detection.matchers import HealthBar
+from src.detection.moments import Moments
+from src.detection.setup import (
+    NEEDS_DEATH_SCREEN,
+    NEEDS_HEALTH_BAR,
+    NEEDS_LOG,
+    NEEDS_METHOD,
+    NEEDS_SOURCE,
+    DetectionSetup,
+)
+from src.detection.status import FAILED, WATCHING, Status
 from src.utils.constants import (
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
-    DETECTION_MODE_OFF,
     DETECTION_MODE_TEMPLATE,
 )
-
-if TYPE_CHECKING:
-    from src.detection.setup import DetectionSetup
 
 KEEP_SECONDS: float = 600.0
 # A screen this far below the threshold resembled the death screen (as in the log).
@@ -67,6 +71,7 @@ class ScoreHistory:
     def __init__(self) -> None:
         self.scores: deque[tuple[float, float]] = deque()
         self.deaths: deque[float] = deque()
+        self.moments = Moments()  # the pictures behind the last decisions
         self._setup: object = None
 
     def follow(self, setup: object) -> None:
@@ -75,6 +80,7 @@ class ScoreHistory:
             self._setup = setup
             self.scores.clear()
             self.deaths.clear()
+            self.moments.clear()  # judged by another setup: a report couldn't show why
 
     def add(self, score: float, now: float) -> None:
         self.scores.append((now, score))
@@ -106,44 +112,54 @@ class ScoreHistory:
         return peaks
 
 
-def check(setup: DetectionSetup | None, history: ScoreHistory, status: str,
+def check(setup: DetectionSetup | None, history: ScoreHistory, status: Status,
           *, paused: bool = False, can_capture: bool = True) -> Finding:
-    """What keeps deaths from counting; ``status`` is auto-detect's status line."""
+    """What keeps deaths from counting; ``status`` is what auto-detect does now."""
     if setup is None:
         return Finding("No game selected", "Pick or add a game on the Death Counter page first.")
     mode = setup.mode
-    if mode == DETECTION_MODE_OFF:
+    readiness = setup.readiness
+    if readiness == NEEDS_METHOD:
         return Finding("Auto-detect is off for this game",
-                       "Turn it on in Set Up Detection.", ACTION_SETUP)
+                       "Pick the detection method in Set Up Detection.", ACTION_SETUP)
     if paused:
         return Finding("Auto-detect is paused", "Nothing counts until you resume it.",
                        ACTION_RESUME)
+    if setup.counts_from_save:
+        return Finding(
+            "Deaths are read from the game's save file",
+            "The screen isn't used. A death counts when the game next saves, usually as you "
+            "come back to life. If none do, look at In-game death count on the Detection "
+            "page: is it the save of the character you're playing?", good=True)
+    if readiness == NEEDS_LOG:
+        return Finding("The game's log file isn't set up yet",
+                       "Choose the log file, and the text the game writes in it when you die, "
+                       "in Set Up Detection.", ACTION_SETUP)
     if mode == DETECTION_MODE_LOG:
         return Finding("Deaths are read from the game's log file",
-                       f"The screen isn't used. Its status now: {status}", ACTION_SETUP)
+                       f"The screen isn't used. Its status now: {status.text}", ACTION_SETUP)
     if not can_capture:
         return Finding("The screen can't be read here",
                        "Use another way to count: No Death Screen? on the Detection page.")
-    if not setup.has_source:
+    if readiness == NEEDS_SOURCE:
         return Finding("It doesn't know which game to watch",
                        "Pick the game's .exe, or choose A whole display, on the Detection page.",
                        ACTION_SETUP)
-    if mode == DETECTION_MODE_TEMPLATE and not setup.screen_count():
+    if readiness == NEEDS_DEATH_SCREEN:
         return Finding("It hasn't learned your death screen yet",
                        "Die once, then pick the death screen with Capture Screen.",
                        ACTION_CAPTURE)
-    if mode == DETECTION_MODE_HEALTH and HealthBar.from_options(setup.options) is None:
+    if readiness == NEEDS_HEALTH_BAR:
         return Finding("Your health bar isn't marked yet",
                        "Mark it at full health in Set Up Detection.", ACTION_SETUP)
-    if not status.startswith("Watching ") and (
-            not history.scores or "black" in status or "stopped" in status):
-        return Finding("The game's screen isn't being read", status, ACTION_SETUP)
+    if status.kind != WATCHING and (not history.scores or status.kind == FAILED):
+        return Finding("The game's screen isn't being read", status.text, ACTION_SETUP)
     if mode == DETECTION_MODE_HEALTH:
         return Finding(
             "Your health bar is being watched",
-            "A death counts when the bar was already below 60% and then runs out. A single "
-            "hit from higher health isn't counted: add those with the +1 key. If other "
-            "deaths are missed, mark the bar again at full health.", ACTION_SETUP, good=True)
+            "A death counts when the bar runs out, not when a menu hides it. If deaths are "
+            "missed, mark the bar again at full health, with the box close around it.",
+            ACTION_SETUP, good=True)
     if mode != DETECTION_MODE_TEMPLATE:
         return Finding(
             "It's watching for red death text",

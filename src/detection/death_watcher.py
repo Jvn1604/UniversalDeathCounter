@@ -13,6 +13,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import deque
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
@@ -32,6 +33,7 @@ from src.detection.game_window import (
     window_client_rect,
 )
 from src.detection.matchers import Region, pixel_boxes
+from src.detection.moments import BY_HAND, COUNTED, NEAR_MISS, Moment, jpeg
 from src.detection.obs_client import ObsClient, ObsError
 from src.detection.screen_watch import (
     IDLE_POLL_SECONDS,
@@ -40,10 +42,10 @@ from src.detection.screen_watch import (
     NOT_RUNNING,
     OBS_ERROR,
     RECENT_FRAME_INTERVAL,
-    STARTING,
     ScreenWatch,
     WatchConfig,
 )
+from src.detection.status import AUTO_DETECT_OFF, FAILED, Status
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_WINDOWS
 
@@ -85,6 +87,11 @@ _FULL_FRAME_INTERVAL_MATCHING: float = 2.0
 # frame halves to 540 tall; 1440p and 4K keep about that detail (games size their
 # text and bars by the screen's height), and a 720p window stays whole.
 RECENT_FRAME_COUNT: int = 8
+_MIN_WAIT: float = 0.05  # between looks, however slow they are: the game needs the PC too
+# A scene that keeps coming close to the death screen isn't pictured again for this long.
+_NEAR_MISS_PICTURE_SECONDS: float = 5.0
+# A death added by hand happened at most this long ago, as far as its picture goes.
+_BY_HAND_SECONDS: float = 30.0
 _RECENT_FRAME_HEIGHT: int = 540
 
 
@@ -93,8 +100,6 @@ def needed_regions(config: WatchConfig, aspect: float | None = None) -> list[Reg
     What the matchers read on a frame of this shape (width / height), or None when
     every frame must be captured whole.
     """
-    if config.watch_activity:
-        return None  # loading screens are judged on the whole frame
     matchers = [m for m in (config.matcher, config.victory_matcher) if m is not None]
     if not matchers:
         return None
@@ -107,9 +112,9 @@ class DeathWatcher(QObject):
 
     Signals:
         death_detected: Emitted with the game id when a death screen appears.
-        status_changed: Emitted with a short human-readable status line.
-        activity_changed: Emitted with (game id, ``ACTIVITY_*``) when what the
-            game is doing changes; only with ``WatchConfig.watch_activity``.
+        status_changed: Emitted with what it is doing now (a Status).
+        moment_kept: Emitted with a Moment: the picture behind a counted death, a near
+            miss, or a death added by hand (after its own signal, if any).
         boss_defeated: Emitted with the game id when a saved victory screen
             (a boss-kill banner) appears.
     """
@@ -118,9 +123,9 @@ class DeathWatcher(QObject):
     # How alike the screen is to the saved death screen right now (0-1), twice
     # a second at most: the Detection page shows it next to the threshold.
     score_changed = Signal(float)
-    status_changed = Signal(str)
-    activity_changed = Signal(int, str)
+    status_changed = Signal(object)
     boss_defeated = Signal(int)
+    moment_kept = Signal(object)
 
     def __init__(self, cooldown_seconds: float = 8.0, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -130,14 +135,22 @@ class DeathWatcher(QObject):
         self._cooldown_seconds = cooldown_seconds
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
-        self._last_status = ""
+        self._last_status: Status | None = None
         self._recent_frames: deque[tuple[float, np.ndarray]] = deque(maxlen=RECENT_FRAME_COUNT)
         self._obs: ObsClient | None = None  # worker thread only
+        self._last_counted = float("-inf")  # worker thread only: when a death last counted
+        self._by_hand = threading.Event()  # a death was added by hand: keep its picture
 
     def recent_frames(self) -> list[tuple[float, np.ndarray]]:
         """``(time.monotonic() timestamp, RGB frame)`` pairs, oldest first."""
         with self._lock:
             return list(self._recent_frames)
+
+    def keep_by_hand(self) -> None:
+        """The player just added a death: keep the picture auto-detect probably missed."""
+        config = self.config
+        if config is not None and config.matcher is not None:
+            self._by_hand.set()
 
     # ----------------------------------------------------------------
     # Control (main thread)
@@ -172,17 +185,17 @@ class DeathWatcher(QObject):
                 self._cooldown_seconds = cooldown_seconds
         # The main window may have overwritten the status label; make the
         # worker re-announce its status even if it is unchanged.
-        self._last_status = ""
+        self._last_status = None
         if config is None:
-            self._set_status("Auto-detect off")
+            self._set_status(AUTO_DETECT_OFF)
 
     # ----------------------------------------------------------------
     # Worker thread
     # ----------------------------------------------------------------
-    def _set_status(self, text: str) -> None:
-        if text != self._last_status:
-            self._last_status = text
-            self.status_changed.emit(text)
+    def _set_status(self, status: Status) -> None:
+        if status != self._last_status:
+            self._last_status = status
+            self.status_changed.emit(status)
 
     def _run(self) -> None:
         failures = 0
@@ -209,17 +222,39 @@ class DeathWatcher(QObject):
                             "Screen capture failed (%s); trying again in %.0f s",
                             exc, _CAPTURE_RETRY_SECONDS,
                         )
-                    self._set_status(
+                    self._set_status(Status(
+                        FAILED,
                         "Screen capture blocked for a moment (lock screen, admin prompt "
-                        "or display change): trying again…"
-                    )
+                        "or display change): trying again…",
+                    ))
                     self._stop_event.wait(_CAPTURE_RETRY_SECONDS)
         except Exception:  # noqa: BLE001 - detection must never crash the app
             logger.exception("Death watcher stopped unexpectedly")
-            self._set_status("Auto-detect stopped (error, see log)")
+            self._set_status(Status(FAILED, "Auto-detect stopped (error, see log)"))
         finally:
             if self._obs is not None:
                 self._obs.close()
+
+    def _keep(self, config: WatchConfig, kind: str, picture: bytes, score: float = 0.0) -> None:
+        if picture:
+            self.moment_kept.emit(Moment(config.game_id, kind, datetime.now(), picture, score,
+                                         config.match_threshold))
+
+    def _keep_by_hand(self, config: WatchConfig) -> None:
+        """The recent frame most like the death screen (the newest, where nothing is compared)."""
+        since = time.monotonic() - _BY_HAND_SECONDS  # a minimized game's frames are older
+        recent = [(at, frame) for at, frame in self.recent_frames() if at >= since]
+        if not recent:
+            return
+        # A death counted among these frames isn't the one that was missed.
+        counted = self._last_counted >= recent[0][0]
+        score, best = 0.0, recent[-1][1]
+        if config.match_threshold > 0 and config.matcher is not None:
+            for _at, frame in recent:
+                matched, alike = config.matcher.match(frame)
+                if alike >= score and not (matched and counted):
+                    score, best = alike, frame
+        self._keep(config, BY_HAND, jpeg(best), score)
 
     def _obs_client(self, config: WatchConfig) -> ObsClient:
         if self._obs is None:
@@ -235,6 +270,16 @@ class DeathWatcher(QObject):
         regions: list[Region] | None = None
         canvas: np.ndarray | None = None  # full-size frame that region captures fill in
         boxes: list[tuple[int, int, int, int]] = []
+        closest = b""  # the picture of a near miss, until it ends
+        next_near = 0.0
+
+        def picture(frame: np.ndarray, whole: bool) -> bytes:
+            """The screen now. A failed capture mustn't restart the watching: it'd count again."""
+            try:
+                return jpeg(frame if whole else grab_rect(sct, rect))
+            except Exception as exc:  # noqa: BLE001 - only a picture for a report
+                logger.debug("No picture of this moment: %s", exc)
+                return b""
 
         while not self._stop_event.is_set():
             with self._lock:
@@ -244,6 +289,8 @@ class DeathWatcher(QObject):
                     watch = ScreenWatch(config, self._cooldown_seconds) if config else None
             if version != seen_version:
                 seen_version = version
+                closest = b""
+                self._by_hand.clear()
                 regions = needed_regions(config) if config is not None else None
                 if self._obs is not None:  # settings may have changed: reconnect when needed
                     self._obs.close()
@@ -255,7 +302,7 @@ class DeathWatcher(QObject):
                 self._stop_event.wait(IDLE_POLL_SECONDS)
                 continue
 
-            now = time.monotonic()
+            began = now = time.monotonic()
             frame: np.ndarray | None = None
             look = None
             whole = True
@@ -277,8 +324,7 @@ class DeathWatcher(QObject):
                         next_lookup = now + _WINDOW_LOOKUP_INTERVAL
                     rect = None
                     if hwnd is None:
-                        running = bool(find_process_ids(config.exe_path))
-                        look = watch.missing(STARTING if running else NOT_RUNNING, now)
+                        look = watch.missing(NOT_RUNNING, now)
                     elif is_not_responding(hwnd):
                         look = watch.missing(NOT_RESPONDING, now)
                     elif (rect := window_client_rect(hwnd)) is None:
@@ -312,9 +358,15 @@ class DeathWatcher(QObject):
                     step = max(1, round(frame.shape[0] / _RECENT_FRAME_HEIGHT))
                     with self._lock:
                         self._recent_frames.append((now, frame[::step, ::step].copy()))
-                needs_focus = config.watch_activity or config.only_in_front
-                foreground = hwnd is None or not needs_focus or is_foreground(hwnd)
+                foreground = hwnd is None or not config.only_in_front or is_foreground(hwnd)
                 look = watch.seen(frame, now, whole=whole, foreground=foreground)
+                if look.death:  # first: nothing after it can lose the death
+                    logger.info("Death screen detected in %s", watch.name)
+                    self.death_detected.emit(config.game_id)
+                    self._last_counted = now
+                    self._keep(config, COUNTED, picture(frame, whole), look.likeness)
+                elif look.closer and now >= next_near:
+                    closest = picture(frame, whole)
                 frame = None  # a whole frame is ~15 MB at 1440p: don't hold it while waiting
                 if (
                     look.try_other_capture
@@ -328,17 +380,23 @@ class DeathWatcher(QObject):
                     continue  # look again right away
 
             self._set_status(look.status)
-            if look.activity is not None:
-                self.activity_changed.emit(config.game_id, look.activity)
             if look.score is not None:
                 self.score_changed.emit(look.score)
             if look.near_miss is not None:
                 logger.info("Near miss in %s: death screen score reached %.2f, needs %.2f",
                             watch.name, look.near_miss, config.match_threshold)
-            if look.death:
-                logger.info("Death screen detected in %s", watch.name)
-                self.death_detected.emit(config.game_id)
+                if closest:
+                    self._keep(config, NEAR_MISS, closest, look.near_miss)
+                    closest, next_near = b"", now + _NEAR_MISS_PICTURE_SECONDS
+            if self._by_hand.is_set():
+                self._by_hand.clear()
+                try:
+                    self._keep_by_hand(config)
+                except Exception as exc:  # noqa: BLE001 - only a picture for a report
+                    logger.debug("No picture of the death added by hand: %s", exc)
             if look.victory:
                 logger.info("Boss victory screen detected in %s", watch.name)
                 self.boss_defeated.emit(config.game_id)
-            self._stop_event.wait(look.wait)
+            # The look's own time is part of the wait: a slow capture (OBS) looks as often.
+            took = time.monotonic() - began
+            self._stop_event.wait(max(look.wait - took, _MIN_WAIT))

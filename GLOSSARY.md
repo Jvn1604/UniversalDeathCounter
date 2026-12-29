@@ -21,6 +21,13 @@ Detection → No Death Screen?: death screen, health bar, log file, save file,
 or a key. Maps onto a detection method (the save file and key choices turn
 screen detection off or leave it as it is).
 
+**Readiness**
+Whether a game's detection setup can count deaths by itself, or the first thing it
+still needs: a detection method, what to watch, a death screen, the health bar, or the
+log file and its text (`DetectionSetup.readiness`). Being paused, a PC that can't
+capture the screen or a closed game don't change it. The watch config, Check Detection,
+the Detection page's next step and Quick Start all go by it.
+
 **What to watch** (*source*)
 Where the screen is read from: the game's own window (found from its .exe),
 a whole display (games with no .exe), another program's window (console
@@ -29,18 +36,34 @@ games through Remote Play or a capture viewer), or an OBS source.
 **Saved screen** (*template* in the code)
 A small picture the app compares live frames against. Kinds: **death
 screen** (counts a death), **boss victory screen** (marks the boss
-defeated), **pause/loading screen** (stops the speedrun's game time).
+defeated).
 
 **Teach**
 Save a screen of one kind from a frame (`DetectionSetup.teach`), or mark the
 health bar (`mark_health_bar`). Teaching a death screen also turns detection on
 if it was off, at once, wherever it is taught.
 
+**Detection status**
+What auto-detect is doing now (`Status`, `src/detection/status.py`): its kind (off,
+waiting, watching, interrupted or failed) and the line shown to the player. *Interrupted*
+passes by itself (a minimized game); *failed* means deaths aren't counted until something
+is done. The status dot, the bell and Check Detection go by the kind; nothing reads the
+line, which holds game names and is translated when shown.
+
+**Moment**
+The picture behind one of auto-detect's last decisions (`src/detection/moments.py`): a
+counted death, a near miss, or a death added by hand while the screen was watched. The
+last ten stay in memory for the current setup; Check Detection shows them.
+
+**Detection report**
+One moment the player says was judged wrong, saved as a .zip in `saves/Reports`: its
+picture, the detection setup and the details. The app never sends it.
+
 **Watch config**
 What the watchers are handed for the current game (`WatchConfig` for the
 screen watcher, `LogWatchConfig` for the log watcher), built by
 `DetectionSetup.watch()` from the detection setup and the app's state
-(paused, capture available, selected boss, speedrun running).
+(paused, capture available, selected boss).
 
 **Screen watch**
 What one watch config's screen watching decides, look by look (`ScreenWatch`,
@@ -59,13 +82,18 @@ starts. **Reset Session** always starts a new one, and its Undo carries the
 old one on. Owned by `SessionManager`.
 
 **Snapshot**
-Every count for the current game at one moment: session, boss, all-time,
-the speedrun in progress and the save-file count (`CounterSnapshot`, built by
+Every count for the current game at one moment: session, boss, all-time
+and the save-file count (`CounterSnapshot`, built by
 `CounterManager.get_snapshot()`). The window, overlay, mini mode, phone
 remote, deaths.txt and the OBS page all show from the same snapshot.
 
+**Waiting death** (*waiting* in the code)
+A +1 or -1 that is counted and shown, but not in the data file yet because another
+program holds it. `CounterManager` keeps them in order, with the time each happened,
+and saves them as soon as the file is free. Only a crash or closing the app loses them.
+
 **Counter source** (*Big number shows*)
-Which count the big number shows: session, boss, total (all-time), run or
+Which count the big number shows: session, boss, total (all-time) or
 save. `CounterSnapshot.count_for(source)` and `caption_for(source)` turn it
 into the number and its caption.
 
@@ -75,7 +103,10 @@ death of that character, from before the app was used too. Stored per game by
 `SaveCount` (`src/detection/save_watcher.py`): the save's path, the count last
 read, where in the file the count sits, and the cycle choice. `SaveWatcher`
 notices when the game writes the save, reads it, and stores only the count and
-its position.
+its position. For Black Myth: Wukong the spot is known (`wukong_save.py`), so a
+rise counts as deaths and the screen isn't watched for them. For a learned save the
+player can choose the same (*Count deaths from this save*), if only one number in it
+went up with each death.
 
 **Cycle (NG+)**
 A new playthrough of the same character. With *count this cycle only*, the
@@ -102,19 +133,8 @@ another profile work on what's stored.
 
 **Action**
 What a key, a controller combo or a phone button does: +1 death, Undo, Next
-Boss, timer Split... An action is live only while its feature is on (the death
-counter's with the death counter, the timer's with the timer). `Controls`
-(`src/core/controls.py`) decides which actions are live and which keys and
-combos to listen for; the keyboard, controller and phone all ask it first.
-
-**Run**
-One speedrun attempt of a game, from Start to Reset or the last split. The
-current run is kept when the player picks another game mid-run, and stored as
-an attempt when it ends. While it's going it's auto-saved, so after a crash the
-app offers it back (Resume, Save as Attempt, Discard). `CurrentRun`
-(`src/core/current_run.py`) owns it: loading, auto-save, crash recovery,
-auto-pause from what the game is doing, timer actions and the boss-kill split.
-The window only asks the player and shows the changes.
+Boss... `CONTROL_ACTIONS` (`src/utils/constants.py`) lists them with their default
+keys; the window runs the same handler whichever one asked.
 
 **Overlay look**
 What the overlay shows and how, as plain values: the count and its caption,
@@ -138,7 +158,7 @@ nothing is saved unless every file passes its kind's check. After an app update 
 downloaded ones are refreshed quietly.
 
 **Card look**
-The part of the overlay look that the speedrun timer and mini window share: the
+The part of the overlay look that the overlay and mini window share: the
 background (card, green, picture or none), border, colours, font, text edge and
 opacity. `CardLook` (`src/overlay/card_look.py`) is the only code that reads those
 Settings; a picture that can't be read shows the card instead.
@@ -156,7 +176,7 @@ A profile's save files: the auto-save, the ones the player makes (Save Progress)
 and the copies kept before anything is replaced or deleted. `SavedProgress`
 (`src/core/saved_progress.py`) owns the rules that keep the data safe: a load
 works completely or changes nothing, and nothing is replaced or cleared unless
-its copy was written. Loading a save also carries on its session and run.
+its copy was written. Loading a save also carries on its session.
 
 **Game launch**
 A game's .exe starting or stopping, seen every few seconds. While the current

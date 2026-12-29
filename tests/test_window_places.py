@@ -48,17 +48,12 @@ def test_moving_the_overlay_is_remembered_at_once(tmp_path, monkeypatch, app) ->
         win._overlay.setGeometry(120, 90, 340, 180)  # the player drags and sizes it
         _settle(app)
         assert win._database.get_setting("overlay_geometry") == "120,90,340,180"
-        win._timer_window.show()
-        win._timer_window.setGeometry(400, 200, 280, 210)
-        _settle(app)
-        assert win._database.get_setting("timer_geometry") == "400,200,280,210"
     finally:
         win._quit_app()
         app.processEvents()
     again = _make(tmp_path, monkeypatch)  # the next day
     try:
         assert again._overlay.geometry_string() == "120,90,340,180"
-        assert again._timer_window.geometry_string() == "400,200,280,210"
     finally:
         again._quit_app()
         app.processEvents()

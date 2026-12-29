@@ -1,6 +1,6 @@
 """
-Save files that carry on where you were: the session and speedrun run in
-progress come back on Load Save. Auto-save, Save Progress, and the
+Save files that carry on where you were: the session in progress comes
+back on Load Save. Auto-save, Save Progress, and the
 "Close the app?" question that saves before it asks.
 """
 
@@ -16,11 +16,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from src.core.speedrun import PAUSED  # noqa: E402
 from src.utils import save_files  # noqa: E402
 
 REAL_CLOSE_QUESTION = True  # conftest: don't skip the close question here
-SPLITS = ["Margit", "Godrick", "Rennala"]
 
 
 def _make_window(folder: Path, monkeypatch):
@@ -58,32 +56,26 @@ def _data(window) -> dict:
 
 
 def _play(window) -> int:
-    """Phantom Blade Zero: 2 deaths last session, 3 this one, a run at Margit."""
+    """Phantom Blade Zero: 2 deaths last session, 3 this one."""
     db = window._database
     game = db.create_game("Phantom Blade Zero")
-    db.set_speedrun_splits(game, SPLITS)
     window._reload_games(select_game_id=game)
     for _ in range(2):
         window._on_increment()
     window._counter_manager.reset_session()
-    act = window._action_handlers
-    act["timer_split"]()  # start the run
-    act["timer_split"]()  # Margit
     for _ in range(3):
         window._on_increment()
     return game
 
 
-def test_a_save_carries_the_session_and_run_in_progress(windows) -> None:
+def test_a_save_carries_the_session_in_progress(windows) -> None:
     window = windows("pc1")
     _play(window)
     data = _data(window)
     resume = data[save_files.RESUME_KEY]
     assert resume["game_name"] == "Phantom Blade Zero"
     assert resume["session_deaths"] == 3
-    assert resume["run"]["deaths"] == 3 and len(resume["run"]["split_times"]) == 1
-    text = save_files.describe(data)
-    assert "session: 3 deaths" in text and "split 2/3" in text
+    assert "session: 3 deaths" in save_files.describe(data)
 
 
 def test_loading_a_save_on_another_pc_carries_on(windows, tmp_path) -> None:
@@ -97,12 +89,8 @@ def test_loading_a_save_on_another_pc_carries_on(windows, tmp_path) -> None:
 
     snapshot = new._counter_manager.get_snapshot()
     assert (snapshot.session_deaths, snapshot.total_deaths) == (3, 5)
-    timer = new._speedrun.timer
-    assert timer.state == PAUSED  # waits for the pause key
-    assert len(timer.split_times) == 1 and timer.deaths == 3
-    new._on_increment()  # keeps counting in the same session and run
+    new._on_increment()  # keeps counting in the same session
     assert new._counter_manager.get_snapshot().session_deaths == 4
-    assert timer.deaths == 4
 
 
 def test_replace_saves_your_data_first(windows, tmp_path) -> None:
@@ -202,7 +190,7 @@ def test_closing_asks_first_and_saves_before_asking(windows, monkeypatch) -> Non
     assert not window._closed  # Cancel keeps the app open
     path = save_files.autosave_path(window._database.path)
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved[save_files.RESUME_KEY]["run"]["deaths"] == 3
+    assert saved[save_files.RESUME_KEY]["session_deaths"] == 3
 
     asked = _answer_close_question(monkeypatch, "Close", never_again=True)
     window._quit_app()
@@ -246,7 +234,6 @@ def test_the_window_says_so_when_nothing_was_loaded_or_cleared(windows, monkeypa
         assert "nothing was deleted" in said[-1]
     snapshot = window._counter_manager.get_snapshot()
     assert (snapshot.session_deaths, snapshot.total_deaths) == (3, 5)
-    assert window._speedrun.running and window._speedrun.timer.deaths == 3
 
 
 @pytest.mark.parametrize("games", [["Other Game"], ["Another Game", "Other Game"]])

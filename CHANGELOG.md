@@ -6,6 +6,8 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+## [3.0.8] - 2026-12-29
+
 ### Added
 - **Black Myth: Wukong counts deaths by itself.** The game has no death screen, but it
   keeps its own death count in its save. On the Detection page, under *In-game death count
@@ -22,7 +24,34 @@ newest first. Downloads are on the
   DUDC saves one file with the picture and the game's detection setup, and opens GitHub for
   you to attach it. The pictures stay in memory until then, and nothing is sent by the app.
 
+- **Make the overlay designs your own** (Settings → Overlay).
+  - **Your own pictures:** swap the skull in any design, the Classic card too. Also the
+    seal (Kanji Seal), the neon frame (Neon Sign), the gravestone, candles, pumpkin and ghost
+    (Tombstone), the swirls (Death Banner) and the stripes (HUD Panel). Everything but the
+    skull can also be hidden.
+  - **Something behind the design:** your own image, a colored card or a green screen.
+  - Your own text on the seal and the gravestone, and the panel's color.
+  - **Move and resize every part:** drag it in the Settings preview. The overlay itself
+    can't be changed by accident while you play.
+  - **Each design remembers its own** colors, pictures, text and layout.
+- **Save your own looks** under a name, share one as a file with its pictures, and let a game
+  always use its own look.
+- **Control over each line of text:** color, size, and above or below the count. Plus one
+  line of your own, such as `{game} - try {deaths}`.
+- **Move to another PC with one file:** ⋮ → Back Up Everything… holds every profile, death,
+  setting, look and picture, and Restore Everything… puts them back. What you had is backed
+  up first. The OBS password isn't in the file.
+- **Delete a profile from the GAME box** at the top right. A copy of its games is kept in
+  Saved Progress first, so Load Save can bring them back.
+- **An effect when you die:** Pop, Shake, Glow or Blood splash, on the overlay and in OBS.
+  Pop is on by default; choose None to turn it off.
+
 ### Changed
+- **Everything under Show works in every overlay design.** Game name, boss name, what it
+  counts and the Session • All-time line only worked in the Classic card. If you already use
+  another design, these start unticked, so your stream looks the same until you tick them.
+  Settings now shows only what works with the chosen design, and the overlay's right-click
+  menu has them all under **Show**.
 - **Better overlays.**
   - Pick a design from pictures in Settings → Overlay.
   - Kanji Seal, Tombstone, Death Banner and HUD Panel are easier to read on any scene:
@@ -520,7 +549,8 @@ newest first. Downloads are on the
 - **Automatic death detection** from the screen, controller support, and the
   DUDC name.
 
-[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.6...HEAD
+[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.8...HEAD
+[3.0.8]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.6...v3.0.8
 [3.0.6]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.5...v3.0.6
 [3.0.5]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.1...v3.0.5
 [3.0.1]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.0...v3.0.1

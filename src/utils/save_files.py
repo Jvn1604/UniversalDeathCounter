@@ -2,9 +2,9 @@
 Save files: a full backup plus what was going on when it was written.
 
 A save is :meth:`Database.export_data` with one more key, ``"resume"``: the
-game, the session in progress and the speedrun run in progress. Loading a
-save brings those back, so the player carries on where they were. Older
-backups (no ``"resume"``) still load; they just don't resume anything.
+game and the session in progress. Loading a save brings those back, so the
+player carries on where they were. Older backups (no ``"resume"``) still
+load; they just don't resume anything.
 """
 
 from __future__ import annotations
@@ -15,8 +15,6 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-
-from src.core.speedrun import format_time
 
 RESUME_KEY = "resume"
 
@@ -66,8 +64,11 @@ def read_save(path: Path) -> dict[str, Any]:
         OSError: The file can't be read.
         ValueError: It isn't a save or backup of this app.
     """
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or "games" not in data:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (ValueError, RecursionError):  # not JSON, not text, or nested absurdly deep
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("games"), list):
         raise ValueError("This file isn't a DUDC save or backup.")
     if not isinstance(data.get(RESUME_KEY), dict):
         data.pop(RESUME_KEY, None)  # damaged: the games still load, nothing is resumed
@@ -80,25 +81,14 @@ def describe(data: dict[str, Any]) -> str:
     if not resume.get("game_name"):
         games = len(data.get("games", []))
         return f"{games} game{'' if games == 1 else 's'}, nothing in progress."
-    lines = [resume["game_name"]]
+    lines = [str(resume["game_name"])]
     if resume.get("session_deaths") is not None:
         deaths = resume["session_deaths"]
         lines[0] += f"  ·  session: {deaths} death{'' if deaths == 1 else 's'}"
-    run = resume.get("run")
-    if run:
-        try:
-            done = sum(1 for t in run.get("split_times", []) if t is not None)
-            lines.append(
-                f"Speedrun run at {format_time(int(run.get('real_ms', 0)))}, "
-                f"split {min(done + 1, len(run['split_names']))}/{len(run['split_names'])}, "
-                f"{run.get('deaths', 0)} deaths"
-            )
-        except (AttributeError, KeyError, TypeError, ValueError):
-            pass  # damaged: the load leaves the run out too
     saved = resume.get("saved_at")
     if saved:
         try:
             lines.append(f"Saved {datetime.fromisoformat(saved):%a %d %b, %H:%M}")
-        except ValueError:
+        except (ValueError, TypeError):
             pass
     return "\n".join(lines)

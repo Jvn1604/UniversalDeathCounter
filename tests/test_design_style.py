@@ -93,7 +93,9 @@ def test_a_design_follows_number_size_and_opacity() -> None:
     from src.overlay.overlay_window import OverlayWindow
 
     overlay = OverlayWindow()
-    settings = {"overlay_design": "seal", "overlay_font_size": "24", "overlay_opacity": "1.0"}
+    lines = ("game", "boss", "caption", "stats")
+    settings = {"overlay_design": "seal", "overlay_font_size": "24", "overlay_opacity": "1.0",
+                **{f"overlay_show_{line}": "false" for line in lines}}
     overlay.apply_display_settings(Settings(settings))
     assert (overlay.width(), overlay.height()) == design_size("seal", 24)
     overlay.apply_display_settings(Settings({**settings, "overlay_font_size": "48"}))

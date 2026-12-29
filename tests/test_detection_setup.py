@@ -11,20 +11,29 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.database.database import SCREEN_PAUSE, SCREEN_VICTORY, Database  # noqa: E402
+from src.database.database import SCREEN_VICTORY, Database  # noqa: E402
 from src.detection.matchers import DeathTemplate, HealthBar  # noqa: E402
 from src.detection.obs_client import DEFAULT_PORT, ObsError  # noqa: E402
+from src.detection.save_watcher import SaveCount  # noqa: E402
 from src.detection.setup import (  # noqa: E402
     DEATH_HEALTH,
     DEATH_KEYS,
     DEATH_LOG,
     DEATH_SAVE,
     DEATH_SCREEN,
+    NEEDS_DEATH_SCREEN,
+    NEEDS_HEALTH_BAR,
+    NEEDS_LOG,
+    NEEDS_METHOD,
+    NEEDS_SOURCE,
+    READY,
     DetectionSetup,
 )
+from src.detection.status import AUTO_DETECT_OFF  # noqa: E402
 from src.utils.constants import (  # noqa: E402
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
+    DETECTION_MODE_OFF,
     DETECTION_MODE_SOULS,
     DETECTION_MODE_TEMPLATE,
     OPTION_SCREEN_DISPLAY,
@@ -63,7 +72,7 @@ def test_a_new_game_watches_nothing(db, game) -> None:
     setup = DetectionSetup(db, game)
     assert not setup.exists and not setup.has_source
     watch = setup.watch()
-    assert watch.screen is None and watch.log is None and watch.status == "Auto-detect off"
+    assert watch.screen is None and watch.log is None and watch.status == AUTO_DETECT_OFF
     assert setup.death_method == DEATH_KEYS
 
 
@@ -91,23 +100,23 @@ def test_watching_a_whole_display_needs_no_exe(db, game) -> None:
 def test_nothing_to_watch_says_off(db, game) -> None:
     db.set_game_detection(game, None, DETECTION_MODE_TEMPLATE)
     watch = DetectionSetup(db, game).watch()
-    assert watch.screen is None and watch.status == "Auto-detect off"
+    assert watch.screen is None and watch.status == AUTO_DETECT_OFF
 
 
 def test_paused_and_no_capture_say_why(db, game) -> None:
     db.set_game_detection(game, EXE, DETECTION_MODE_TEMPLATE)
     setup = DetectionSetup(db, game)
-    assert setup.watch(paused=True).status == "Auto-detect paused"
+    assert setup.watch(paused=True).status.text == "Auto-detect paused"
     assert setup.watch(paused=True).screen is None
-    assert setup.watch(can_capture=False).status == "Auto-detect can't run here"
+    assert setup.watch(can_capture=False).status.text == "Auto-detect can't run here"
 
 
 def test_the_log_file_needs_a_path_and_a_death_text(db, game) -> None:
     db.set_game_detection(game, None, DETECTION_MODE_LOG)
     setup = DetectionSetup(db, game)
-    assert setup.watch().log is None and "choose the game's log file" in setup.watch().status
+    assert setup.watch().log is None and "choose the game's log file" in setup.watch().status.text
     db.update_detection_options(game, log_path="C:/game/latest.log", log_pattern="")
-    assert "type the death text" in setup.watch().status
+    assert "type the death text" in setup.watch().status.text
     db.update_detection_options(game, log_pattern="was slain")
     watch = setup.watch()
     assert watch.log is not None and watch.log.log_path == "C:/game/latest.log"
@@ -127,22 +136,6 @@ def test_the_save_file_counts_as_a_death_method(db, game) -> None:
     db.set_game_detection(game, EXE, DETECTION_MODE_SOULS)
     db.set_setting(f"{SETTING_SAVE_DEATHS_PREFIX}{game}", json.dumps({"path": "C:/save.sl2"}))
     assert DetectionSetup(db, game).death_method == DEATH_SAVE
-
-
-def test_a_speedrun_watches_pauses_even_with_detection_off(db, game) -> None:
-    db.set_game_detection(game, EXE, "off")
-    _screen(db, game, SCREEN_PAUSE)
-    screen = DetectionSetup(db, game).watch(timer_watch=True).screen
-    assert screen is not None and screen.watch_activity and screen.pause_matcher is not None
-
-
-def test_a_speedrun_watches_only_with_a_source_and_capture(db, game) -> None:
-    setup = DetectionSetup(db, game)
-    setup.set(None, "off")
-    assert setup.watch(timer_watch=True).screen is None  # nothing to watch
-    setup.watch_display(1)
-    assert setup.watch(timer_watch=True, can_capture=False).screen is None
-    assert setup.watch(timer_watch=True, paused=True).screen.watch_activity
 
 
 def test_the_victory_screen_is_watched_only_for_an_undefeated_boss(db, game) -> None:
@@ -202,13 +195,12 @@ def test_teaching_a_death_screen_turns_detection_on(db, game) -> None:
     assert setup.screen_count() == 0
 
 
-def test_teaching_a_victory_or_pause_screen_leaves_detection_off(db, game) -> None:
+def test_teaching_a_victory_screen_leaves_detection_off(db, game) -> None:
     setup = DetectionSetup(db, game)
     setup.set(EXE, "off")
     frame = (np.random.default_rng(3).random((270, 480, 3)) * 255).astype("uint8")
-    for kind in (SCREEN_VICTORY, SCREEN_PAUSE):
-        setup.teach(DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2)), kind)
-        assert setup.screen_count(kind) == 1
+    setup.teach(DeathTemplate.from_frame(frame, (0.3, 0.4, 0.4, 0.2)), SCREEN_VICTORY)
+    assert setup.screen_count(SCREEN_VICTORY) == 1
     assert setup.mode == "off" and setup.screen_count() == 0
 
 
@@ -320,3 +312,46 @@ def test_no_picture_where_capture_cant_run(db, game, monkeypatch) -> None:
 
     monkeypatch.setattr(setup_module, "detection_available", lambda: False)
     assert DetectionSetup(db, game).capture_frame() is None
+
+
+def test_quick_deaths_count_on_a_health_bar_without_a_death_screen(db, game) -> None:
+    setup = DetectionSetup(db, game)
+    setup.set(EXE, DETECTION_MODE_HEALTH)
+    setup.mark_health_bar(HealthBar((0.1, 0.9, 0.3, 0.02), (200, 30, 30), 0.9))
+    assert setup.watch().cooldown < setup.cooldown()
+    _screen(db, game)  # the bar and the screen: one death, not two
+    assert setup.watch().cooldown == setup.cooldown()
+
+
+BAR = HealthBar((0.1, 0.1, 0.2, 0.05), (200, 30, 30), 0.9).to_options()
+LOG = {"log_path": "game.log", "log_pattern": "died"}
+
+
+@pytest.mark.parametrize(("exe", "mode", "options", "screen", "save", "expected"), [
+    (None, DETECTION_MODE_OFF, {}, False, "", NEEDS_METHOD),
+    (EXE, DETECTION_MODE_OFF, {}, True, "", NEEDS_METHOD),
+    (None, DETECTION_MODE_TEMPLATE, {}, True, "", NEEDS_SOURCE),
+    (EXE, DETECTION_MODE_TEMPLATE, {}, False, "", NEEDS_DEATH_SCREEN),
+    (EXE, DETECTION_MODE_TEMPLATE, {}, True, "", READY),
+    (None, DETECTION_MODE_TEMPLATE, {OPTION_SCREEN_DISPLAY: 1}, True, "", READY),
+    (None, DETECTION_MODE_SOULS, {}, False, "", NEEDS_SOURCE),
+    (EXE, DETECTION_MODE_SOULS, {}, False, "", READY),
+    (None, DETECTION_MODE_HEALTH, BAR, False, "", NEEDS_SOURCE),
+    (EXE, DETECTION_MODE_HEALTH, {}, False, "", NEEDS_HEALTH_BAR),
+    (EXE, DETECTION_MODE_HEALTH, {}, True, "", NEEDS_HEALTH_BAR),  # the player chose the bar
+    (EXE, DETECTION_MODE_HEALTH, BAR, False, "", READY),
+    (None, DETECTION_MODE_LOG, {}, False, "", NEEDS_LOG),
+    (None, DETECTION_MODE_LOG, {"log_path": "game.log"}, False, "", NEEDS_LOG),
+    (None, DETECTION_MODE_LOG, LOG, False, "", READY),  # a log needs no .exe
+    (None, DETECTION_MODE_OFF, {}, False, "ArchiveSaveFile.1.sav", READY),  # Wukong's counts
+    (None, DETECTION_MODE_OFF, {}, False, "ER0000.sl2", NEEDS_METHOD),  # only shows its number
+])
+def test_readiness_is_ready_or_the_first_thing_missing(
+        db, game, exe, mode, options, screen, save, expected) -> None:
+    setup = DetectionSetup(db, game)
+    setup.set(exe, mode)
+    setup.set_options(**options)
+    if screen:
+        _screen(db, game)
+    SaveCount(db, game).set_path(save)
+    assert setup.readiness == expected

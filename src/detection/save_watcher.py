@@ -5,6 +5,10 @@ Checks the save's timestamp every couple of seconds (cheap). When the game
 has written it, the save is read on a worker thread and either taught to the
 :class:`~src.detection.save_deaths.SaveLearner` (until the count is found)
 or read at the learned spot. Results reach the UI through Qt signals.
+
+A rise while the app watches counts as deaths, like a detected one, where the
+save's count is known for sure (Black Myth: Wukong, which has no death screen)
+or the player chose to count from a learned one.
 """
 
 from __future__ import annotations
@@ -24,8 +28,11 @@ from src.detection.save_deaths import (
     SaveLearner,
     SaveLocation,
     SaveReadError,
+    has_known_count,
+    read_known_save,
     read_save,
 )
+from src.detection.wukong_save import WukongSave
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -39,10 +46,23 @@ _POLL_MS = 2000
 _SETTLE_SECONDS = 10.0
 # Counted deaths without finding the count: the save probably doesn't keep one.
 _GIVE_UP_DEATHS = 6
+# The game saves after every death, so more new ones than this at once is another
+# character's save (or an old one put back), not deaths that just happened.
+_MAX_NEW_DEATHS = 10
+# A learned count not found in this many reads in a row is lost (one read can catch the
+# game halfway through writing).
+_LOST_READS = 3
+# Unlocking a shrine can raise the game's number without a death. A real death is
+# saved as you respawn, long before you can reach a new shrine; so a rise saved with
+# a new shrine, or this soon after one (dying and respawning takes longer), isn't one.
+_SHRINE_SECONDS = 10.0
 
 
 def load_config(text: str) -> dict:
-    """A game's save-count settings: path, location, cycle_only, cycle_base, last."""
+    """
+    A game's save-count settings: path, location, cycle_only, cycle_base, last,
+    counts (deaths count from a learned save), offered (that was offered once).
+    """
     try:
         config = json.loads(text) if text else {}
     except ValueError:
@@ -76,6 +96,39 @@ class SaveCount:
     def path(self) -> str:
         path = self.config.get("path")
         return path if isinstance(path, str) else ""
+
+    @property
+    def counts_deaths(self) -> bool:
+        """Whether deaths are counted from this save (instead of from the screen)."""
+        config = self.config
+        return has_known_count(self.path) or bool(config.get("path") and config.get("counts"))
+
+    @property
+    def can_count(self) -> bool:
+        """Whether the learned count is sure enough to count deaths from, if the player wants."""
+        location = SaveLocation.from_json(self.config.get("location") or "")
+        return location is not None and location.only and self.last is not None
+
+    def set_counting(self, on: bool) -> None:
+        """Count deaths from this learned save, or only show its number."""
+        config = self.config
+        config["counts"] = on and self.can_count
+        self._write(config)
+
+    def offer_counting(self) -> bool:
+        """True the first time a save can count: the moment to offer it, once."""
+        config = self.config
+        if config.get("offered") or not self.can_count:
+            return False
+        config["offered"] = True
+        self._write(config)
+        return True
+
+    def lose(self) -> None:
+        """The count isn't where it was learned any more: stop counting from it."""
+        config = self.config
+        config["location"], config["counts"] = None, False
+        self._write(config)
 
     @property
     def last(self) -> int | None:
@@ -142,10 +195,16 @@ class SaveWatcher(QObject):
 
     Signals:
         count_changed: (game id): a new count was read and stored in its SaveCount.
+        deaths_found: (game id, how many): new deaths to count (SaveCount.counts_deaths).
+        learned: (game id): where the count sits was just found.
+        count_lost: (game id): deaths were counted from it, and it can't be found any more.
         status_changed: What it's doing, for the Detection page.
     """
 
     count_changed = Signal(int)
+    deaths_found = Signal(int, int)
+    learned = Signal(int)
+    count_lost = Signal(int)
     status_changed = Signal(str)
     _loaded = Signal(int, object, str, int)  # token, contents, error text, deaths at read
 
@@ -156,6 +215,11 @@ class SaveWatcher(QObject):
         self._location: SaveLocation | None = None
         self._learner = SaveLearner()
         self._deaths = 0
+        self._counting = False  # new deaths in the save are counted
+        self._seen: tuple[int, frozenset[bytes]] | None = None  # deaths and shrines, last read
+        self._by_hand = 0  # +1s (minus -1s) the save hasn't caught up with yet
+        self._misses = 0  # reads in a row that didn't find the learned count
+        self._shrine_at = float("-inf")  # when a new shrine was last seen
         self._last_death = 0.0
         self._checkpoint: int | None = None  # the app's count when the learner last looked
         self._learning_since: int | None = None  # the app's count when learning began
@@ -179,6 +243,9 @@ class SaveWatcher(QObject):
         self._config = count.config if count is not None else {}
         self._location = SaveLocation.from_json(self._config.get("location") or "")
         self._learner.reset()
+        self._counting = count is not None and count.counts_deaths
+        self._seen, self._shrine_at = None, float("-inf")
+        self._by_hand = self._misses = 0
         self._deaths, self._last_death, self._checkpoint = deaths, 0.0, None
         self._learning_since, self._scrambled = None, False
         self._stamp, self._pending, self._reading = None, True, False
@@ -198,11 +265,14 @@ class SaveWatcher(QObject):
         """The app's count for the game (deaths counted, minus ones taken off)."""
         if deaths > self._deaths:
             self._last_death = time.monotonic()
+        if abs(deaths - self._deaths) == 1:  # more at once: Set Exact Count, not deaths
+            self._by_hand += deaths - self._deaths
         self._deaths = deaths
 
     @property
     def learning(self) -> bool:
-        return self._location is None and bool(self._config.get("path"))
+        path = self._config.get("path")
+        return self._location is None and bool(path) and not has_known_count(path)
 
     # ---------------------------------------------------------------- polling
     def _poll(self) -> None:
@@ -220,8 +290,9 @@ class SaveWatcher(QObject):
         # Learning: a death the app counted is a checkpoint, even if the game
         # wrote the save before it was counted (no write after it to notice).
         checkpoint_due = self.learning and self._deaths != self._checkpoint
+        known = has_known_count(path)
         if not (self._pending or checkpoint_due) or (
-            time.monotonic() - self._last_death < _SETTLE_SECONDS
+            self.learning and time.monotonic() - self._last_death < _SETTLE_SECONDS
         ):
             return
         self._pending, self._reading = False, True
@@ -230,7 +301,7 @@ class SaveWatcher(QObject):
         def work() -> None:
             contents, error = None, ""
             try:
-                contents = read_save(path)
+                contents = read_known_save(path) if known else read_save(path)
             except SaveReadError as exc:
                 error = str(exc)
             except Exception as exc:  # noqa: BLE001 - never crash the app over a save
@@ -247,12 +318,27 @@ class SaveWatcher(QObject):
         if error:
             self._set_status(error)
             return
+        if isinstance(contents, WukongSave):
+            self._store(contents.deaths)
+            self._count_new(contents.deaths, contents.shrines)
+            return
         if self._location is not None:
-            value = self._location.read(contents)
+            value = self._location.read(contents, sure=self._counting)
             if value is not None:
+                self._misses = 0
                 self._store(value)
+                if self._counting:
+                    self._count_new(value)
+                return
+            self._misses += 1
+            if self._misses < _LOST_READS:
+                self._pending = True
                 return
             logger.info("Lost the death count in the save; learning it again")
+            if self._counting and self._count is not None:
+                self._counting = False
+                self._count.lose()
+                self.count_lost.emit(self._count.game_id)
             self._location = None
             self._config["location"] = None
             self._learner.reset()
@@ -273,9 +359,41 @@ class SaveWatcher(QObject):
         self._config["location"] = None  # stored by _store, with the count
         if value is not None:
             self._store(value)
+            if self._count is not None:
+                self.learned.emit(self._count.game_id)
+
+    def _count_new(self, saved: int, shrines: frozenset[bytes] = frozenset()) -> None:
+        """Count the deaths the save gained since it was last read, minus those added by hand."""
+        seen, self._seen = self._seen, (saved, shrines)
+        if seen is None or self._count is None:
+            return  # the first look: deaths from before the app watched aren't new
+        now = time.monotonic()
+        if shrines - seen[1]:
+            self._shrine_at = now
+        rise = saved - seen[0]
+        if rise <= 0:
+            return
+        at_shrine = now - self._shrine_at < _SHRINE_SECONDS
+        logger.info("The save's death count went from %d to %d%s", seen[0], saved,
+                    " with a new shrine: not a death" if at_shrine else "")
+        if at_shrine or rise > _MAX_NEW_DEATHS:
+            return
+        new = rise - max(0, self._by_hand)
+        # Added by hand but not in the save yet (it was written for another reason):
+        # still owed, or that death would count again once it's saved.
+        owed = max(0, self._by_hand - rise)
+        if new > 0:
+            self.deaths_found.emit(self._count.game_id, new)
+        self._by_hand = owed  # what was just emitted came back through note_deaths
 
     def _show_learning(self) -> None:
         tried = self._deaths - (self._learning_since or 0)
+        if tried >= _GIVE_UP_DEATHS and self._learner.candidate_count > 1:
+            self._set_status(
+                "Several numbers in this save go up each time you die. It keeps learning "
+                "until only the death count is left; keep counting as usual."
+            )
+            return
         if tried >= _GIVE_UP_DEATHS:
             self._set_status(
                 f"No death count found in this save after {tried} deaths. This game "

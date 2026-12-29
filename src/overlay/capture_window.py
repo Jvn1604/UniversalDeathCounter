@@ -1,6 +1,6 @@
 """
 Base class for the frameless, always-on-top windows streamers capture in OBS
-(the death-counter overlay and the speedrun timer).
+(the death-counter overlay).
 
 It owns everything the two share:
 
@@ -363,7 +363,7 @@ class OutlineEffect(QGraphicsEffect):
     def _width(self) -> float:
         font = self._label.font()
         size = font.pixelSize() if font.pixelSize() > 0 else font.pointSizeF() * 1.33
-        return max(1.5, min(size * 0.06, 4.0))
+        return max(0.9, min(size * 0.06, 4.0))  # a thicker rim swallows small text
 
     def boundingRectFor(self, rect: QRectF) -> QRectF:  # noqa: N802 - Qt override
         width = self._width() + 1

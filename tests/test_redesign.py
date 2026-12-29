@@ -111,22 +111,19 @@ def test_one_home_per_function(window) -> None:
     assert window.menuBar().actions() == []  # the old menu bar duplicated everything
     more = [a.text() for a in window._more_menu.actions() if a.text()]
     assert more == [
-        "Save Progress…", "Load Save…", "Error Log…", "Bug Sheet (report or see known bugs)",
+        "Save Progress…", "Load Save…", "Back Up Everything…",
+        "Restore Everything…", "Error Log…", "Bug Sheet (report or see known bugs)",
         "What's New", "About", "Roll Back to an Earlier Version…", "Clear All Data…", "Quit",
     ]
     assert window._credit._url == "https://www.youtube.com/@ImDePhantom"
 
 
-def test_overlay_and_timer_window_show_on_off(window) -> None:
+def test_overlay_shows_on_off(window) -> None:
     assert not window._overlay_nav.is_on()
     window._toggle_overlay()
     assert window._overlay.isVisible() and window._overlay_nav.is_on()
     window._toggle_overlay()
     assert not window._overlay_nav.is_on()
-    window._toggle_timer_window()
-    assert window._timer_window_btn.is_on()
-    window._toggle_timer_window()
-    assert not window._timer_window_btn.is_on()
 
 
 def test_overlay_right_click_menu_changes_it(window, monkeypatch) -> None:
@@ -216,19 +213,16 @@ def test_guide_buttons_go_to_the_right_place(window, monkeypatch) -> None:
         ACTION_BOSSES,
         ACTION_CONSOLE,
         ACTION_OVERLAY,
-        ACTION_TIMER,
         GuideDialog,
     )
 
     opened: list[str] = []
     monkeypatch.setattr(window, "_open_boss_window", lambda: opened.append("bosses"))
-    dialog = GuideDialog({"timer_split": "Num+1"}, parent=window)
+    dialog = GuideDialog({"increment": "F9"}, parent=window)
     dialog.action_requested.connect(window._on_guide_action)
     assert dialog.tabs.count() == 3
     dialog.action_requested.emit(ACTION_CONSOLE)
-    assert window._pages.currentIndex() == 5
-    dialog.action_requested.emit(ACTION_TIMER)
-    assert window._pages.currentIndex() == 2
+    assert window._pages.currentIndex() == 4
     dialog.action_requested.emit(ACTION_BOSSES)
     assert opened == ["bosses"]
     dialog.action_requested.emit(ACTION_OVERLAY)

@@ -146,6 +146,78 @@ def test_death_that_fades_to_black_counts() -> None:
     assert deaths == 1
 
 
+# ---------------------------------------------------------------- bars of all kinds
+def _traffic(health: float) -> tuple[int, int, int]:
+    return (60, 200, 60) if health > 0.5 else (230, 200, 40) if health > 0.25 else (210, 40, 40)
+
+
+def _shaded(health: float) -> tuple[int, ...]:
+    return tuple(int(a * health + b * (1 - health))
+                 for a, b in zip((50, 210, 50), (220, 30, 30), strict=True))
+
+
+def _story(steps: list[tuple], color=lambda health: BAR_COLOR) -> int:
+    """
+    Deaths counted over ``steps``: (seconds, health at the start, at the end[, what
+    happens to the picture]) of a game whose scene keeps moving, watched as the app does.
+    """
+    from src.detection.screen_watch import ScreenWatch, WatchConfig
+    from src.detection.setup import HEALTH_COOLDOWN_SECONDS
+
+    rng = np.random.default_rng(1)
+    # Soft hills of light, brighter than the bar's dark track.
+    hills = 110 + 45 * np.sin(np.arange(640) / 25)[None, :] * np.cos(np.arange(360) / 20)[:, None]
+    scene = hills[..., None] * np.array([0.8, 1.0, 0.9]) + rng.normal(0, 6, (360, 640, 3))
+
+    def draw(health: float, how: str = "") -> np.ndarray:
+        frame = scene.copy()
+        if how == "black":
+            return np.zeros((360, 640, 3), dtype=np.uint8)
+        if how != "hidden":
+            frame[18:32, 32:224] = 25
+            frame[18:32, 32:32 + round(192 * health)] = (
+                (255, 255, 255) if how == "flash" else color(health))
+        return np.clip(frame * (0.3 if how == "dimmed" else 1), 0, 255).astype(np.uint8)
+
+    matcher = HealthBarMatcher(HealthBar.from_frame(draw(1.0), (0.045, 0.04, 0.31, 0.06)))
+    watch = ScreenWatch(WatchConfig(1, "g.exe", matcher, only_in_front=True,
+                                    required_frames=HealthBarMatcher.REQUIRED_FRAMES),
+                        HEALTH_COOLDOWN_SECONDS)
+    now, deaths = 0.0, 0
+    for seconds, start, end, *how in steps:
+        began = now
+        while now < began + seconds:
+            scene = np.roll(scene, (2, 6), (0, 1))
+            look = watch.seen(draw(start + (end - start) * (now - began) / seconds, *how), now)
+            deaths += look.death
+            now += look.wait
+    return deaths
+
+
+_ALIVE, _DEAD = (5, 1, 1), (4, 0, 0)
+
+
+@pytest.mark.parametrize(("steps", "deaths"), [
+    ([_ALIVE, _DEAD, _ALIVE], 1),  # one hit from full health
+    ([_ALIVE, (3, 0.8, 0.8), _DEAD, _ALIVE], 1),  # a big last hit
+    ([_ALIVE, (1, 0.3, 0.3), (2, 0, 0), (2, 1, 1), (1, 0.3, 0.3), (2, 0, 0), _ALIVE], 2),
+    ([_ALIVE, (3, 0.4, 0.4), (5, 0.4, 0.4, "hidden"), _ALIVE], 0),  # a map or a cutscene
+    ([_ALIVE, (3, 0.4, 0.4), (5, 0.4, 0.4, "dimmed"), _ALIVE], 0),
+    ([_ALIVE, (3, 0.4, 0.4), (5, 0.4, 0.4, "black"), _ALIVE], 0),  # a loading screen
+    ([_ALIVE, (5, 1, 1, "hidden"), _ALIVE], 0),
+    ([_ALIVE, (3, 0.5, 0.5), (1, 0.4, 0.4, "flash"), (4, 0.4, 0.4)], 0),
+])
+def test_an_empty_bar_is_a_death_and_a_hidden_one_isnt(steps, deaths) -> None:
+    assert _story(steps) == deaths
+
+
+@pytest.mark.parametrize("color", [_traffic, _shaded])
+def test_a_bar_that_changes_color_is_still_the_bar(color) -> None:
+    drain = (6, 1, 0.12)
+    assert _story([_ALIVE, drain, (3, 0.12, 0.12), _ALIVE], color) == 0
+    assert _story([_ALIVE, drain, _DEAD, _ALIVE], color) == 1
+
+
 def test_build_matcher_health_mode() -> None:
     options = _bar().to_options()
     assert isinstance(build_matcher(DETECTION_MODE_HEALTH, [], options), HealthBarMatcher)
@@ -266,9 +338,18 @@ def test_death_pattern_is_case_insensitive_and_validated() -> None:
     assert pattern.search("[12:00:01] [CHAT] Steve was slain by Zombie")
     assert pattern.search("STEVE DIED")
     assert not pattern.search("Alex was slain by Zombie")
-    for bad in ("", "   ", "(unclosed"):
+    for bad in ("", "   ", "(unclosed", "a{99999999999}", "(" * 5000 + ")" * 5000):
         with pytest.raises(ValueError):
             compile_death_pattern(bad)
+
+
+def test_a_death_pattern_that_could_freeze_the_app_is_refused() -> None:
+    for slow in ("(a+)+$", "(a*)*b", "((x|y+)z?)+", "(a?){25}", "(?:died.*)+by", "(?=(a+)+b)"):
+        with pytest.raises(ValueError, match="repeat"):
+            compile_death_pattern(slow)
+    for fine in ("died", ".*died.*by.*", "(steve )?died", "(ha)+", "(died|slain)+",
+                 r"\d+:\d+ you died", r"(\d{2}:){2}", "[a-z]+ was (killed|slain)( by .+)?"):
+        compile_death_pattern(fine)
 
 
 def test_scan_log_counts_matches(tmp_path) -> None:

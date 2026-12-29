@@ -21,6 +21,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
+from src.detection.status import FAILED, WAITING, WATCHING, Status
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -34,6 +35,22 @@ _DUPLICATE_SECONDS: float = 1.0
 _TEST_TAIL_BYTES: int = 256 * 1024
 
 
+def _repeats_a_repeat(part: object, repeated: bool = False) -> bool:
+    """
+    Whether a parsed pattern repeats something that itself varies in length, like
+    ``(a+)+``: such a search can take minutes on one line, and the app waits for it.
+    shortcut: overlapping choices like ``(a|aa)+`` aren't seen, until someone needs one.
+    """
+    if isinstance(part, re._parser.SubPattern):
+        part = part.data
+    if not isinstance(part, (list, tuple)):
+        return False
+    if len(part) == 2 and part[0] in (re._constants.MAX_REPEAT, re._constants.MIN_REPEAT):
+        low, high, inner = part[1]
+        return (repeated and low != high) or _repeats_a_repeat(inner, repeated or high > 1)
+    return any(_repeats_a_repeat(piece, repeated) for piece in part)
+
+
 def compile_death_pattern(text: str) -> re.Pattern[str]:
     """
     Compile the player's death pattern (a case-insensitive regular expression).
@@ -41,14 +58,19 @@ def compile_death_pattern(text: str) -> re.Pattern[str]:
     Plain words work as-is; ``|`` separates alternatives.
 
     Raises:
-        ValueError: If the pattern is empty or not a valid expression.
+        ValueError: If the pattern is empty, not a valid expression, or could freeze the app.
     """
     if not text.strip():
         raise ValueError("Enter the text that appears in the log when you die.")
     try:
-        return re.compile(text, re.IGNORECASE)
-    except re.error as exc:
+        pattern = re.compile(text, re.IGNORECASE)
+        slow = _repeats_a_repeat(re._parser.parse(text))
+    except (re.error, OverflowError, RecursionError) as exc:
         raise ValueError(f"That pattern isn't valid: {exc}") from exc
+    if slow:
+        raise ValueError("That pattern has a repeat inside a repeat, like (a+)+, which can "
+                         "freeze the app. Use the words from the log instead.")
+    return pattern
 
 
 def _decode(line: bytes) -> str:
@@ -135,11 +157,11 @@ class LogWatcher(QObject):
 
     Signals:
         death_detected: Emitted with the game id for each death line.
-        status_changed: Emitted with a short human-readable status line.
+        status_changed: Emitted with what it is doing now (a Status).
     """
 
     death_detected = Signal(int)
-    status_changed = Signal(str)
+    status_changed = Signal(object)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -148,14 +170,14 @@ class LogWatcher(QObject):
         self._config_version = 0
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
-        self._last_status = ""
+        self._last_status: Status | None = None
 
     def configure(self, config: LogWatchConfig | None) -> None:
         """Follow a new file (``None`` stops following). Starts the thread on first use."""
         with self._lock:
             self._config = config
             self._config_version += 1
-        self._last_status = ""
+        self._last_status = None
         if config is not None and self._thread is None:
             self._stop_event.clear()
             self._thread = threading.Thread(target=self._run, name="LogWatcher", daemon=True)
@@ -168,17 +190,17 @@ class LogWatcher(QObject):
             self._thread.join(timeout=2.0)
             self._thread = None
 
-    def _set_status(self, text: str) -> None:
-        if text != self._last_status:
-            self._last_status = text
-            self.status_changed.emit(text)
+    def _set_status(self, status: Status) -> None:
+        if status != self._last_status:
+            self._last_status = status
+            self.status_changed.emit(status)
 
     def _run(self) -> None:
         try:
             self._watch_loop()
         except Exception:  # noqa: BLE001 - detection must never crash the app
             logger.exception("Log watcher stopped unexpectedly")
-            self._set_status("Log detection stopped (error, see log)")
+            self._set_status(Status(FAILED, "Log detection stopped (error, see log)"))
 
     def _watch_loop(self) -> None:
         seen_version = -1
@@ -199,13 +221,13 @@ class LogWatcher(QObject):
             try:
                 lines = tail.poll()
             except OSError:
-                self._set_status(f"Can't read {name}. Is it locked by the game?")
+                self._set_status(Status(FAILED, f"Can't read {name}. Is it locked by the game?"))
                 self._stop_event.wait(_POLL_SECONDS * 4)
                 continue
             if lines is None:
-                self._set_status(f"Waiting for {name} to appear…")
+                self._set_status(Status(WAITING, f"Waiting for {name} to appear…"))
             else:
-                self._set_status(f"Watching {name} for deaths")
+                self._set_status(Status(WATCHING, f"Watching {name} for deaths"))
                 for line in lines:
                     if not config.pattern.search(line):
                         continue

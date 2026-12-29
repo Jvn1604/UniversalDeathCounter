@@ -18,9 +18,10 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from src.core.full_backup import finish_restore
 from src.ui.main_window import MainWindow
 from src.utils import single_instance
-from src.utils.constants import APP_NAME, APP_ORG, ICONS_DIR, LOG_DIR
+from src.utils.constants import APP_NAME, APP_ORG, ICONS_DIR, LOG_DIR, SAVES_DIR
 from src.utils.logger import get_logger
 from src.utils.platform_info import IS_WINDOWS, has_x11_display
 from src.utils.startup import refresh_registration
@@ -117,6 +118,18 @@ def main() -> int:
         return 0
 
     try:
+        restored = finish_restore(SAVES_DIR)
+    except (OSError, ValueError) as exc:
+        logger.exception("Couldn't finish restoring a backup")
+        QMessageBox.critical(
+            None, "Restore Everything",
+            f"The backup isn't fully restored yet: {exc}\n\nClose other programs that may be "
+            f"using {SAVES_DIR}, then open {APP_NAME} again to finish. Your data from before "
+            "is in its Saved Progress folder.",
+        )
+        return 1
+
+    try:
         window = MainWindow()
     except Exception:  # noqa: BLE001 - top-level guard for a clean error dialog
         logger.exception("Fatal error during application startup")
@@ -131,6 +144,8 @@ def main() -> int:
     single_instance.listen_for_others(window.bring_to_front)
     refresh_registration()
     window.show()
+    if restored:
+        window.say_restored()
     QTimer.singleShot(400, window.maybe_show_welcome)  # first run: the guide
     _quit_now(app.exec())
     return 0  # not reached

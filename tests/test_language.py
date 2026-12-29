@@ -61,6 +61,14 @@ combo.addItem("This session", userData="session")
 print(label.text() == i18n.tr("Settings") != "Settings",
       button.text() == i18n.tr("Home") != "Home",
       combo.itemText(0) != "This session" and combo.itemData(0) == "session")
+from src.detection.status import WATCHING, Status
+from src.ui.widgets import StatusPill
+pill, later = StatusPill(), StatusPill()
+status = Status(WATCHING, "Watching game.exe for deaths")
+pill.show_status(status)
+pill.show(); app.processEvents()
+pill.add_mirror(later)
+print(pill.text() != status.text and pill.status == later.status == status, later.state())
 """
 
 
@@ -70,4 +78,6 @@ def test_qt_shows_the_translations_but_keeps_the_data() -> None:
         [sys.executable, "-c", _SHOWN_IN_TAMIL.format(root=ROOT)],
         capture_output=True, text=True, encoding="utf-8", timeout=60,
     )
-    assert result.stdout.strip().endswith("True True True"), result.stderr[-2000:]
+    shown = result.stdout.split("\n")
+    assert "True True True" in shown, result.stderr[-2000:]
+    assert "True active" in shown  # the status stays known in English, and its dot green

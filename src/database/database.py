@@ -30,7 +30,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
-from src.core.speedrun import RunRecord
 from src.utils.constants import DATABASE_PATH
 from src.utils.logger import get_logger
 
@@ -46,11 +45,18 @@ EVENT_TOTAL_ADJUST: str = "total_adjust"
 
 # death_templates.kind
 SCREEN_DEATH: str = "death"
-SCREEN_PAUSE: str = "pause"
 SCREEN_VICTORY: str = "victory"  # a boss-kill banner, e.g. "GREAT ENEMY FELLED"
 
 
-def _utc_now_iso() -> str:
+_LOCK_WAIT_SECONDS: float = 5.0  # how long a save waits for a file another program holds
+
+
+def is_locked(error: sqlite3.Error) -> bool:
+    """Whether a save failed only because another program holds the file."""
+    return getattr(error, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY
+
+
+def utc_now_iso() -> str:
     """Return the current UTC time as an ISO-8601 string."""
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -81,10 +87,12 @@ class Database:
         self.detection_listeners: list[Callable[[int], None]] = []
         try:
             self._open()
-        except sqlite3.DatabaseError as exc:
-            # Exactly this class means "malformed" or "not a database". Its
-            # subclasses (locked, no permission...) say nothing about the file.
-            if type(exc) is not sqlite3.DatabaseError:
+        except (sqlite3.DatabaseError, UnicodeDecodeError) as exc:
+            # Exactly this class means "malformed" or "not a database"; text that can't
+            # be decoded is damage too. Its other subclasses (locked, no permission...)
+            # say nothing about the file.
+            if (type(exc) not in (sqlite3.DatabaseError, UnicodeDecodeError)
+                    and "Could not decode to UTF-8" not in str(exc)):
                 raise
             logger.exception("The database %s is damaged; starting a new one", self._db_path)
             self._set_aside()
@@ -110,7 +118,8 @@ class Database:
                     Database.damaged[self._db_path] = kept
 
     def _connect(self) -> None:
-        self._connection = sqlite3.connect(str(self._db_path), check_same_thread=False)
+        self._connection = sqlite3.connect(
+            str(self._db_path), check_same_thread=False, timeout=_LOCK_WAIT_SECONDS)
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
         # Each save is one short append, not a journal file written, synced and
@@ -194,34 +203,6 @@ class Database:
                 FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE
             )
             """,
-            # Speedrun splits per game (in order), and every attempt. An
-            # attempt's split names and cumulative times are JSON lists, so
-            # comparisons only use attempts made with the same splits.
-            """
-            CREATE TABLE IF NOT EXISTS speedrun_splits (
-                game_id INTEGER NOT NULL,
-                position INTEGER NOT NULL,
-                name TEXT NOT NULL,
-                PRIMARY KEY (game_id, position),
-                FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE
-            )
-            """,
-            """
-            CREATE TABLE IF NOT EXISTS speedrun_runs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                game_id INTEGER NOT NULL,
-                started_at TEXT NOT NULL,
-                ended_at TEXT NOT NULL,
-                finished INTEGER NOT NULL,
-                deaths INTEGER NOT NULL DEFAULT 0,
-                split_names TEXT NOT NULL,
-                split_times TEXT NOT NULL,
-                game_times TEXT NOT NULL DEFAULT '[]',
-                real_ms INTEGER,
-                game_ms INTEGER,
-                FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE
-            )
-            """,
             # A game can have several death screens (variants, or extra
             # captures added after a missed death); any one matching counts.
             """
@@ -285,19 +266,6 @@ class Database:
                 )
                 logger.info("Migrated schema: added kind column to death_templates")
 
-            cursor.execute("PRAGMA table_info(speedrun_runs)")
-            if "game_times" not in {row["name"] for row in cursor.fetchall()}:
-                cursor.execute(
-                    "ALTER TABLE speedrun_runs ADD COLUMN game_times TEXT NOT NULL DEFAULT '[]'"
-                )
-                logger.info("Migrated schema: added game_times column to speedrun_runs")
-            cursor.execute("PRAGMA table_info(speedrun_runs)")
-            columns = {row["name"] for row in cursor.fetchall()}
-            for column in ("real_ms", "game_ms"):  # where a continued run picks up
-                if column not in columns:
-                    cursor.execute(f"ALTER TABLE speedrun_runs ADD COLUMN {column} INTEGER")
-                    logger.info("Migrated schema: added %s column to speedrun_runs", column)
-
     def _create_indexes(self) -> None:
         """
         Totals per session, game and boss are sums over every death: without
@@ -318,17 +286,34 @@ class Database:
     # Low-level helpers
     # ----------------------------------------------------------------
     @contextmanager
+    def waiting_at_most(self, seconds: float) -> Iterator[None]:
+        """Saves in this block give up sooner on a file another program holds."""
+        self._connection.execute(f"PRAGMA busy_timeout = {int(seconds * 1000)}")
+        try:
+            yield
+        finally:
+            self._connection.execute(f"PRAGMA busy_timeout = {int(_LOCK_WAIT_SECONDS * 1000)}")
+
+    @contextmanager
     def _cursor(self) -> Iterator[sqlite3.Cursor]:
         """Context manager yielding a cursor and committing on success."""
         cursor = self._connection.cursor()
         try:
-            yield cursor
-            # Only after a write: reads need no commit.
-            if self._connection.in_transaction and not self._in_import:
-                self._connection.commit()
+            try:
+                yield cursor
+                # Only after a write: reads need no commit.
+                if self._connection.in_transaction and not self._in_import:
+                    self._connection.commit()
+            finally:
+                # Before the connection is closed (below): afterwards it's refused, which
+                # hid the real error, so a death wasn't tried again.
+                cursor.close()
         except sqlite3.Error as exc:
             if not self._in_import:
                 self._connection.rollback()
+            if is_locked(exc):  # nothing wrong with the connection
+                logger.debug("Another program holds the data file")  # once a second, while it does
+                raise
             logger.exception("Database operation failed; transaction rolled back")
             if isinstance(exc, sqlite3.OperationalError) and not self._in_import:
                 # A broken connection fails every later write too (a player lost
@@ -336,8 +321,6 @@ class Database:
                 self._connection.close()
                 self._connect()
             raise
-        finally:
-            cursor.close()
 
     def close(self) -> None:
         """Close the underlying database connection."""
@@ -363,7 +346,7 @@ class Database:
         with self._cursor() as cursor:
             cursor.execute(
                 "INSERT INTO games (name, created_at) VALUES (?, ?)",
-                (name.strip(), _utc_now_iso()),
+                (name.strip(), utc_now_iso()),
             )
             game_id = cursor.lastrowid
         logger.info("Created game '%s' (id=%s)", name, game_id)
@@ -479,8 +462,8 @@ class Database:
         """
         Store one more calibrated screen for a game; returns its id.
 
-        ``kind`` is ``SCREEN_DEATH`` (counts a death) or ``SCREEN_PAUSE`` (a
-        pause, loading or cutscene screen that stops the timer's game time).
+        ``kind`` is ``SCREEN_DEATH`` (counts a death) or ``SCREEN_VICTORY`` (a
+        boss beaten).
         """
         with self._cursor() as cursor:
             cursor.execute(
@@ -488,7 +471,7 @@ class Database:
                 INSERT INTO death_templates (game_id, region, template, created_at, kind)
                 VALUES (?, ?, ?, ?, ?)
                 """,
-                (game_id, region, sqlite3.Binary(template), _utc_now_iso(), kind),
+                (game_id, region, sqlite3.Binary(template), utc_now_iso(), kind),
             )
             template_id = cursor.lastrowid
         logger.info("Stored death-screen template id=%s for game_id=%s", template_id, game_id)
@@ -512,97 +495,6 @@ class Database:
         logger.info("Cleared %s-screen templates for game_id=%s", kind, game_id)
 
     # ----------------------------------------------------------------
-    # Speedrun splits and attempts
-    # ----------------------------------------------------------------
-    def get_speedrun_splits(self, game_id: int) -> list[str]:
-        """A game's split names, in order (empty if none set up)."""
-        with self._cursor() as cursor:
-            cursor.execute(
-                "SELECT name FROM speedrun_splits WHERE game_id = ? ORDER BY position",
-                (game_id,),
-            )
-            return [row["name"] for row in cursor.fetchall()]
-
-    def set_speedrun_splits(self, game_id: int, names: list[str]) -> None:
-        """Replace a game's split names (earlier attempts are kept)."""
-        with self._cursor() as cursor:
-            cursor.execute("DELETE FROM speedrun_splits WHERE game_id = ?", (game_id,))
-            cursor.executemany(
-                "INSERT INTO speedrun_splits (game_id, position, name) VALUES (?, ?, ?)",
-                [(game_id, index, name) for index, name in enumerate(names)],
-            )
-        logger.info("Set %d speedrun split(s) for game_id=%s", len(names), game_id)
-
-    def add_speedrun_run(self, game_id: int, run: RunRecord) -> None:
-        """Store one attempt (finished or reset)."""
-        with self._cursor() as cursor:
-            cursor.execute(
-                """
-                INSERT INTO speedrun_runs (game_id, started_at, ended_at, finished, deaths,
-                                           split_names, split_times, game_times,
-                                           real_ms, game_ms)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    game_id,
-                    run.started_at or _utc_now_iso(),
-                    run.ended_at or _utc_now_iso(),
-                    int(run.finished),
-                    run.deaths,
-                    json.dumps(run.split_names),
-                    json.dumps(run.split_times),
-                    json.dumps(run.game_times),
-                    run.real_ms,
-                    run.game_ms,
-                ),
-            )
-            run.run_id = cursor.lastrowid
-
-    def get_speedrun_runs(self, game_id: int, split_names: list[str]) -> list[RunRecord]:
-        """A game's attempts made with exactly these splits, oldest first."""
-        with self._cursor() as cursor:
-            cursor.execute(
-                "SELECT * FROM speedrun_runs WHERE game_id = ? AND split_names = ? ORDER BY id",
-                (game_id, json.dumps(split_names)),
-            )
-            rows = cursor.fetchall()
-        return [
-            RunRecord(
-                split_names=json.loads(row["split_names"]),
-                split_times=json.loads(row["split_times"]),
-                finished=bool(row["finished"]),
-                deaths=row["deaths"],
-                started_at=row["started_at"],
-                ended_at=row["ended_at"],
-                game_times=json.loads(row["game_times"] or "[]"),
-                run_id=row["id"],
-                real_ms=row["real_ms"],
-                game_ms=row["game_ms"],
-            )
-            for row in rows
-        ]
-
-    def delete_speedrun_run(self, run_id: int) -> None:
-        """Delete one attempt (e.g. a mistaken run in Run History)."""
-        with self._cursor() as cursor:
-            cursor.execute("DELETE FROM speedrun_runs WHERE id = ?", (run_id,))
-        logger.info("Deleted speedrun attempt id=%s", run_id)
-
-    def count_speedrun_attempts(self, game_id: int) -> int:
-        """Every attempt for a game, whatever its splits."""
-        with self._cursor() as cursor:
-            cursor.execute(
-                "SELECT COUNT(*) AS n FROM speedrun_runs WHERE game_id = ?", (game_id,)
-            )
-            return int(cursor.fetchone()["n"])
-
-    def clear_speedrun_runs(self, game_id: int) -> None:
-        """Delete a game's attempts (resets PB, golds and the attempt count)."""
-        with self._cursor() as cursor:
-            cursor.execute("DELETE FROM speedrun_runs WHERE game_id = ?", (game_id,))
-        logger.info("Cleared speedrun attempts for game_id=%s", game_id)
-
-    # ----------------------------------------------------------------
     # Bosses
     # ----------------------------------------------------------------
     def create_boss(self, game_id: int, name: str) -> int:
@@ -619,7 +511,7 @@ class Database:
         with self._cursor() as cursor:
             cursor.execute(
                 "INSERT INTO bosses (game_id, name, created_at) VALUES (?, ?, ?)",
-                (game_id, name.strip(), _utc_now_iso()),
+                (game_id, name.strip(), utc_now_iso()),
             )
             boss_id = cursor.lastrowid
         logger.info("Created boss '%s' (id=%s) for game_id=%s", name, boss_id, game_id)
@@ -643,7 +535,7 @@ class Database:
 
         That's story order for the built-in boss lists (and usually for bosses
         added while playing), which is what "next boss", auto-advance after a
-        kill, and splits made from the boss list need.
+        kill need.
         """
         with self._cursor() as cursor:
             cursor.execute(
@@ -693,7 +585,7 @@ class Database:
                     SET defeated = 1, defeated_at = ?, deaths_at_defeat = ?
                     WHERE id = ?
                     """,
-                    (_utc_now_iso(), deaths, boss_id),
+                    (utc_now_iso(), deaths, boss_id),
                 )
             logger.info("Boss id=%s marked defeated after %s death(s)", boss_id, deaths)
         else:
@@ -716,7 +608,7 @@ class Database:
         with self._cursor() as cursor:
             cursor.execute(
                 "INSERT INTO sessions (game_id, started_at, ended_at) VALUES (?, ?, NULL)",
-                (game_id, _utc_now_iso()),
+                (game_id, utc_now_iso()),
             )
             session_id = cursor.lastrowid
         logger.info("Started session id=%s for game_id=%s", session_id, game_id)
@@ -727,7 +619,7 @@ class Database:
         with self._cursor() as cursor:
             cursor.execute(
                 "UPDATE sessions SET ended_at = ? WHERE id = ?",
-                (_utc_now_iso(), session_id),
+                (utc_now_iso(), session_id),
             )
         logger.info("Ended session id=%s", session_id)
 
@@ -840,10 +732,12 @@ class Database:
         Returns:
             The id of the newly inserted event (used for fine-grained undo).
         """
-        event = (game_id, boss_id, session_id, delta, timestamp or _utc_now_iso(), note, kind)
+        event = (game_id, boss_id, session_id, delta, timestamp or utc_now_iso(), note, kind)
         try:
             return self._insert_death_event(event)
-        except sqlite3.OperationalError:
+        except sqlite3.OperationalError as exc:
+            if is_locked(exc):
+                raise  # it already waited; CounterManager keeps the death for later
             return self._insert_death_event(event)  # rolled back; on a new connection now
 
     def _insert_death_event(self, event: tuple[Any, ...]) -> int:
@@ -1123,7 +1017,7 @@ class Database:
         Export everything a restore needs as plain dicts.
 
         Games, bosses, sessions and death events, plus (since format 2) each
-        game's detection setup and saved screens, speedrun splits and runs.
+        game's detection setup and saved screens.
         Settings and profiles are not included.
 
         Returns:
@@ -1146,10 +1040,6 @@ class Database:
                 {**dict(row), "template": base64.b64encode(bytes(row["template"])).decode()}
                 for row in cursor.fetchall()
             ]
-            cursor.execute("SELECT * FROM speedrun_splits ORDER BY game_id, position")
-            splits = [dict(row) for row in cursor.fetchall()]
-            cursor.execute("SELECT * FROM speedrun_runs ORDER BY id")
-            runs = [dict(row) for row in cursor.fetchall()]
         return {
             "format_version": 2,
             "games": games,
@@ -1158,8 +1048,6 @@ class Database:
             "death_events": death_events,
             "game_detection": detection,
             "screens": screens,
-            "speedrun_splits": splits,
-            "speedrun_runs": runs,
         }
 
     def import_data(
@@ -1264,7 +1152,7 @@ class Database:
                     "INSERT INTO sessions (game_id, started_at, ended_at) VALUES (?, ?, ?)",
                     (
                         new_game_id,
-                        session.get("started_at") or _utc_now_iso(),
+                        session.get("started_at") or utc_now_iso(),
                         session.get("ended_at"),
                     ),
                 )
@@ -1297,7 +1185,7 @@ class Database:
     def _known_rows(self, game_ids: set[int]) -> dict[str, Any]:
         """What these games already have, keyed the way a merge compares them."""
         known: dict[str, Any] = {"bosses": {}, "sessions": {}, "events": {}, "screens": set(),
-                                 "runs": set(), "detection": set(), "splits": set()}
+                                 "detection": set()}
         if not game_ids:
             return known
         marks = ",".join("?" * len(game_ids))
@@ -1324,22 +1212,14 @@ class Database:
             )
             known["screens"] = {(r["game_id"], r["region"], bytes(r["template"]), r["kind"])
                                 for r in cursor.fetchall()}
-            cursor.execute(
-                f"SELECT game_id, started_at FROM speedrun_runs WHERE game_id IN ({marks})", ids
-            )
-            known["runs"] = {(r["game_id"], r["started_at"]) for r in cursor.fetchall()}
             cursor.execute(f"SELECT game_id FROM game_detection WHERE game_id IN ({marks})", ids)
             known["detection"] = {r["game_id"] for r in cursor.fetchall()}
-            cursor.execute(
-                f"SELECT DISTINCT game_id FROM speedrun_splits WHERE game_id IN ({marks})", ids
-            )
-            known["splits"] = {r["game_id"] for r in cursor.fetchall()}
         return known
 
     def _import_extras(
         self, data: dict[str, Any], game_id_map: dict[int, int], known: dict[str, Any]
     ) -> None:
-        """Format-2 parts of a backup: detection setup, screens, splits and runs."""
+        """Format-2 parts of a backup: detection setup and screens."""
         with self._cursor() as cursor:
             for row in data.get("game_detection", []):
                 game_id = game_id_map.get(row["game_id"])
@@ -1367,36 +1247,8 @@ class Database:
                             game_id,
                             row["region"],
                             sqlite3.Binary(template),
-                            row.get("created_at") or _utc_now_iso(),
+                            row.get("created_at") or utc_now_iso(),
                             row.get("kind") or SCREEN_DEATH,
-                        ),
-                    )
-            for row in data.get("speedrun_splits", []):
-                game_id = game_id_map.get(row["game_id"])
-                if game_id is not None and game_id not in known["splits"]:
-                    cursor.execute(
-                        "INSERT OR REPLACE INTO speedrun_splits (game_id, position, name) "
-                        "VALUES (?, ?, ?)",
-                        (game_id, row["position"], row["name"]),
-                    )
-            for row in data.get("speedrun_runs", []):
-                game_id = game_id_map.get(row["game_id"])
-                if game_id is not None and (game_id, row["started_at"]) not in known["runs"]:
-                    cursor.execute(
-                        "INSERT INTO speedrun_runs (game_id, started_at, ended_at, finished, "
-                        "deaths, split_names, split_times, game_times, real_ms, game_ms) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (
-                            game_id,
-                            row["started_at"],
-                            row["ended_at"],
-                            row["finished"],
-                            row.get("deaths", 0),
-                            row["split_names"],
-                            row["split_times"],
-                            row.get("game_times") or "[]",
-                            row.get("real_ms"),
-                            row.get("game_ms"),
                         ),
                     )
 

@@ -4,7 +4,7 @@ The detection setup of one game: how its deaths are noticed.
 A game's setup is its detection method (a death screen, the Souls preset, the
 health bar, a log file, or off), what to watch (the game's window, a whole
 display, a console window or an OBS source), its options, and its saved
-screens (death, boss victory, pause/loading). :class:`DetectionSetup` reads
+screens (death, boss victory). :class:`DetectionSetup` reads
 and changes all of that, and turns it into what the watchers need
 (:meth:`DetectionSetup.watch`), so no window has to know how it's stored.
 
@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.core.settings import Settings
-from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
+from src.database.database import SCREEN_DEATH, SCREEN_VICTORY, Database
 from src.detection.game_window import capture_game_frame, detection_available
 from src.detection.log_watcher import LogWatchConfig, compile_death_pattern
 from src.detection.matchers import (
@@ -38,6 +38,7 @@ from src.detection.obs_client import DEFAULT_PORT as OBS_DEFAULT_PORT
 from src.detection.obs_client import ObsClient
 from src.detection.save_watcher import SaveCount
 from src.detection.screen_watch import WatchConfig
+from src.detection.status import AUTO_DETECT_OFF, FAILED, OFF, WAITING, WATCHING, Status
 from src.utils.constants import (
     DETECTION_MODE_HEALTH,
     DETECTION_MODE_LOG,
@@ -55,10 +56,17 @@ from src.utils.constants import (
     SETTING_OBS_PORT,
 )
 
+HEALTH_COOLDOWN_SECONDS: float = 4.0
+
 # How the player knows they died: the choices of the add-game guide and of
 # Detection → No Death Screen?.
 DEATH_SCREEN, DEATH_HEALTH, DEATH_LOG, DEATH_SAVE, DEATH_KEYS = (
     "screen", "health", "log", "save", "keys",
+)
+
+# A setup's readiness: it can count deaths by itself, or the first thing it still needs.
+READY, NEEDS_METHOD, NEEDS_SOURCE, NEEDS_DEATH_SCREEN, NEEDS_HEALTH_BAR, NEEDS_LOG = (
+    "ready", "method", "source", "death screen", "health bar", "log",
 )
 
 if TYPE_CHECKING:
@@ -82,7 +90,7 @@ class Watch:
 
     screen: WatchConfig | None = None
     log: LogWatchConfig | None = None
-    status: str | None = None  # None: the watchers report their own live status
+    status: Status | None = None  # None: the watchers report their own live status
     cooldown: float = 8.0
     ask_capture_permission: bool = False  # macOS asks once for Screen Recording
 
@@ -177,8 +185,15 @@ class DetectionSetup:
         return len(self._db.get_death_templates(self.game_id, kind))
 
     @property
+    def counts_from_save(self) -> bool:
+        """Whether the game's save gives its deaths, so the screen isn't watched for them."""
+        return SaveCount(self._db, self.game_id).counts_deaths
+
+    @property
     def death_method(self) -> str:
         """How deaths count now, as the death-method choices name it."""
+        if self.counts_from_save:
+            return DEATH_SAVE
         mode = self.mode
         if mode == DETECTION_MODE_HEALTH:
             return DEATH_HEALTH
@@ -187,6 +202,27 @@ class DetectionSetup:
         if SaveCount(self._db, self.game_id).path:
             return DEATH_SAVE
         return DEATH_KEYS if mode == DETECTION_MODE_OFF else DEATH_SCREEN
+
+    @property
+    def readiness(self) -> str:
+        """
+        READY when the chosen method has all it needs, else the first thing missing.
+        Not whether it's working right now (paused, no capture here, game closed).
+        """
+        if self.counts_from_save:
+            return READY
+        mode = self.mode
+        if mode == DETECTION_MODE_OFF:
+            return NEEDS_METHOD
+        if mode == DETECTION_MODE_LOG:
+            return READY if self._log_config()[0] is not None else NEEDS_LOG
+        if not self.has_source:
+            return NEEDS_SOURCE
+        if mode == DETECTION_MODE_TEMPLATE and not self.screen_count():
+            return NEEDS_DEATH_SCREEN
+        if mode == DETECTION_MODE_HEALTH and HealthBar.from_options(self.options) is None:
+            return NEEDS_HEALTH_BAR
+        return READY
 
     # ---------------------------------------------------------------- writing
     @_announces
@@ -259,7 +295,7 @@ class DetectionSetup:
     @_announces
     def teach(self, template: DeathTemplate, kind: str = SCREEN_DEATH) -> None:
         """
-        Save one more screen of a kind (death, boss victory, pause/loading). A death
+        Save one more screen of a kind (death, boss victory). A death
         screen means "count from this": detection turns on if it was off.
         """
         self._db.add_death_template(self.game_id, template.region_json(),
@@ -290,6 +326,9 @@ class DetectionSetup:
             mode = DETECTION_MODE_TEMPLATE  # back to watching for a death screen
         if mode is not None:
             self.set_mode(mode)
+        save = SaveCount(self._db, self.game_id)
+        if method != DEATH_SAVE and save.path:
+            save.set_counting(False)  # a learned save only shows its number again
 
     # ---------------------------------------------------------------- building
     def obs_settings(self) -> tuple[str, int, str]:
@@ -315,11 +354,11 @@ class DetectionSetup:
         return capture_game_frame(self.exe_path, self.window_title, self.screen_display)
 
     def cooldown(self) -> float:
-        """Seconds between two counted deaths (app-wide)."""
+        """Seconds between two counted deaths, as the player set it."""
         return float(Settings(self._db).get(SETTING_DETECTION_COOLDOWN))
 
     def watch(self, *, paused: bool = False, can_capture: bool = True,
-              boss_id: int | None = None, timer_watch: bool = False) -> Watch:
+              boss_id: int | None = None) -> Watch:
         """
         What the screen and log watchers should do for this game.
 
@@ -327,36 +366,29 @@ class DetectionSetup:
             paused: The player paused auto-detect.
             can_capture: Screen capture works on this PC.
             boss_id: The selected boss: its victory screen is watched for.
-            timer_watch: A speedrun wants its auto-pause: also watch loads, pauses
-                and crashes, when there's a source and capture works (even paused).
         """
         mode = self.mode
         exe_path = self.exe_path
         screen: WatchConfig | None = None
         log: LogWatchConfig | None = None
-        status: str | None = None
+        status: Status | None = None
         ask_permission = False
-        if mode == DETECTION_MODE_OFF:
-            status = "Auto-detect off"
+        readiness = self.readiness
+        if readiness == NEEDS_METHOD:
+            status = AUTO_DETECT_OFF
         elif paused:
-            status = "Auto-detect paused"
+            status = Status(WAITING, "Auto-detect paused")
+        elif self.counts_from_save:  # nothing else counts too: a death would count twice
+            status = Status(WATCHING, "Watching the game's save file")
         elif mode == DETECTION_MODE_LOG:
             log, status = self._log_config()
         elif not can_capture:
-            status = "Auto-detect can't run here"
-        elif not self.has_source:
-            status = "Auto-detect off"
+            status = Status(FAILED, "Auto-detect can't run here")
+        elif readiness == NEEDS_SOURCE:
+            status = AUTO_DETECT_OFF
         else:
             screen = self._screen_config(mode, exe_path)
             ask_permission = bool(exe_path or self.screen_display)
-        if timer_watch and self.has_source and can_capture:
-            if screen is None:
-                screen = WatchConfig(game_id=self.game_id, exe_path=exe_path, matcher=None,
-                                     setup_hint="watching loads and pauses for the timer")
-            screen = dataclasses.replace(
-                screen, watch_activity=True,
-                pause_matcher=build_screen_matcher(self.screens(SCREEN_PAUSE)),
-            )
         victory = self._victory_matcher(boss_id, paused, can_capture)
         if victory is not None:
             if screen is None:
@@ -369,7 +401,12 @@ class DetectionSetup:
                 screen, window_title=self.window_title, screen_display=self.screen_display,
                 obs_source=self.obs_source, obs_host=host, obs_port=port, obs_password=password,
             )
-        return Watch(screen, log, status, self.cooldown(), ask_permission)
+        cooldown = self.cooldown()
+        if mode == DETECTION_MODE_HEALTH and not self.screens():
+            # Between two deaths the bar has to fill up again, so a quick retry is a
+            # new death. (With a death screen saved too, one death could count twice.)
+            cooldown = min(cooldown, HEALTH_COOLDOWN_SECONDS)
+        return Watch(screen, log, status, cooldown, ask_permission)
 
     def _screen_config(self, mode: str, exe_path: str | None) -> WatchConfig:
         # A None matcher still watches the window, buffering recent frames so
@@ -387,16 +424,17 @@ class DetectionSetup:
             setup_hint=f"at full health, press {hotkey} to mark your health bar",
         )
 
-    def _log_config(self) -> tuple[LogWatchConfig | None, str | None]:
+    def _log_config(self) -> tuple[LogWatchConfig | None, Status | None]:
         """The log watcher's config, or ``(None, status)`` explaining what's missing."""
         options = self.options
         log_path = str(options.get("log_path") or "")
         if not log_path:
-            return None, "Log detection: choose the game's log file in Set Up Detection."
+            return None, Status(
+                OFF, "Log detection: choose the game's log file in Set Up Detection.")
         try:
             pattern = compile_death_pattern(str(options.get("log_pattern") or ""))
         except ValueError:
-            return None, "Log detection: type the death text in Set Up Detection."
+            return None, Status(OFF, "Log detection: type the death text in Set Up Detection.")
         return LogWatchConfig(game_id=self.game_id, log_path=log_path, pattern=pattern), None
 
     def _victory_matcher(self, boss_id: int | None, paused: bool, can_capture: bool):

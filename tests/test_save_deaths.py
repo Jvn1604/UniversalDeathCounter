@@ -251,7 +251,7 @@ def window(tmp_path, monkeypatch):
     monkeypatch.setattr(profiles, "DATABASE_PATH", tmp_path / "death_counter.db")
     monkeypatch.setattr(mw.ProfileManager.__init__, "__defaults__", (tmp_path,))
     monkeypatch.setattr(mw.UpdateChecker, "check_async", lambda self: None)
-    monkeypatch.setattr(mw, "find_known_saves", lambda: [])
+    monkeypatch.setattr(mw, "find_known_saves", lambda **_: [])
     app = QApplication.instance() or QApplication([])
     win = mw.MainWindow()
     game = win._database.create_game("Elden Ring")
@@ -302,11 +302,13 @@ def test_the_save_card_waits_for_a_game(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(profiles, "DATABASE_PATH", tmp_path / "death_counter.db")
     monkeypatch.setattr(mw.ProfileManager.__init__, "__defaults__", (tmp_path,))
     monkeypatch.setattr(mw.UpdateChecker, "check_async", lambda self: None)
-    monkeypatch.setattr(mw, "find_known_saves", lambda: [])
+    monkeypatch.setattr(mw, "find_known_saves", lambda **_: [])
     app = QApplication.instance() or QApplication([])
     win = mw.MainWindow()
     try:
         win._show_page(_PAGE_DETECTION)
+        win._show_more_detection(True)
+        win._refresh_detection_page()
         assert not win._save_card.isVisibleTo(win)  # no game yet
         game = win._database.create_game("Sekiro")
         win._reload_games(select_game_id=game)

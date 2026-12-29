@@ -306,13 +306,6 @@ QLabel#StatLabel {
     color: #6b6f7b;
 }
 
-QLabel#TimerValue {
-    font-family: "Segoe UI";
-    font-size: 60px;
-    font-weight: 800;
-    color: #111216;
-}
-
 QLabel#StatusPill {
     background-color: #eef0f4;
     border: 1px solid #d9dce4;

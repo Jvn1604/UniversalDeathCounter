@@ -184,7 +184,7 @@ class LibraryDialog(QDialog):
             self._status.setText(f"Couldn't get that setup: {error}")
             return
         setup = DetectionSetup(self._database, self._game_id)
-        own = sum(setup.screen_count(kind) for kind in ("death", "victory", "pause"))
+        own = sum(setup.screen_count(kind) for kind in ("death", "victory"))
         if own and QMessageBox.question(
             self, "Use This Setup?",
             f"{self._game_name} already has {own} saved screen{'s' if own != 1 else ''}. "

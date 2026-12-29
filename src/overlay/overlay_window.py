@@ -13,13 +13,13 @@ boss name, the count as "DEATH - 12" beside a skull badge that evolves every
 Every visual aspect (colors, font, counter source, which lines are shown,
 font size, opacity, corner roundness, text outline) is user-configurable
 via Settings and applied live through :meth:`apply_display_settings`. The
-window behavior and background are shared with the speedrun timer through
+window behavior and background come from
 :class:`~src.overlay.capture_window.CaptureWindow`.
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
@@ -28,6 +28,8 @@ from PySide6.QtGui import (
     QPaintEvent,
     QPen,
     QPixmap,
+    QRegion,
+    QTransform,
 )
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -36,10 +38,12 @@ from src.core.settings import Settings
 from src.overlay.capture_window import CaptureWindow
 from src.overlay.designs import (
     DesignStyle,
-    design_size,
+    design_transform,
     is_design,
     paint_design,
 )
+from src.overlay.designs.drawing import picture_pixmap
+from src.overlay.effects import paint_effect
 from src.overlay.look import OverlayLook
 from src.ui.skulls import SKULL_BODY, skull_pixmap
 from src.utils.logger import get_logger
@@ -51,6 +55,7 @@ _ALIGNMENTS = {
     "center": Qt.AlignmentFlag.AlignHCenter,
     "right": Qt.AlignmentFlag.AlignRight,
 }
+_LINE_CSS = {"game": "font-weight: 600;", "caption": "letter-spacing: 2px;"}
 OVERLAY_WINDOW_TITLE = "DUDC Overlay"
 
 
@@ -73,11 +78,19 @@ class OverlayWindow(CaptureWindow):
 
         self._design_key: tuple = ()
         self._design_art: QPixmap | None = None
-        self._sized_for: tuple = ()  # (design, number size) the window was last sized for
+        self._sized_for: tuple = ()  # (design, size) the window was last sized for
         self._flashing = False
+        self._only_content = False  # painting for the effect: without the background
+        self._effect_art: QPixmap | None = None  # what the running effect moves
+        self._effect = QVariantAnimation(self)
+        self._effect.setStartValue(0.0)
+        self._effect.setEndValue(1.0)
+        self._effect.valueChanged.connect(lambda _t: self.update())
+        self._effect.finished.connect(self._end_effect)
         self._skull_art: QPixmap | None = None
 
         self._last_snapshot: CounterSnapshot | None = None
+        self._counted: tuple[str, int] | None = None  # what the number counted, and it
         # What's shown and how; the card's part of it goes to CaptureWindow.
         self._look = OverlayLook.from_settings(Settings())  # the defaults, until applied
 
@@ -101,7 +114,13 @@ class OverlayWindow(CaptureWindow):
         self._death_label = QLabel("DEATH - 0")
         self._caption_label = QLabel("THIS SESSION")
         self._stats_label = QLabel("")
+        self._own_label = QLabel("")
+        self._own_label.setTextFormat(Qt.TextFormat.PlainText)  # shown as typed
+        self._lines = {"game": self._game_label, "boss": self._boss_label,
+                       "caption": self._caption_label, "stats": self._stats_label,
+                       "own": self._own_label}
 
+        layout.addStretch(1)  # spare height goes around the lines, not between them
         layout.addWidget(self._game_label)
         layout.addWidget(self._boss_label)
         count_row = self._count_row = QHBoxLayout()
@@ -112,18 +131,30 @@ class OverlayWindow(CaptureWindow):
         layout.addLayout(count_row)
         layout.addWidget(self._caption_label)
         layout.addWidget(self._stats_label)
+        layout.addWidget(self._own_label)
+        layout.addStretch(1)
 
     def _restyle(self) -> None:
         """Re-apply all label styles for the current config (background: paintEvent)."""
         look = self._look
-        secondary = look.secondary
         font = self.font_css()
         self.update()
 
-        self._game_label.setStyleSheet(
-            f"color: {secondary}; font-size: 13px; font-weight: 500; {font}"
-        )
-        self._boss_label.setStyleSheet(f"color: {secondary}; font-size: 12px; {font}")
+        align = _ALIGNMENTS.get(look.align, Qt.AlignmentFlag.AlignLeft)
+        for label in self._lines.values():
+            self._layout.removeWidget(label)
+        above = 0
+        for name, line in look.line_styles:
+            label = self._lines[name]
+            label.setStyleSheet(
+                f"color: {line.color or look.secondary}; font-size: {look.line_px(name)}px; "
+                f"{_LINE_CSS.get(name, '')} {font}")
+            label.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
+            if line.above:  # after the stretch at the top, before the count
+                above += 1
+                self._layout.insertWidget(above, label)
+            else:  # before the stretch at the bottom
+                self._layout.insertWidget(self._layout.count() - 1, label)
         style = look.count_style
         self._death_label.setTextFormat(
             Qt.TextFormat.RichText if style.needs_html() else Qt.TextFormat.PlainText
@@ -135,30 +166,13 @@ class OverlayWindow(CaptureWindow):
         )
         pad = look.padding
         self._layout.setContentsMargins(pad, max(4, pad * 3 // 4), pad, max(4, pad * 3 // 4))
-        self._caption_label.setStyleSheet(
-            f"color: {secondary}; font-size: 10px; letter-spacing: 2px; {font}"
-        )
-        self._stats_label.setStyleSheet(f"color: {secondary}; font-size: 11px; {font}")
-        self.apply_outline(
-            (
-                self._game_label,
-                self._boss_label,
-                self._death_label,
-                self._caption_label,
-                self._stats_label,
-                self._skull_label,
-            )
-        )
+        self.apply_outline((*self._lines.values(), self._death_label, self._skull_label))
 
-        self._game_label.setVisible(look.show_game)
-        self._boss_label.setVisible(look.show_boss)
-        self._stats_label.setVisible(look.show_stats)
-        self._skull_label.setVisible(look.show_skull)
-        self._caption_label.setVisible(look.show_caption)
-        self._death_label.setVisible(True)  # a drawn design hides it
-        align = _ALIGNMENTS.get(look.align, Qt.AlignmentFlag.AlignLeft)
-        for label in (self._game_label, self._boss_label, self._caption_label, self._stats_label):
-            label.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
+        drawn = is_design(look.design)  # it draws everything itself
+        for name, label in self._lines.items():
+            label.setVisible(not drawn and look.shows(name))
+        self._skull_label.setVisible(not drawn and look.show_skull)
+        self._death_label.setVisible(not drawn)
         # The skull + number row: stretch on the side(s) away from the alignment.
         row = self._count_row
         while row.count():
@@ -169,29 +183,75 @@ class OverlayWindow(CaptureWindow):
         row.addWidget(self._death_label)
         if look.align in ("center", "left"):
             row.addStretch(1)
-        if is_design(look.design):  # the design draws everything itself
-            for label in (self._game_label, self._boss_label, self._skull_label,
-                          self._death_label, self._caption_label, self._stats_label):
-                label.setVisible(False)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
-        if not is_design(self._look.design):
-            super().paintEvent(event)
-        else:
+        if not self._only_content:
+            super().paintEvent(event)  # the card, picture or nothing behind
+        if self._effect_art is not None:
             painter = QPainter(self)
-            # Alpha 1, not 0: fully clear pixels would let clicks fall through.
-            painter.fillRect(self.rect(), QColor(0, 0, 0, 1))
+            painter.setOpacity(self._look.art_opacity if is_design(self._look.design) else 1.0)
+            paint_effect(painter, self._look.effect, self._effect_art, QRectF(self.rect()),
+                         float(self._effect.currentValue()))
+            painter.end()
+        elif is_design(self._look.design):
+            painter = QPainter(self)
             # The finished pictures fade, as on the stream page: fading each
             # shape as it's drawn would let the ones under it show through.
-            painter.setOpacity(self._look.design_opacity)
+            painter.setOpacity(self._look.art_opacity)
             painter.drawPixmap(0, 0, self._design_pixmap())
             painter.end()
-        if self._flashing:  # an auto-counted death: a red ring for a moment
+        # An auto-counted death: a red ring for a moment.
+        if self._flashing and not self._only_content:
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(QPen(QColor("#ff3d55"), 5))
             painter.drawRoundedRect(QRectF(self.rect()).adjusted(3, 3, -3, -3), 14, 14)
             painter.end()
+
+    def play_effect(self) -> None:
+        """The chosen effect for a counted death; again from the start if one is running."""
+        self._end_effect()
+        if not self.isVisible() or self._look.effect == "none":
+            return
+        if is_design(self._look.design):
+            self._effect_art = self._design_pixmap()
+        else:
+            self._effect_art = self._text_pixmap()
+            self._show_text(False)
+        self._effect.setDuration(self._look.effect_ms)
+        self._effect.start()
+
+    def _end_effect(self) -> None:
+        self._effect.stop()
+        if self._effect_art is not None:
+            self._effect_art = None
+            self._show_text(True)
+            self.update()
+
+    def _show_text(self, on: bool) -> None:
+        """The Classic card's text and skull: hidden, in their places, while the effect runs."""
+        drawn = is_design(self._look.design)
+        shown = {label: not drawn and self._look.shows(name)
+                 for name, label in self._lines.items()}
+        shown |= {self._skull_label: not drawn and self._look.show_skull,
+                  self._death_label: not drawn}
+        for label, wanted in shown.items():
+            policy = label.sizePolicy()
+            policy.setRetainSizeWhenHidden(wanted and not on)
+            label.setSizePolicy(policy)
+            label.setVisible(wanted and on)
+
+    def _text_pixmap(self) -> QPixmap:
+        """The Classic card's text and skull, without the card."""
+        self._layout.activate()
+        ratio = self.devicePixelRatioF()
+        art = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
+        art.setDevicePixelRatio(ratio)
+        art.fill(Qt.GlobalColor.transparent)
+        self._only_content = True
+        self.render(art, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+        self._only_content = False
+        return art
 
     def flash(self) -> None:
         """Show that an auto-counted death landed (a red ring, briefly)."""
@@ -205,6 +265,15 @@ class OverlayWindow(CaptureWindow):
         self._flashing = False
         self.update()
 
+    def _design_rect(self) -> QRectF:
+        """Inside the card. A window made very small keeps most of its room for the design."""
+        pad = min(self._look.art_padding, self.width() // 6, self.height() // 6)
+        return QRectF(self.rect()).adjusted(pad, pad, -pad, -pad)
+
+    def design_transform(self) -> QTransform:
+        """From the drawn design's canvas to this window."""
+        return design_transform(self._design_rect(), self._look.design, self._look.lines())
+
     def _design_pixmap(self) -> QPixmap:
         """
         The drawn design, painted once per change (count, size, look) and then
@@ -212,16 +281,16 @@ class OverlayWindow(CaptureWindow):
         """
         ratio = self.devicePixelRatioF()
         look = self._look
+        lines, inside = look.lines(), self._design_rect()
         key = (look.design, look.count_style.word, look.number, look.show_skull,
-               look.design_style, self.width(), self.height(), ratio)
+               look.design_style, lines, inside.x(), self.width(), self.height(), ratio)
         if key != self._design_key or self._design_art is None:
             art = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
             art.setDevicePixelRatio(ratio)
             art.fill(Qt.GlobalColor.transparent)
             painter = QPainter(art)
-            paint_design(painter, QRectF(0, 0, self.width(), self.height()), look.design,
-                         look.count_style.word, look.number,
-                         skull=look.show_skull, style=look.design_style)
+            paint_design(painter, inside, look.design, look.count_style.word, look.number,
+                         skull=look.show_skull, style=look.design_style, lines=lines)
             painter.end()
             self._design_key, self._design_art = key, art
         return self._design_art
@@ -252,27 +321,34 @@ class OverlayWindow(CaptureWindow):
     # ----------------------------------------------------------------
     def apply_display_settings(self, settings: Settings) -> None:
         """Apply the overlay's settings live."""
+        self._end_effect()
+        self._counted = None  # a number that changes with the settings is no death
         self._look = look = OverlayLook.from_settings(settings)  # counts: update_counters below
         self.apply_card(look)
-        self._fit_design()
+        grow = self._fit_design()
         self._restyle()
         if self._last_snapshot is not None:
             self.update_counters(self._last_snapshot)
+        if grow:
+            self._grow_to_fit()
 
-    def _fit_design(self) -> None:
+    def _fit_design(self) -> bool:
         """
-        A design's size follows Number size. Only when that or the design changes,
-        so a size the player dragged to stays until then.
+        A design's size follows Number size, its lines and background. Only when one of
+        those changes, so a size the player dragged to stays until then. True if the card should
+        grow to fit its text (once that's in place).
         """
         design, size = self._look.design, self._look.font_size
         if not is_design(design):
             self.setMinimumSize(220, 110)
-            self._sized_for = ()
-            return
+            before, self._sized_for = self._sized_for, ("classic", size)
+            return bool(before) and before != self._sized_for
         self.setMinimumSize(60, 24)
-        if self._sized_for != (design, size):
-            self._sized_for = (design, size)
-            self.resize(*design_size(design, size))
+        wanted = (design, self._look.design_size)
+        if self._sized_for != wanted:
+            self._sized_for = wanted
+            self.resize(*self._look.design_size)
+        return False
 
     def count_text(self) -> str:
         """The count as shown, as plain text (e.g. ``DEATH - 12``)."""
@@ -287,22 +363,43 @@ class OverlayWindow(CaptureWindow):
         """
         self._last_snapshot = snapshot
         look = self._look = self._look.showing(snapshot)
-        self._game_label.setText(look.game)
-        self._boss_label.setText(look.boss)
+        before, self._counted = self._counted, (look.counting, look.number)
+        for name, label in self._lines.items():
+            label.setText(getattr(look, name))
         style = look.count_style
         self._death_label.setText(
             style.html(look.number, look.font_size) if style.needs_html()
             else style.plain(look.number)
         )
         if look.show_skull:
-            art = skull_pixmap(
+            art = self._own_skull(look) or skull_pixmap(
                 look.number, look.skull_px, SKULL_BODY, look.text_color,
                 self.devicePixelRatioF(),
             )
             if art is not self._skull_art:  # only when the tier, size or color changes
                 self._skull_art = art
                 self._skull_label.setPixmap(art)
-        self._caption_label.setText(look.caption)
-        self._stats_label.setText(look.stats)
+        self.update()
+        if not is_design(look.design) and self._effect_art is None:
+            for name in ("boss", "own"):
+                self._lines[name].setVisible(look.shows(name))  # no empty line
+        if before is not None and before[0] == look.counting and look.number > before[1]:
+            self.play_effect()
+
+    def _own_skull(self, look: OverlayLook) -> QPixmap | None:
+        """The player's picture in place of the skull (classic card), if they chose one."""
         if is_design(look.design):
-            self.update()
+            return None
+        return picture_pixmap(
+            look.design_style.picture("skull"), look.skull_px, self.devicePixelRatioF())
+
+    def _grow_to_fit(self) -> None:
+        """
+        Wide or tall enough for what's shown; never smaller than the player made it.
+        Only after they changed the size or design: on a start or a death it would
+        move an overlay that's already placed in OBS.
+        """
+        self._layout.activate()
+        needed = self._layout.sizeHint()
+        if needed.width() > self.width() or needed.height() > self.height():
+            self.resize(self.size().expandedTo(needed))

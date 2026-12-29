@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QKeySequenceEdit,
     QLabel,
     QLineEdit,
@@ -40,15 +41,19 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.counter_manager import CounterSnapshot
-from src.core.settings import Settings
+from src.core.settings import GAME_LOOK, Settings
 from src.database.database import Database
 from src.hotkeys.conflicts import ERROR, WARNING, Conflict, find_conflicts, has_errors
 from src.hotkeys.gamepad import GamepadManager, combo_label, controllers_supported
 from src.hotkeys.hotkey_manager import HotkeyManager, global_hotkeys_available
+from src.overlay import look_file, looks
 from src.overlay.count_text import SEPARATORS
-from src.overlay.designs import DESIGNS
+from src.overlay.designs import DESIGNS, PARTS, has_panel, is_design, swappable_parts
+from src.overlay.effects import EFFECTS, SPEEDS
 from src.overlay.overlay_window import OverlayWindow
 from src.ui import dashboard, icons
+from src.ui.design_editor import DesignEditor
+from src.ui.design_picker import DesignPicker
 from src.ui.theme_picker import ThemeGallery
 from src.ui.widgets import guard_wheel
 from src.utils import i18n, startup
@@ -56,18 +61,17 @@ from src.utils.backgrounds import IMAGE_FILTER, import_background
 from src.utils.constants import (
     CONTROL_ACTIONS,
     FEATURES,
+    OVERLAY_PICTURE_HIDDEN,
     SETTING_BOSS_AUTO_ADVANCE,
-    SETTING_BOSS_AUTO_SPLIT,
     SETTING_BOSS_DETECTION,
     SETTING_CHECK_UPDATES,
     SETTING_CONFIRM_CLOSE,
     SETTING_DEATHS_TXT_ENABLED,
     SETTING_DEATHS_TXT_PATH,
     SETTING_DEATHS_TXT_TEMPLATE,
-    SETTING_FEATURE_COUNTER,
-    SETTING_FEATURE_TIMER,
     SETTING_GAME_ARTWORK,
     SETTING_LANGUAGE,
+    SETTING_LAST_GAME_ID,
     SETTING_MINIMIZE_TO_TRAY,
     SETTING_OVERLAY_ALIGN,
     SETTING_OVERLAY_ALWAYS_ON_TOP,
@@ -81,16 +85,29 @@ from src.utils.constants import (
     SETTING_OVERLAY_COUNTER_SOURCE,
     SETTING_OVERLAY_DESIGN,
     SETTING_OVERLAY_DESIGN_ACCENT,
+    SETTING_OVERLAY_DESIGN_BG_MODE,
     SETTING_OVERLAY_DESIGN_FONT,
+    SETTING_OVERLAY_DESIGN_LAYOUT,
     SETTING_OVERLAY_DESIGN_NUMBER,
+    SETTING_OVERLAY_DESIGN_PANEL,
     SETTING_OVERLAY_DESIGN_WORD,
+    SETTING_OVERLAY_EFFECT,
+    SETTING_OVERLAY_EFFECT_SPEED,
     SETTING_OVERLAY_FONT,
     SETTING_OVERLAY_FONT_SIZE,
     SETTING_OVERLAY_LETTER_SPACING,
+    SETTING_OVERLAY_LINE_COLOR_PREFIX,
+    SETTING_OVERLAY_LINE_PLACE_PREFIX,
+    SETTING_OVERLAY_LINE_SIZE_PREFIX,
     SETTING_OVERLAY_LOCKED,
+    SETTING_OVERLAY_LOOK,
+    SETTING_OVERLAY_LOOKS,
     SETTING_OVERLAY_NUMBER_BOLD,
     SETTING_OVERLAY_OPACITY,
+    SETTING_OVERLAY_OWN_LINE,
     SETTING_OVERLAY_PADDING,
+    SETTING_OVERLAY_PICTURE_PREFIX,
+    SETTING_OVERLAY_SEAL_TEXT,
     SETTING_OVERLAY_SECONDARY_COLOR,
     SETTING_OVERLAY_SEPARATOR,
     SETTING_OVERLAY_SHOW_BOSS,
@@ -99,20 +116,14 @@ from src.utils.constants import (
     SETTING_OVERLAY_SHOW_SKULL,
     SETTING_OVERLAY_SHOW_STATS,
     SETTING_OVERLAY_SKULL_SIZE,
+    SETTING_OVERLAY_STONE_TEXT,
     SETTING_OVERLAY_TEXT_COLOR,
     SETTING_OVERLAY_TEXT_OUTLINE,
+    SETTING_OVERLAY_USUAL_LOOK,
     SETTING_OVERLAY_WORD_AFTER,
     SETTING_OVERLAY_WORD_COLOR,
     SETTING_OVERLAY_WORD_SIZE,
     SETTING_THEME,
-    SETTING_TIMER_COMPARISON,
-    SETTING_TIMER_DIGITS,
-    SETTING_TIMER_METHOD,
-    SETTING_TIMER_PAUSE_BACKGROUND,
-    SETTING_TIMER_PAUSE_LOADING,
-    SETTING_TIMER_PAUSE_NOT_RESPONDING,
-    SETTING_TIMER_PAUSE_ON_CLOSE,
-    SETTING_TIMER_PAUSE_SCREENS,
     SETTING_UI_BG_DIM,
     SETTING_UI_BG_IMAGE,
     SETTING_UI_COUNTER_COLOR,
@@ -132,6 +143,12 @@ _BG_MODES: tuple[tuple[str, str], ...] = (
     ("transparent", "Transparent (just the text)"),
     ("image", "Image"),
 )
+_DESIGN_BG_MODES: tuple[tuple[str, str], ...] = (
+    ("transparent", "Nothing (just the design)"),
+    ("image", "Your own image"),
+    ("dark", "Card (solid color)"),
+    ("chroma", "Green screen (for OBS Chroma Key)"),
+)
 _ALIGN_LABELS: tuple[tuple[str, str], ...] = (
     ("left", "Left"), ("center", "Center"), ("right", "Right"),
 )
@@ -139,7 +156,6 @@ _COUNTER_SOURCE_LABELS: tuple[tuple[str, str], ...] = (
     ("session", "Deaths this session"),
     ("boss", "Deaths on this boss"),
     ("total", "All-time deaths"),
-    ("run", "Deaths this run"),
     ("save", "In-game deaths (from the save file, experimental)"),
 )
 
@@ -256,55 +272,38 @@ def _select_data(combo: QComboBox, value: str) -> None:
 _BOSS_OPTIONS: tuple[tuple[str, str], ...] = (
     (SETTING_BOSS_DETECTION, "Detect boss kills from saved victory screens"),
     (SETTING_BOSS_AUTO_ADVANCE, "After a boss is defeated, select the next boss"),
-    (SETTING_BOSS_AUTO_SPLIT, "After a boss is defeated, split the speedrun timer"),
-)
-_TIMER_COMPARISONS: tuple[tuple[str, str], ...] = (
-    ("pb", "Personal Best"),
-    ("previous", "Previous Run"),
-    ("best", "Best Segments (sum of best)"),
-)
-_TIMER_PRECISIONS: tuple[tuple[int, str], ...] = (
-    (0, "Seconds (1:23)"),
-    (1, "Tenths (1:23.4)"),
-    (2, "Hundredths (1:23.45)"),
-    (3, "Milliseconds (1:23.456)"),
-)
-_TIMER_PAUSE_OPTIONS: tuple[tuple[str, str], ...] = (
-    (SETTING_TIMER_PAUSE_ON_CLOSE, "Pause the timer if the game closes or crashes"),
-    (
-        SETTING_TIMER_PAUSE_NOT_RESPONDING,
-        "Stop game time while the game is frozen (Not Responding)",
-    ),
-    (SETTING_TIMER_PAUSE_LOADING, "Stop game time on black loading screens"),
-    (
-        SETTING_TIMER_PAUSE_SCREENS,
-        "Stop game time on pause, loading and cutscene screens you've marked",
-    ),
-    (
-        SETTING_TIMER_PAUSE_BACKGROUND,
-        "Stop game time while the game is minimized or in the background",
-    ),
 )
 
 
 class _ImageChoice(QWidget):
-    """Shows the chosen background image's name, with Choose… and Remove."""
+    """
+    Shows the chosen image's name, with Choose… and Remove. For a part of an
+    overlay design (``own`` names what it has itself) also Hide, and "Reset".
+    """
 
     changed = Signal()
 
-    def __init__(self, title: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, title: str, parent: QWidget | None = None, own: str = "", can_hide: bool = False
+    ) -> None:
         super().__init__(parent)
         self._title = title
+        self._own = own
         self._path = ""
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         self._label = QLabel()
         choose = QPushButton("Choose…")
         choose.clicked.connect(self._choose)
-        self._remove = QPushButton("Remove")
+        self._remove = QPushButton("Reset" if own else "Remove")
         self._remove.clicked.connect(lambda: self.set_path(""))
         row.addWidget(self._label, 1)
         row.addWidget(choose)
+        if can_hide:
+            hide = QPushButton("Hide")
+            hide.setToolTip("Leave this part out")
+            hide.clicked.connect(lambda: self.set_path(OVERLAY_PICTURE_HIDDEN))
+            row.addWidget(hide)
         row.addWidget(self._remove)
         self.set_path("")
 
@@ -315,8 +314,13 @@ class _ImageChoice(QWidget):
         if path != self._path:
             self._path = path
             self.changed.emit()
-        self._label.setText(Path(path).name if path else "None")
-        self._label.setToolTip(path)
+        if path == OVERLAY_PICTURE_HIDDEN:
+            self._label.setText("Hidden")
+        elif path and self._own:
+            self._label.setText("Your picture")  # the copy's name says nothing
+        else:
+            self._label.setText(Path(path).name if path else self._own or "None")
+        self._label.setToolTip(path if path != OVERLAY_PICTURE_HIDDEN else "")
         self._remove.setEnabled(bool(path))
 
     def _choose(self) -> None:
@@ -359,8 +363,9 @@ class SettingsWindow(QDialog):
     settings_changed = Signal()
     preview_changed = Signal(dict)
     features_previewed = Signal(dict)  # {feature setting: on} as ticked, before saving
+    effect_requested = Signal()  # play the death effect on the real overlay
     saved = Signal(dict)  # the settings from before this save (for Undo)
-    TAB_GENERAL, TAB_APPEARANCE, TAB_OVERLAY, TAB_SPEEDRUN, TAB_CONTROLS = range(5)
+    TAB_GENERAL, TAB_APPEARANCE, TAB_OVERLAY, TAB_CONTROLS = range(4)
 
     def __init__(
         self,
@@ -377,12 +382,14 @@ class SettingsWindow(QDialog):
         self._embedded = embedded
         if embedded:
             self.setWindowFlags(Qt.WindowType.Widget)
+        self._database = database
         self._prefs = Settings(database)
         self._gamepad = gamepad
         self._hotkeys = hotkeys  # probes whether keys are taken by other programs
         self._availability: dict[str, bool] = {}
         self._recording_action: str | None = None
         self._text_color = "#ff4d4d"
+        self._loading = True  # until the saved values are in the controls
         self.previewed = False  # True once the main window showed unsaved looks
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
@@ -429,11 +436,6 @@ class SettingsWindow(QDialog):
             ):
                 values[id(widget)] = widget.text()
         return values
-
-    def _show_timer_settings(self, on: bool) -> None:
-        """The Speedrun tab and the boss-split option only with the timer switched on."""
-        self._tabs.setTabVisible(self.TAB_SPEEDRUN, on)
-        self._boss_checks[SETTING_BOSS_AUTO_SPLIT].setVisible(on)
 
     def _space_out(self) -> None:
         """Clear gaps: between the sections, and between the rows inside them."""
@@ -525,7 +527,6 @@ class SettingsWindow(QDialog):
             (self._scrolling(general_page), "General", "settings"),
             (self._build_appearance_page(), "Appearance", "palette"),
             (self._build_overlay_page(), "Overlay", "layers"),
-            (self._build_speedrun_page(), "Speedrun", "timer"),
             (self._build_controls_page(), "Controls", "gamepad-2"),
         ):
             index = tabs.addTab(
@@ -561,8 +562,8 @@ class SettingsWindow(QDialog):
         features_layout.setSpacing(12)
         features_note = QLabel(
             "Switch off what you don't use: it disappears from the sidebar, menus and "
-            "tray, and its keys and background work stop. Your data stays; switch it "
-            "back on any time."
+            "tray, and its background work stops. Your data stays; switch it back on "
+            "any time."
         )
         features_note.setWordWrap(True)
         features_note.setObjectName("Muted")
@@ -594,12 +595,6 @@ class SettingsWindow(QDialog):
         layout.addWidget(boss_group)
 
         # --- Streaming (deaths.txt) ---
-        self._feature_checks[SETTING_FEATURE_TIMER].toggled.connect(self._show_timer_settings)
-        # The death counter and the timer can't both be off: there'd be nothing left.
-        counter_check = self._feature_checks[SETTING_FEATURE_COUNTER]
-        timer_check = self._feature_checks[SETTING_FEATURE_TIMER]
-        counter_check.toggled.connect(lambda on: on or timer_check.setChecked(True))
-        timer_check.toggled.connect(lambda on: on or counter_check.setChecked(True))
         for check in self._feature_checks.values():
             check.toggled.connect(
                 lambda _on: self.features_previewed.emit(
@@ -713,7 +708,7 @@ class SettingsWindow(QDialog):
         return self._scrolling(page)
 
     def _build_overlay_page(self) -> QWidget:
-        """The overlay (and timer / mini windows): background, text, what's shown."""
+        """The overlay (and mini window): background, text, what's shown."""
         page = QWidget()
         layout = QVBoxLayout(page)
 
@@ -735,15 +730,42 @@ class SettingsWindow(QDialog):
         preview_tip.setWordWrap(True)
         preview_layout.addWidget(self._overlay_preview)
         preview_layout.addSpacing(10)
-        preview_layout.addWidget(preview_tip, 1)
+        self._design_editor = DesignEditor(self._overlay_preview)
+        beside = QVBoxLayout()
+        beside.addWidget(self._design_editor)
+        beside.addWidget(preview_tip)
+        beside.addStretch(1)
+        preview_layout.addLayout(beside, 1)
         layout.addWidget(preview_group)
 
         design_group = QGroupBox("Design")
         design_form = QFormLayout(design_group)
-        self._design_combo = QComboBox()
-        for value, label in DESIGNS:
-            self._design_combo.addItem(label, userData=value)
-        design_form.addRow("Design", self._design_combo)
+        self._design_combo = QComboBox(design_group)  # holds the choice; the pictures show it
+        self._design_combo.hide()
+        self._design_picker = DesignPicker(self._design_combo)
+        design_form.addRow(self._design_picker)
+        look_row = QHBoxLayout()
+        self._delete_look = QPushButton("Delete Look")
+        for button, clicked, tip in (
+            (QPushButton("Save as My Look…"), self._save_as_look,
+             "Keep everything on this page but the Window section under a name of your own."),
+            (QPushButton("Share…"), self._share_look,
+             "Save this look and its pictures as a file for a friend."),
+            (QPushButton("Add From File…"), self._add_look, "Add a look a friend shared."),
+            (self._delete_look, self._remove_look, "Remove this saved look."),
+        ):
+            button.setToolTip(tip)
+            button.clicked.connect(clicked)
+            look_row.addWidget(button)
+        look_row.addStretch(1)
+        design_form.addRow(look_row)
+        self._game_look_check = QCheckBox()
+        self._game_look_check.setToolTip(
+            "The overlay changes to this look whenever you pick this game, and back to your "
+            "usual one for games without a look of their own."
+        )
+        self._game_look_check.clicked.connect(self._use_for_game)
+        design_form.addRow(self._game_look_check)
         # A drawn design's own touches (hidden for the Classic card, which uses
         # the Background and Text settings below).
         self._design_accent = _ColorChoice("Design Accent Color", default_label="Design's own")
@@ -753,23 +775,43 @@ class SettingsWindow(QDialog):
         self._design_number = _ColorChoice("Design Number Color", default_label="Design's own")
         self._design_word = _ColorChoice("Design Word Color", default_label="Design's own")
         self._design_font_combo = _font_combo("Design's own font")
-        self._design_rows = []
-        for label, widget in (("Accent color", self._design_accent),
-                              ("Number color", self._design_number),
-                              ("Word color", self._design_word),
-                              ("Font", self._design_font_combo)):
+        self._design_panel = _ColorChoice("Design Panel Color", default_label="Design's own")
+        self._design_panel.setToolTip("The dark panel behind the text.")
+        self._seal_text = QLineEdit()
+        self._seal_text.setPlaceholderText("Design's own")
+        self._seal_text.setMaxLength(6)
+        self._seal_text.setToolTip("Your own sign or letters on the red seal.")
+        self._stone_text = QLineEdit()
+        self._stone_text.setPlaceholderText("R.I.P.")
+        self._stone_text.setMaxLength(16)
+        # The player's own pictures: the skull's for every design, the others per design.
+        self._part_images = {
+            part: _ImageChoice(f"{label} Picture", own="Design's own", can_hide=part != "skull")
+            for part, label in (("skull", "Skull"), *PARTS)
+        }
+        self._part_images["skull"].setToolTip(
+            "Shown in place of the skull, in every design. To leave it out, untick "
+            "Skull badge under Show.")
+        for label, widget in (
+            ("Accent color", self._design_accent),
+            ("Number color", self._design_number),
+            ("Word color", self._design_word),
+            ("Panel color", self._design_panel),
+            ("Font", self._design_font_combo),
+            ("Seal text", self._seal_text),
+            ("Text on the stone", self._stone_text),
+            ("Skull picture", self._part_images["skull"]),
+            *((f"{label} picture", self._part_images[part]) for part, label in PARTS),
+        ):
             design_form.addRow(label, widget)
-            self._design_rows.append((design_form.labelForField(widget), widget))
         design_note = QLabel(
-            "Classic card uses everything below. The other designs are complete looks "
-            "of their own: they show the count with your death word (DEATH shows as "
-            "\"Deaths\"), on the overlay and in the OBS Browser Source. Color them "
-            "and pick their font above."
+            "Only the settings that work with the chosen design are shown, here and below. "
+            "A picture with a see-through background (PNG) fits best. OBS shows the same."
         )
         design_note.setObjectName("Muted")
         design_note.setWordWrap(True)
         design_form.addRow(design_note)
-        self._design_combo.currentIndexChanged.connect(self._show_design_rows)
+        self._design_combo.currentIndexChanged.connect(self._on_design_chosen)
         layout.addWidget(design_group)
 
         overlay_group = QGroupBox("Background")
@@ -778,6 +820,10 @@ class SettingsWindow(QDialog):
         for mode, label in _BG_MODES:
             self._bg_mode_combo.addItem(label, userData=mode)
         overlay_form.addRow("Background", self._bg_mode_combo)
+        self._design_bg_combo = QComboBox()
+        for mode, label in _DESIGN_BG_MODES:
+            self._design_bg_combo.addItem(label, userData=mode)
+        overlay_form.addRow("Behind the design", self._design_bg_combo)
         self._card_color = _ColorChoice("Overlay Card Color", default_label="Default")
         overlay_form.addRow("Card color", self._card_color)
         self._overlay_image = _ImageChoice("Overlay Background")
@@ -786,7 +832,8 @@ class SettingsWindow(QDialog):
         self._opacity_spin.setRange(0.1, 1.0)
         self._opacity_spin.setSingleStep(0.05)
         self._opacity_spin.setToolTip(
-            "Of the card or image, or the whole design. Green screen is always solid."
+            "Of the card or image; with nothing behind a design, of the whole design. "
+            "Green screen is always solid."
         )
         overlay_form.addRow("Opacity", self._opacity_spin)
         self._radius_spin = QSpinBox()
@@ -806,6 +853,7 @@ class SettingsWindow(QDialog):
         transparent_note.setObjectName("Muted")
         transparent_note.setWordWrap(True)
         overlay_form.addRow(transparent_note)
+        self._transparent_note = transparent_note
         layout.addWidget(overlay_group)
 
         text_group = QGroupBox("Text")
@@ -824,6 +872,7 @@ class SettingsWindow(QDialog):
         text_form.addRow("Number color", color_row)
         self._secondary_color = _ColorChoice("Overlay Text Color", default_label="Auto")
         text_form.addRow("Other text color", self._secondary_color)
+        self._number_color_row = color_row
         self._text_edge_combo = QComboBox()
         for value, label in TEXT_EDGES:
             self._text_edge_combo.addItem(label, userData=value)
@@ -864,24 +913,70 @@ class SettingsWindow(QDialog):
         for value, label in _ALIGN_LABELS:
             self._align_combo.addItem(label, userData=value)
         text_form.addRow("Alignment", self._align_combo)
+        self._look_forms = (design_form, overlay_form, text_form)
         layout.addWidget(text_group)
 
         show_group = QGroupBox("Show")
-        show_layout = QVBoxLayout(show_group)
+        show_grid = QGridLayout(show_group)
+        show_grid.setColumnStretch(4, 1)
         self._show_game_check = QCheckBox("Game name")
         self._show_boss_check = QCheckBox("Boss name")
         self._show_stats_check = QCheckBox("Session • All-time line")
         self._show_skull_check = QCheckBox("Skull badge (it evolves every 10 deaths)")
         self._show_caption_check = QCheckBox("What it counts, and the skull's rank")
-        for check in (
-            self._show_game_check,
-            self._show_boss_check,
-            self._show_skull_check,
-            self._show_caption_check,
-            self._show_stats_check,
-        ):
-            show_layout.addWidget(check)
+        self._own_line_edit = QLineEdit()
+        self._own_line_edit.setPlaceholderText("e.g. {game} - try {deaths}")
+        self._own_line_edit.setMaxLength(80)
+        self._own_line_edit.setToolTip(
+            "Words in { } are filled in: {game} {boss} {deaths} {session} {boss_deaths} {total}. "
+            "Empty: no line of your own."
+        )
+        for column, title in enumerate(("", "Place", "Size", "Color")):
+            heading = QLabel(title)
+            heading.setObjectName("Muted")
+            show_grid.addWidget(heading, 0, column)
+        self._line_controls: dict[str, tuple[QComboBox, QSpinBox, _ColorChoice]] = {}
+        for row, (line, widget, label) in enumerate((
+            ("game", self._show_game_check, "Game name"),
+            ("boss", self._show_boss_check, "Boss name"),
+            ("caption", self._show_caption_check, "What it counts"),
+            ("stats", self._show_stats_check, "Session line"),
+            ("own", self._own_line_edit, "Your own line"),
+        ), start=1):
+            place = QComboBox()
+            place.addItem("Above", userData="above")
+            place.addItem("Below", userData="below")
+            place.setAccessibleName(f"{label}: place")
+            size = QSpinBox()
+            size.setRange(50, 250)
+            size.setSingleStep(10)
+            size.setSuffix(" %")
+            size.setAccessibleName(f"{label}: size")
+            color = _ColorChoice(f"{label} Color", default_label="Auto")
+            if line == "own":  # its text needs the whole width
+                show_grid.addWidget(widget, row + 1, 0, 1, 4)
+                widget = QLabel(label)
+            for column, control in enumerate((widget, place, size, color)):
+                show_grid.addWidget(control, row, column)
+            self._line_controls[line] = (place, size, color)
+        show_grid.addWidget(self._show_skull_check, 7, 0, 1, 4)
         layout.addWidget(show_group)
+
+        effect_group = QGroupBox("When You Die")
+        effect_form = QFormLayout(effect_group)
+        self._effect_combo = QComboBox()
+        for value, label in EFFECTS:
+            self._effect_combo.addItem(label, userData=value)
+        self._effect_speed_combo = QComboBox()
+        for value, label in SPEEDS:
+            self._effect_speed_combo.addItem(label, userData=value)
+        self._play_effect = QPushButton("Play It")
+        self._play_effect.setToolTip("Shows it on your overlay, if that's on, and in the preview.")
+        self._play_effect.clicked.connect(self._show_effect)
+        effect_form.addRow("Effect", self._effect_combo)
+        effect_form.addRow("Speed", self._effect_speed_combo)
+        effect_form.addRow(self._play_effect)
+        layout.addWidget(effect_group)
 
         window_group = QGroupBox("Window")
         window_layout = QVBoxLayout(window_group)
@@ -913,6 +1008,7 @@ class SettingsWindow(QDialog):
     # ----------------------------------------------------------------
     def _connect_preview(self) -> None:
         """Every look control previews on change (connected after loading the values)."""
+        self._overlay_image.changed.connect(self._show_chosen_image)
         self._gallery.theme_changed.connect(self._schedule_preview)
         for combo in (
             self._ui_font_combo,
@@ -921,11 +1017,16 @@ class SettingsWindow(QDialog):
             self._overlay_font_combo,
             self._design_combo,
             self._design_font_combo,
+            self._design_bg_combo,
             self._text_edge_combo,
         ):
             combo.currentIndexChanged.connect(self._schedule_preview)
         self._align_combo.currentIndexChanged.connect(self._schedule_preview)
-        self._count_label_edit.textChanged.connect(self._schedule_preview)
+        self._design_editor.changed.connect(self._schedule_preview)
+        for combo in (self._effect_combo, self._effect_speed_combo):
+            combo.currentIndexChanged.connect(self._schedule_preview)
+        for edit in (self._count_label_edit, self._seal_text, self._stone_text):
+            edit.textChanged.connect(self._schedule_preview)
         for combo in (self._word_position_combo, self._separator_combo):
             combo.currentIndexChanged.connect(self._schedule_preview)
         self._word_color.changed.connect(self._schedule_preview)
@@ -944,6 +1045,8 @@ class SettingsWindow(QDialog):
             self._design_accent,
             self._design_number,
             self._design_word,
+            self._design_panel,
+            *self._part_images.values(),
         ):
             choice.changed.connect(self._schedule_preview)
         self._ui_bg_dim.valueChanged.connect(self._schedule_preview)
@@ -960,16 +1063,44 @@ class SettingsWindow(QDialog):
             self._border_check,
         ):
             check.toggled.connect(self._schedule_preview)
+        self._own_line_edit.textChanged.connect(self._schedule_preview)
+        for place, size, color in self._line_controls.values():
+            place.currentIndexChanged.connect(self._schedule_preview)
+            size.valueChanged.connect(self._schedule_preview)
+            color.changed.connect(self._schedule_preview)
         self._update_overlay_preview()
 
+    def _show_chosen_image(self) -> None:
+        """Choosing a background image also turns it on."""
+        if self._overlay_image.path() and not self._loading:
+            drawn = is_design(self._form_design)
+            _select_data(self._design_bg_combo if drawn else self._bg_mode_combo, "image")
+
     def _show_design_rows(self, *_args) -> None:
-        """The design's colour and font rows: only for a drawn design."""
-        drawn = self._design_combo.currentData() != "classic"
-        for label, widget in self._design_rows:
-            label.setVisible(drawn)
-            widget.setVisible(drawn)
+        """Only the rows that do something in the chosen design."""
+        design = self._form_design
+        drawn = is_design(design)
+        parts = swappable_parts(design)
+        design_form, overlay_form, text_form = self._look_forms
+        for widget in (self._design_accent, self._design_number, self._design_word,
+                       self._design_font_combo):
+            design_form.setRowVisible(widget, drawn)
+        design_form.setRowVisible(self._design_panel, has_panel(design))
+        design_form.setRowVisible(self._seal_text, "seal" in parts)
+        design_form.setRowVisible(self._stone_text, design == "tombstone")
+        for part, choice in self._part_images.items():
+            design_form.setRowVisible(choice, part == "skull" or part in parts)
+        overlay_form.setRowVisible(self._bg_mode_combo, not drawn)
+        overlay_form.setRowVisible(self._design_bg_combo, drawn)
+        overlay_form.setRowVisible(self._transparent_note, not drawn)
+        for row in (self._overlay_font_combo, self._number_color_row, self._word_position_combo,
+                    self._separator_combo, self._word_color, self._word_size_spin,
+                    self._bold_check, self._spacing_spin, self._skull_size_spin):
+            text_form.setRowVisible(row, not drawn)
 
     def _schedule_preview(self, *_args) -> None:
+        if self._loading:
+            return
         self._dirty_timer.start()  # colours, images and themes change looks too
         self._update_overlay_preview()
         self._preview_timer.start()
@@ -979,15 +1110,21 @@ class SettingsWindow(QDialog):
         self.preview_changed.emit(self._look_values())
 
     def _update_overlay_preview(self) -> None:
-        self._overlay_preview.apply_display_settings(
+        preview = self._overlay_preview
+        preview.apply_display_settings(
             Settings({**self._prefs.stored(), **self._look_values()}))
+        size = QSize(280, 150)
+        if is_design(preview.design):  # its own shape, with its lines
+            size = QSize(*preview.look.design_size).scaled(
+                420, 300, Qt.AspectRatioMode.KeepAspectRatio)
+        else:  # a big number needs more room, up to a point
+            size = size.expandedTo(preview.layout().sizeHint()).boundedTo(QSize(520, 320))
+        preview.setFixedSize(size)
+        self._design_editor.refresh()
 
     def _look_values(self) -> dict[str, str]:
         """The look settings as the form has them now (strings, like the settings table)."""
-
-        def flag(check: QCheckBox) -> str:
-            return "true" if check.isChecked() else "false"
-
+        look = self._form_look()
         return {
             SETTING_THEME: self._gallery.theme(),
             SETTING_UI_TEXT_COLOR: self._ui_text_color.color(),
@@ -996,6 +1133,29 @@ class SettingsWindow(QDialog):
             SETTING_UI_BG_IMAGE: self._ui_bg_image.path(),
             SETTING_UI_BG_DIM: str(self._ui_bg_dim.value()),
             SETTING_GAME_ARTWORK: "true" if self._artwork_check.isChecked() else "false",
+            SETTING_OVERLAY_COUNTER_SOURCE: self._counter_source_combo.currentData(),
+            SETTING_OVERLAY_DESIGN: self._form_design,
+            SETTING_OVERLAY_LOOK: self._slot if looks.saved_name(self._slot) else "",
+            SETTING_OVERLAY_LOOKS: looks.dump(self._all_looks()),
+            **look,
+        }
+
+    @property
+    def _form_design(self) -> str:
+        return self._looks[self._slot].design
+
+    def _all_looks(self) -> dict[str, looks.Look]:
+        """Every slot's look, with the form's changes in the chosen one."""
+        shown = looks.Look(self._form_design, looks.whole(self._form_look()))
+        return {**self._looks, self._slot: shown}
+
+    def _form_look(self) -> dict[str, str]:
+        """The chosen design's own look (``looks.LOOK_KEYS``) as the form has it."""
+
+        def flag(check: QCheckBox) -> str:
+            return "true" if check.isChecked() else "false"
+
+        return {
             SETTING_OVERLAY_CARD_COLOR: self._card_color.color(),
             SETTING_OVERLAY_BG_IMAGE: self._overlay_image.path(),
             SETTING_OVERLAY_CORNER_RADIUS: str(self._radius_spin.value()),
@@ -1003,12 +1163,17 @@ class SettingsWindow(QDialog):
             SETTING_OVERLAY_SECONDARY_COLOR: self._secondary_color.color(),
             SETTING_OVERLAY_TEXT_OUTLINE: self._text_edge_combo.currentData(),
             SETTING_OVERLAY_BG_MODE: self._bg_mode_combo.currentData(),
-            SETTING_OVERLAY_DESIGN: self._design_combo.currentData(),
             SETTING_OVERLAY_DESIGN_ACCENT: self._design_accent.color(),
             SETTING_OVERLAY_DESIGN_NUMBER: self._design_number.color(),
             SETTING_OVERLAY_DESIGN_WORD: self._design_word.color(),
             SETTING_OVERLAY_DESIGN_FONT: self._design_font_combo.currentData() or "",
-            SETTING_OVERLAY_COUNTER_SOURCE: self._counter_source_combo.currentData(),
+            SETTING_OVERLAY_DESIGN_LAYOUT: self._design_editor.layout_text(),
+            SETTING_OVERLAY_DESIGN_PANEL: self._design_panel.color(),
+            SETTING_OVERLAY_DESIGN_BG_MODE: self._design_bg_combo.currentData(),
+            SETTING_OVERLAY_SEAL_TEXT: self._seal_text.text().strip(),
+            SETTING_OVERLAY_STONE_TEXT: self._stone_text.text().strip(),
+            **{SETTING_OVERLAY_PICTURE_PREFIX + part: choice.path()
+               for part, choice in self._part_images.items()},
             SETTING_OVERLAY_TEXT_COLOR: self._text_color,
             SETTING_OVERLAY_FONT_SIZE: str(self._font_size_spin.value()),
             SETTING_OVERLAY_OPACITY: str(self._opacity_spin.value()),
@@ -1028,48 +1193,17 @@ class SettingsWindow(QDialog):
             SETTING_OVERLAY_SKULL_SIZE: str(self._skull_size_spin.value()),
             SETTING_OVERLAY_PADDING: str(self._padding_spin.value()),
             SETTING_OVERLAY_ALIGN: self._align_combo.currentData(),
+            SETTING_OVERLAY_EFFECT: self._effect_combo.currentData(),
+            SETTING_OVERLAY_EFFECT_SPEED: self._effect_speed_combo.currentData(),
+            SETTING_OVERLAY_OWN_LINE: self._own_line_edit.text().strip(),
+            **{prefix + line: value
+               for line, (place, size, color) in self._line_controls.items()
+               for prefix, value in (
+                   (SETTING_OVERLAY_LINE_PLACE_PREFIX, place.currentData()),
+                   (SETTING_OVERLAY_LINE_SIZE_PREFIX, str(size.value())),
+                   (SETTING_OVERLAY_LINE_COLOR_PREFIX, color.color()),
+               )},
         }
-
-    def _build_speedrun_page(self) -> QWidget:
-        """Speedrun timer: timing method, comparison, precision and auto-pause."""
-        page = QWidget()
-        layout = QVBoxLayout(page)
-
-        timer_group = QGroupBox("Timer")
-        timer_form = QFormLayout(timer_group)
-        self._timer_method_combo = QComboBox()
-        self._timer_method_combo.addItem("Real Time", userData="real")
-        self._timer_method_combo.addItem("Game Time (without loads and pauses)", userData="game")
-        timer_form.addRow("Timing method", self._timer_method_combo)
-        self._timer_comparison_combo = QComboBox()
-        for value, label in _TIMER_COMPARISONS:
-            self._timer_comparison_combo.addItem(label, userData=value)
-        timer_form.addRow("Compare against", self._timer_comparison_combo)
-        self._timer_digits_combo = QComboBox()
-        for digits, label in _TIMER_PRECISIONS:
-            self._timer_digits_combo.addItem(label, userData=str(digits))
-        timer_form.addRow("Precision", self._timer_digits_combo)
-        layout.addWidget(timer_group)
-
-        pause_group = QGroupBox("Automatic pausing")
-        pause_layout = QVBoxLayout(pause_group)
-        self._timer_pause_checks: dict[str, QCheckBox] = {}
-        for key, label in _TIMER_PAUSE_OPTIONS:
-            check = QCheckBox(label)
-            pause_layout.addWidget(check)
-            self._timer_pause_checks[key] = check
-        note = QLabel(
-            "Only the first one stops the whole timer. The others stop game time only; "
-            "real time keeps running, as speedrun rules expect. Mark pause, loading and "
-            "cutscene screens on the Detection page. Needs the game's .exe set."
-        )
-        note.setWordWrap(True)
-        note.setObjectName("Muted")
-        note.setStyleSheet("font-size: 11px;")
-        pause_layout.addWidget(note)
-        layout.addWidget(pause_group)
-        layout.addStretch()
-        return page
 
     def _build_controls_page(self) -> QWidget:
         """Keyboard + controller binding per action, with record/clear buttons."""
@@ -1303,6 +1437,16 @@ class SettingsWindow(QDialog):
     def _load_current_values(self) -> None:
         self._loaded_settings = self._prefs.stored()
         settings = self._prefs
+        self._loading = True
+        self._looks = looks.remembered(settings)
+        self._slot = looks.slot(settings)
+        game = settings.get(SETTING_LAST_GAME_ID)
+        self._game = self._database.get_game(int(game)) if game.isdigit() else None
+        self._game_slot = settings.get(GAME_LOOK, self._game["id"]) if self._game else ""
+        self._list_looks()
+        self._load_look(settings)
+        self._show_design_rows()
+        self._loading = False
 
         self._gallery.set_theme(settings.get(SETTING_THEME))
         self._ui_text_color.set_color(settings.get(SETTING_UI_TEXT_COLOR))
@@ -1311,12 +1455,6 @@ class SettingsWindow(QDialog):
         self._ui_bg_image.set_path(settings.get(SETTING_UI_BG_IMAGE))
         self._ui_bg_dim.setValue(settings.get(SETTING_UI_BG_DIM))
         self._artwork_check.setChecked(settings.get(SETTING_GAME_ARTWORK))
-        self._card_color.set_color(settings.get(SETTING_OVERLAY_CARD_COLOR))
-        self._overlay_image.set_path(settings.get(SETTING_OVERLAY_BG_IMAGE))
-        self._radius_spin.setValue(settings.get(SETTING_OVERLAY_CORNER_RADIUS))
-        _select_data(self._overlay_font_combo, settings.get(SETTING_OVERLAY_FONT))
-        self._secondary_color.set_color(settings.get(SETTING_OVERLAY_SECONDARY_COLOR))
-        _select_data(self._text_edge_combo, settings.get(SETTING_OVERLAY_TEXT_OUTLINE))
         self._confirm_close_check.setChecked(
             settings.get(SETTING_CONFIRM_CLOSE)
         )
@@ -1332,19 +1470,51 @@ class SettingsWindow(QDialog):
         )
         for key, check in (*self._boss_checks.items(), *self._feature_checks.items()):
             check.setChecked(settings.get(key))
-        self._show_timer_settings(settings.get(SETTING_FEATURE_TIMER))
 
-        _select_data(self._bg_mode_combo, settings.get(SETTING_OVERLAY_BG_MODE))
-        _select_data(self._design_combo, settings.get(SETTING_OVERLAY_DESIGN))
-        self._design_accent.set_color(settings.get(SETTING_OVERLAY_DESIGN_ACCENT))
-        self._design_number.set_color(settings.get(SETTING_OVERLAY_DESIGN_NUMBER))
-        self._design_word.set_color(settings.get(SETTING_OVERLAY_DESIGN_WORD))
-        _select_data(self._design_font_combo, settings.get(SETTING_OVERLAY_DESIGN_FONT))
-        self._show_design_rows()
         _select_data(
             self._counter_source_combo,
             settings.get(SETTING_OVERLAY_COUNTER_SOURCE),
         )
+        self._always_on_top_check.setChecked(
+            settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP)
+        )
+        self._locked_check.setChecked(settings.get(SETTING_OVERLAY_LOCKED))
+        self._click_through_check.setChecked(
+            settings.get(SETTING_OVERLAY_CLICK_THROUGH)
+        )
+
+        self._deaths_txt_check.setChecked(
+            settings.get(SETTING_DEATHS_TXT_ENABLED)
+        )
+        self._deaths_txt_path.setText(settings.get(SETTING_DEATHS_TXT_PATH))
+        self._deaths_txt_template.setText(
+            settings.get(SETTING_DEATHS_TXT_TEMPLATE)
+        )
+
+        for action, _label, setting_key, _default in CONTROL_ACTIONS:
+            self._key_edits[action].setKeySequence(QKeySequence(settings.get(setting_key)))
+            self._set_pad(action, settings.get(pad_setting(action)))
+
+    def _load_look(self, settings: Settings) -> None:
+        """Show one look in the overlay page's controls."""
+        self._card_color.set_color(settings.get(SETTING_OVERLAY_CARD_COLOR))
+        self._overlay_image.set_path(settings.get(SETTING_OVERLAY_BG_IMAGE))
+        self._radius_spin.setValue(settings.get(SETTING_OVERLAY_CORNER_RADIUS))
+        _select_data(self._overlay_font_combo, settings.get(SETTING_OVERLAY_FONT))
+        self._secondary_color.set_color(settings.get(SETTING_OVERLAY_SECONDARY_COLOR))
+        _select_data(self._text_edge_combo, settings.get(SETTING_OVERLAY_TEXT_OUTLINE))
+        _select_data(self._bg_mode_combo, settings.get(SETTING_OVERLAY_BG_MODE))
+        self._design_accent.set_color(settings.get(SETTING_OVERLAY_DESIGN_ACCENT))
+        self._design_number.set_color(settings.get(SETTING_OVERLAY_DESIGN_NUMBER))
+        self._design_word.set_color(settings.get(SETTING_OVERLAY_DESIGN_WORD))
+        _select_data(self._design_font_combo, settings.get(SETTING_OVERLAY_DESIGN_FONT))
+        self._design_editor.set_layout_text(settings.get(SETTING_OVERLAY_DESIGN_LAYOUT))
+        self._design_panel.set_color(settings.get(SETTING_OVERLAY_DESIGN_PANEL))
+        _select_data(self._design_bg_combo, settings.get(SETTING_OVERLAY_DESIGN_BG_MODE))
+        self._seal_text.setText(settings.get(SETTING_OVERLAY_SEAL_TEXT))
+        self._stone_text.setText(settings.get(SETTING_OVERLAY_STONE_TEXT))
+        for part, choice in self._part_images.items():
+            choice.set_path(settings.get(SETTING_OVERLAY_PICTURE_PREFIX + part))
         self._text_color = settings.get(SETTING_OVERLAY_TEXT_COLOR) or "#ff4d4d"
         self._update_color_button()
         self._font_size_spin.setValue(settings.get(SETTING_OVERLAY_FONT_SIZE))
@@ -1356,9 +1526,6 @@ class SettingsWindow(QDialog):
         )
         self._show_skull_check.setChecked(
             settings.get(SETTING_OVERLAY_SHOW_SKULL)
-        )
-        self._always_on_top_check.setChecked(
-            settings.get(SETTING_OVERLAY_ALWAYS_ON_TOP)
         )
         self._show_caption_check.setChecked(
             settings.get(SETTING_OVERLAY_SHOW_CAPTION)
@@ -1378,30 +1545,112 @@ class SettingsWindow(QDialog):
             spin.setValue(settings.get(key))
         self._bold_check.setChecked(settings.get(SETTING_OVERLAY_NUMBER_BOLD))
         _select_data(self._align_combo, settings.get(SETTING_OVERLAY_ALIGN))
-        self._locked_check.setChecked(settings.get(SETTING_OVERLAY_LOCKED))
-        self._click_through_check.setChecked(
-            settings.get(SETTING_OVERLAY_CLICK_THROUGH)
-        )
+        _select_data(self._effect_combo, settings.get(SETTING_OVERLAY_EFFECT))
+        _select_data(self._effect_speed_combo, settings.get(SETTING_OVERLAY_EFFECT_SPEED))
+        self._own_line_edit.setText(settings.get(SETTING_OVERLAY_OWN_LINE))
+        for line, (place, size, color) in self._line_controls.items():
+            _select_data(place, settings.get(SETTING_OVERLAY_LINE_PLACE_PREFIX + line))
+            size.setValue(settings.get(SETTING_OVERLAY_LINE_SIZE_PREFIX + line))
+            color.set_color(settings.get(SETTING_OVERLAY_LINE_COLOR_PREFIX + line))
 
-        self._deaths_txt_check.setChecked(
-            settings.get(SETTING_DEATHS_TXT_ENABLED)
-        )
-        self._deaths_txt_path.setText(settings.get(SETTING_DEATHS_TXT_PATH))
-        self._deaths_txt_template.setText(
-            settings.get(SETTING_DEATHS_TXT_TEMPLATE)
-        )
+    def _on_design_chosen(self, *_args) -> None:
+        """Another design: its own look comes out, this one's is kept for later."""
+        if self._loading:
+            return
+        self._looks = self._all_looks()
+        self._wear(self._design_combo.currentData())
 
-        _select_data(self._timer_method_combo, settings.get(SETTING_TIMER_METHOD))
-        _select_data(
-            self._timer_comparison_combo, settings.get(SETTING_TIMER_COMPARISON)
-        )
-        _select_data(self._timer_digits_combo, str(settings.get(SETTING_TIMER_DIGITS)))
-        for key, check in self._timer_pause_checks.items():
-            check.setChecked(settings.get(key))
+    def _wear(self, slot: str) -> None:
+        """Show slot ``slot``'s look in the form."""
+        self._slot = slot
+        self._loading = True  # one preview at the end, not one per control
+        self._load_look(Settings(self._looks[self._slot].values))
+        self._list_looks()
+        self._loading = False
+        self._show_design_rows()
+        self._schedule_preview()
 
-        for action, _label, setting_key, _default in CONTROL_ACTIONS:
-            self._key_edits[action].setKeySequence(QKeySequence(settings.get(setting_key)))
-            self._set_pad(action, settings.get(pad_setting(action)))
+    def _list_looks(self) -> None:
+        """The designs and saved looks to choose from, and what can be done with this one."""
+        saved = [(looks.saved_name(slot), slot) for slot in self._looks if looks.saved_name(slot)]
+        self._design_combo.blockSignals(True)
+        self._design_combo.clear()
+        for value, label in (*DESIGNS, *((slot, name) for name, slot in saved)):
+            self._design_combo.addItem(label, userData=value)
+        _select_data(self._design_combo, self._slot)
+        self._design_combo.blockSignals(False)
+        self._design_picker.show_looks([(name, self._looks[slot]) for name, slot in saved])
+        self._delete_look.setVisible(bool(looks.saved_name(self._slot)))
+        self._game_look_check.setVisible(self._game is not None)
+        if self._game is not None:
+            name = str(self._game["name"]).replace("&", "&&")
+            self._game_look_check.setText(f"Always use this look for {name}")
+            self._game_look_check.setChecked(self._game_slot == self._slot)
+
+    def _show_effect(self) -> None:
+        if self._preview_timer.isActive():  # a change not shown yet: that first
+            self._preview_timer.stop()
+            self._send_preview()
+        self._overlay_preview.play_effect()
+        self.effect_requested.emit()
+
+    def _use_for_game(self, on: bool) -> None:
+        self._game_slot = self._slot if on else ""
+
+    def _save_as_look(self) -> None:
+        name, ok = QInputDialog.getText(
+            self, "Save as My Look", "Name:", text=looks.saved_name(self._slot))
+        name = looks.clean_name(name)
+        if not ok or not name:
+            return
+        slot = looks.saved_slot(name)
+        if slot in self._looks and slot != self._slot and not self._confirmed(
+                "Replace Look", f"Replace your look “{name}” with this one?"):
+            return
+        self._keep_look(slot, self._all_looks()[self._slot])
+
+    def _keep_look(self, slot: str, look: looks.Look) -> None:
+        """Add a look and show it. Like every change here, it's kept by Save."""
+        self._looks = {**self._all_looks(), slot: look}
+        self._wear(slot)
+
+    def _remove_look(self) -> None:
+        name = looks.saved_name(self._slot)
+        if not name or not self._confirmed("Delete Look", f"Delete your look “{name}”?"):
+            return
+        design = self._form_design
+        if self._game_slot == self._slot:
+            self._game_slot = ""
+        del self._looks[self._slot]
+        self._wear(design)
+
+    def _share_look(self) -> None:
+        name = looks.saved_name(self._slot) or self._design_combo.currentText()
+        plain = "".join(c for c in name if c.isalnum() or c in " -_").strip() or "look"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Share This Look", f"{plain}.dudclook", look_file.FILE_FILTER)
+        if path:
+            try:
+                look_file.save_look(Path(path), name, self._all_looks()[self._slot])
+            except OSError as exc:
+                QMessageBox.warning(self, "Share This Look", f"Couldn't save the file: {exc}")
+
+    def _add_look(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Add a Look", "", look_file.FILE_FILTER)
+        if not path:
+            return
+        try:
+            name, look = look_file.open_look(Path(path))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Add a Look", str(exc))
+            return
+        slot, number = looks.saved_slot(name), 2
+        while slot in self._looks:  # never over one of the player's own
+            slot, number = looks.saved_slot(f"{name} {number}"), number + 1
+        self._keep_look(slot, look)
+
+    def _confirmed(self, title: str, question: str) -> bool:
+        return QMessageBox.question(self, title, question) == QMessageBox.StandardButton.Yes
 
     def _save(self) -> None:
         if self._apply() and not self._embedded:
@@ -1416,8 +1665,14 @@ class SettingsWindow(QDialog):
             )
             return False
         before = self._prefs.stored()
+        slot_before = looks.slot(self._prefs)
         for key, value in self._look_values().items():
             self._prefs.set(key, value)
+        if self._game is not None:
+            if (self._game_slot and not self._prefs.get(GAME_LOOK, self._game["id"])
+                    and not self._prefs.get(SETTING_OVERLAY_USUAL_LOOK)):
+                self._prefs.set(SETTING_OVERLAY_USUAL_LOOK, slot_before)  # for the other games
+            self._prefs.set(GAME_LOOK, self._game_slot, self._game["id"])
         self._prefs.set(SETTING_MINIMIZE_TO_TRAY, self._minimize_tray_check.isChecked())
         self._prefs.set(SETTING_CONFIRM_CLOSE, self._confirm_close_check.isChecked())
         if startup.startup_supported():
@@ -1445,12 +1700,6 @@ class SettingsWindow(QDialog):
         self._prefs.set(SETTING_DEATHS_TXT_PATH, self._deaths_txt_path.text().strip())
         template = self._deaths_txt_template.text().strip() or "{game} - {boss}: {deaths}"
         self._prefs.set(SETTING_DEATHS_TXT_TEMPLATE, template)
-
-        self._prefs.set(SETTING_TIMER_METHOD, self._timer_method_combo.currentData())
-        self._prefs.set(SETTING_TIMER_COMPARISON, self._timer_comparison_combo.currentData())
-        self._prefs.set(SETTING_TIMER_DIGITS, self._timer_digits_combo.currentData())
-        for key, check in self._timer_pause_checks.items():
-            self._prefs.set(key, check.isChecked())
 
         # An empty field means "unbound" for keyboard and controller alike.
         for action, _label, setting_key, _default in CONTROL_ACTIONS:

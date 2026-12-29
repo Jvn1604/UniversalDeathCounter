@@ -1,10 +1,9 @@
 """
 Adding a game, step by step.
 
-1. Where the game comes from: a normal PC game (pick its .exe), a Microsoft
-   Store / Game Pass game (its folder is locked, so it's picked from its
-   window while it runs), or an emulator / cloud / console stream (the app
-   watches the whole display).
+1. Which game: picked from the open windows (easiest, and the only way for
+   Microsoft Store / Game Pass games, whose folder is locked), its .exe, or
+   an emulator / cloud / console stream (the app watches the whole display).
 2. How a death shows: a death screen (the app learns it on the next death),
    or, for games without one, the health bar, the game's log file, the death
    count in its save file, or just a key / controller button.
@@ -95,8 +94,8 @@ def _title(text: str) -> QLabel:
 # ---------------------------------------------------------------- running games
 class RunningGameList(QWidget):
     """
-    Steps for a Microsoft Store / Game Pass game, and its window picked from
-    a list that refreshes by itself, so starting the game now just works.
+    A game picked from the open windows, in a list that refreshes by itself,
+    so starting the game now just works.
     """
 
     def __init__(self, windows: Callable[[], list[WindowInfo]] = list_windows,
@@ -108,12 +107,9 @@ class RunningGameList(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
         steps = QLabel(
-            "Microsoft Store and Game Pass games are kept in a locked folder, so their "
-            ".exe can't be browsed to. The app finds the game from its window instead:"
             "<ol style='margin-left:-20px'>"
-            "<li><b>Start the game</b> (windowed or borderless is easiest).</li>"
-            "<li><b>Click it in the list below</b>. It shows up by itself.</li>"
-            "<li>Click <b>Use This Game</b>.</li></ol>"
+            "<li><b>Start the game</b>, then come back here (Alt+Tab).</li>"
+            "<li><b>Click it in the list below</b>. It shows up by itself.</li></ol>"
         )
         steps.setWordWrap(True)
         steps.setTextFormat(Qt.TextFormat.RichText)
@@ -158,9 +154,11 @@ class RunningGameList(QWidget):
         )
 
     def selected(self) -> WindowInfo | None:
-        row = self.list.currentRow()
+        # The selected row, not the current one: a list that gets the keyboard focus
+        # makes its first row current, and nobody picked that window.
+        rows = [index.row() for index in self.list.selectedIndexes()]
         shown = self._shown or []
-        return shown[row] if 0 <= row < len(shown) else None
+        return shown[rows[0]] if rows and rows[0] < len(shown) else None
 
 
 class RunningGameDialog(QDialog):
@@ -189,8 +187,8 @@ class RunningGameDialog(QDialog):
         self.use_btn.setEnabled(False)
         self.use_btn.setDefault(True)
         self.use_btn.clicked.connect(self._on_use)
-        self.games.list.currentRowChanged.connect(
-            lambda _row: self.use_btn.setEnabled(self.games.selected() is not None))
+        self.games.list.itemSelectionChanged.connect(
+            lambda: self.use_btn.setEnabled(self.games.selected() is not None))
         self.games.list.itemDoubleClicked.connect(lambda _item: self._on_use())
         buttons = QHBoxLayout()
         buttons.addWidget(display)
@@ -223,15 +221,15 @@ class DeathMethodPicker(QWidget):
             (DEATH_SCREEN, "skull", "It shows a death screen (recommended)",
              "\"YOU DIED\", \"Game Over\"… The app learns it on your next death, "
              "then counts by itself."),
-            (DEATH_HEALTH, "heart", "No death screen: my health bar empties",
-             "Point the app at the health bar; a death counts when it runs out."),
-            (DEATH_LOG, "scroll-text", "No death screen: the game writes a log file",
-             "Some games (e.g. Minecraft) write each death to a text file the app can read."),
-            (DEATH_SAVE, "save", "No death screen: the game counts deaths itself",
-             "Experimental: read the death total the game keeps in its save file."),
-            (DEATH_KEYS, "keyboard", "No death screen: I'll press a key",
+            (DEATH_HEALTH, "heart", "My health bar runs out",
+             "For games without a death screen. You show the app your health bar once."),
+            (DEATH_KEYS, "keyboard", "I'll press a key",
              f"Press {increment_key} (or your controller button) for each death. Works "
              "with any game."),
+            (DEATH_LOG, "scroll-text", "The game writes a log file",
+             "Some games (e.g. Minecraft) write each death to a text file the app can read."),
+            (DEATH_SAVE, "save", "The game counts deaths itself",
+             "Experimental: read the death total the game keeps in its save file."),
         )
         self._buttons: dict[str, QPushButton] = {}
         for method, icon, title, text in choices:
@@ -239,13 +237,27 @@ class DeathMethodPicker(QWidget):
             self._group.addButton(button)
             self._buttons[method] = button
             layout.addWidget(button)
+        # Two that few games need: a click away, so the usual ones stand out.
+        self._more = QPushButton(" More Ways…")
+        self._more.setObjectName("GhostButton")
+        icons.set_icon(self._more, "chevron-down", size=16)
+        self._more.clicked.connect(lambda: self._show_rare(True))
+        layout.addWidget(self._more, 0, Qt.AlignmentFlag.AlignLeft)
+        self._show_rare(False)
         self._buttons[DEATH_SCREEN].setChecked(True)
+
+    def _show_rare(self, shown: bool) -> None:
+        for method in (DEATH_LOG, DEATH_SAVE):
+            self._buttons[method].setVisible(shown)
+        self._more.setVisible(not shown)
 
     def method(self) -> str:
         return next(m for m, b in self._buttons.items() if b.isChecked())
 
     def set_method(self, method: str) -> None:
         self._buttons[method].setChecked(True)
+        if method in (DEATH_LOG, DEATH_SAVE):
+            self._show_rare(True)
 
 
 class DeathMethodDialog(QDialog):
@@ -309,15 +321,14 @@ class AddGameWizard(QDialog):
         source_layout = QVBoxLayout(source)
         source_layout.setContentsMargins(0, 0, 0, 0)
         source_layout.setSpacing(10)
-        source_layout.addWidget(_title("Where do you play this game from?"))
-        source_layout.addWidget(_muted("This tells the app how to find the game on screen."))
+        source_layout.addWidget(_title("Which game do you want to add?"))
         for kind, icon, title, text in (
-            (SOURCE_EXE, "folder-open", "Steam, Epic, GOG or another PC game",
-             "Pick the game's .exe. Best: auto-detect follows the game's window."),
-            (SOURCE_STORE, "app-window", "Microsoft Store, Xbox app or Game Pass",
-             "No .exe to browse to: start the game, then pick it from its window."),
+            (SOURCE_STORE, "app-window", "Pick it from my open windows (easiest)",
+             "Start the game, then click it in a list. Steam, Epic, Game Pass, any PC game."),
+            (SOURCE_EXE, "folder-open", "Find the game's file (.exe)",
+             "For when you don't want to start the game now."),
             (SOURCE_DISPLAY, "monitor", "Emulator, cloud gaming or a console stream",
-             "No .exe at all: the app watches the whole display the game is on."),
+             "The app watches the whole screen the game is on."),
         ):
             button = _choice(icon, title, text)
             button.clicked.connect(lambda _c=False, k=kind: self._on_source(k))
@@ -325,11 +336,11 @@ class AddGameWizard(QDialog):
         source_layout.addStretch()
         self._pages.addWidget(source)
 
-        # Step 1b: a Store game's window.
+        # Step 1b: an open game's window.
         store = QWidget()
         store_layout = QVBoxLayout(store)
         store_layout.setContentsMargins(0, 0, 0, 0)
-        store_layout.addWidget(_title("Start your Microsoft Store game"))
+        store_layout.addWidget(_title("Start your game, then click it here"))
         self._running = RunningGameList(windows, store)
         store_layout.addWidget(self._running, 1)
         display = QPushButton(" Can't Find It? Watch the Whole Display Instead")
@@ -368,7 +379,7 @@ class AddGameWizard(QDialog):
         self._next.setObjectName("AccentButton")
         self._next.setDefault(True)
         self._next.clicked.connect(self._on_next)
-        self._running.list.currentRowChanged.connect(lambda _r: self._update_buttons())
+        self._running.list.itemSelectionChanged.connect(self._update_buttons)
         self._name_edit.textChanged.connect(lambda _t: self._update_buttons())
         buttons = QHBoxLayout()
         buttons.addWidget(self._back)

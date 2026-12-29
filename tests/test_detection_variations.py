@@ -88,16 +88,17 @@ def wuchang() -> Screen:
     return Screen(template, color, np.clip((redness - 15) / 90, 0, 1)[..., None])
 
 
-def you_died() -> Screen:
-    """Wide red letters, taught over a dark scene."""
+def you_died(ink=(170, 25, 20), behind=12, shown=1.0, letters=4, step=34) -> Screen:
+    """Wide letters (red), taught over an even scene (dark), ``shown`` so solidly."""
     alpha = np.zeros((HEIGHT, WIDTH, 1), np.float32)
-    rng = np.random.default_rng(4)
-    for x in range(190, 450, 34):  # letters: a stem and two or three bars each
+    rng = np.random.default_rng(letters)
+    for x in range(190, 450, step):  # letters: a stem and two or three bars each
         alpha[155:205, x:x + 7] = 1
         for y in rng.choice([155, 176, 198], int(rng.integers(2, 4)), replace=False):
             alpha[y:y + 7, x:x + 24] = 1
-    color = np.full((HEIGHT, WIDTH, 3), (170, 25, 20), np.float32)
-    taught = 12 * (1 - alpha) + color * alpha + rng.normal(0, 3, (HEIGHT, WIDTH, 1))
+    color = np.full((HEIGHT, WIDTH, 3), ink, np.float32)
+    alpha *= shown
+    taught = behind * (1 - alpha) + color * alpha + rng.normal(0, 3, (HEIGHT, WIDTH, 1))
     region = (0.27, 0.40, 0.46, 0.20)
     template = DeathTemplate.from_frame(np.clip(taught, 0, 255).astype(np.uint8), region)
     return Screen(template, color, alpha)
@@ -124,9 +125,9 @@ def variation(screen: Screen, rng: np.random.Generator) -> tuple[np.ndarray, np.
     return captured(with_mark, rng), captured(picture, rng)
 
 
-# At least this many of 250 are found (today 199-203 and 221-229). No plain scene may count.
+# At least this many of 250 are found (today 220-230 and 224-236). No plain scene may count.
 @pytest.mark.parametrize("part", [1, 2])
-@pytest.mark.parametrize(("name", "found"), [("wuchang", 190), ("you died", 213)])
+@pytest.mark.parametrize(("name", "found"), [("wuchang", 212), ("you died", 216)])
 def test_variations_are_found_and_plain_scenes_never_are(name, found, part) -> None:
     screen, rng = SCREENS[name](), np.random.default_rng(part)
     hits, wrong = 0, []
@@ -138,3 +139,32 @@ def test_variations_are_found_and_plain_scenes_never_are(name, found, part) -> N
     print(f"{name} {part}: {hits} of {VARIATIONS} found")
     assert not wrong
     assert hits >= found, f"{hits} of {VARIATIONS} found"
+
+
+def test_the_same_view_without_the_text_isnt_a_death() -> None:
+    """A fixed camera, and a game that doesn't darken the scene behind its death text."""
+    rng, found, wrong = np.random.default_rng(5), 0, 0
+    text = you_died()
+    for _ in range(60):
+        picture = scene(rng)
+        taught = np.clip(text.over(picture, 0, 0, 1.0), 0, 255).astype(np.uint8)
+        matcher = TemplateMatcher(DeathTemplate.from_frame(taught, (0.27, 0.40, 0.46, 0.20)))
+        found += matcher.match(captured(text.over(picture, 1, -1, 0.8), rng))[0]
+        wrong += matcher.match(captured(picture, rng))[0]
+    print(f"{found} of 60 found, {wrong} wrong")
+    assert found >= 58 and wrong <= 2
+
+
+@pytest.mark.parametrize("look", [
+    {"ink": (240, 240, 240), "behind": 60, "shown": 0.55},  # see-through white
+    {"ink": (15, 15, 20), "behind": 130},  # dark letters
+])
+def test_the_outline_finds_see_through_and_dark_text_but_not_other_words(look) -> None:
+    screen, other = you_died(**look), you_died(**look, letters=9, step=43)
+    rng, hits = np.random.default_rng(3), 0
+    for _ in range(40):
+        picture = rng.uniform(60, 130) + 0.3 * scene(rng)
+        hits += screen.matcher.match(captured(screen.over(picture, 3, -2, 1.0), rng))[0]
+        assert not screen.matcher.match(captured(other.over(picture, 0, 0, 1.0), rng))[0]
+        assert not screen.matcher.match(captured(picture, rng))[0]
+    assert hits >= 34, f"{hits} of 40 found"

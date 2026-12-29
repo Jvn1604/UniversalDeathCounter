@@ -12,6 +12,14 @@ _GOTHIC = ["Old English Text MT", "UnifrakturMaguntia", "Blackadder ITC", "Georg
 _ACCENT = "#f7f2f2"
 
 
+_PLACES = {
+    "swirls": QRectF(20, 8, 400, 82),
+    "skull": QRectF(186, 14, 68, 68),
+    "word": QRectF(20, 92, 400, 62),
+    "number": QRectF(60, 162, 320, 64),
+}
+
+
 def _scroll(x0: float, direction: int) -> QPainterPath:
     """One ornate swirl, growing out from the middle (``direction`` -1 = left)."""
     d = direction
@@ -27,18 +35,28 @@ def _scroll(x0: float, direction: int) -> QPainterPath:
     return path
 
 
+def _dark_edge(painter: QPainter, path: QPainterPath) -> None:
+    """A dark rim under everything, so white letters hold on a bright scene."""
+    painter.setPen(QPen(QColor(0, 0, 0, 215), 11, Qt.PenStyle.SolidLine,
+                        Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPath(path)
+
+
 def _banner(painter: QPainter, word: str, deaths: int, skull: bool,
             style: DesignStyle) -> None:
     ornament = style.color(style.accent, _ACCENT)
     pen = QPen(ornament, 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
                Qt.PenJoinStyle.RoundJoin)
-    shadow = QColor(0, 0, 0, 120)
-    for path in (_scroll(196, -1), _scroll(244, 1)):
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(shadow, 6))
-        painter.drawPath(path)
-        painter.setPen(pen)
-        painter.drawPath(path)
+    shadow = QColor(0, 0, 0, 200)
+    with style.at(painter, "swirls", _PLACES["swirls"]):
+        own = not style.replaced(painter, "swirls", _PLACES["swirls"])
+        for path in (_scroll(196, -1), _scroll(244, 1)) if own else ():
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(shadow, 7))
+            painter.drawPath(path)
+            painter.setPen(pen)
+            painter.drawPath(path)
     _banner_text(painter, word, deaths, skull, style)
 
 
@@ -51,26 +69,34 @@ def _banner_text(painter: QPainter, word: str, deaths: int, skull: bool,
     title_color = style.color(style.word, "#f7f2f2")
     # The emblem: the evolving skull, with the title's red and blue edges
     # (without the skull, a small diamond joins the swirls).
-    if skull:
-        emblem = skull_at(deaths, QRectF(186, 14, 68, 68))
-    else:
-        emblem = QPainterPath()
-        emblem.moveTo(220, 50)
-        emblem.lineTo(232, 64)
-        emblem.lineTo(220, 78)
-        emblem.lineTo(208, 64)
-        emblem.closeSubpath()
-    painter.setPen(Qt.PenStyle.NoPen)
-    for dx, color in ((-2.5, QColor(230, 30, 60, 210)), (2.5, QColor(40, 120, 255, 200))):
-        painter.setBrush(color)
-        painter.drawPath(emblem.translated(dx, 0))
-    body, _tier = tier_colors(deaths, ornament.name(), ornament.name())
-    painter.setPen(QPen(QColor(0, 0, 0, 110), 2))
-    painter.setBrush(body)
-    painter.drawPath(emblem)
+    place = _PLACES["skull"]
+    with style.at(painter, "skull", place):
+        if skull and style.replaced(painter, "skull", place):
+            emblem = QPainterPath()
+        elif skull:
+            emblem = skull_at(deaths, place)
+        elif style.picture("swirls"):  # no swirls to join
+            emblem = QPainterPath()
+        else:
+            emblem = QPainterPath()
+            emblem.moveTo(220, 50)
+            emblem.lineTo(232, 64)
+            emblem.lineTo(220, 78)
+            emblem.lineTo(208, 64)
+            emblem.closeSubpath()
+        _dark_edge(painter, emblem)
+        painter.setPen(Qt.PenStyle.NoPen)
+        for dx, color in ((-2.5, QColor(230, 30, 60, 210)), (2.5, QColor(40, 120, 255, 200))):
+            painter.setBrush(color)
+            painter.drawPath(emblem.translated(dx, 0))
+        body, _tier = tier_colors(deaths, ornament.name(), ornament.name())
+        painter.setPen(QPen(QColor(0, 0, 0, 110), 2))
+        painter.setBrush(body)
+        painter.drawPath(emblem)
 
     def chroma(path: QPainterPath, fill: QColor) -> None:
         """Red and blue edges, slightly apart, under the fill: a glitchy title."""
+        _dark_edge(painter, path)
         painter.setPen(Qt.PenStyle.NoPen)
         for dx, color in ((-3.5, QColor(230, 30, 60, 210)), (3.5, QColor(40, 120, 255, 200))):
             painter.setBrush(color)
@@ -81,9 +107,11 @@ def _banner_text(painter: QPainter, word: str, deaths: int, skull: bool,
 
     if word:
         title = fit_font(style.families(_GOTHIC), word, 64, 400, 700, italic=True)
-        chroma(text_path(title, word, 220, 142), title_color)
+        with style.at(painter, "word", _PLACES["word"]):
+            chroma(text_path(title, word, 220, 142), title_color)
     digits = fit_font(style.families(_GOTHIC), number, 76, 320, 800)
-    chroma(text_path(digits, number, 220, 222), white)
+    with style.at(painter, "number", _PLACES["number"]):
+        chroma(text_path(digits, number, 220, 222), white)
 
 
 DESIGN = Design(
@@ -91,4 +119,6 @@ DESIGN = Design(
     label="Death Banner",
     canvas=(440, 230),
     still=_banner,
+    places=_PLACES,
+    parts=(("swirls", "Swirls"),),
 )

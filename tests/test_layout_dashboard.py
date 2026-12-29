@@ -112,6 +112,20 @@ def test_sidebar_collapses_and_remembers(window) -> None:
     assert window._nav_buttons[1].text().strip() == "Death Counter"
 
 
+def test_the_stats_page_fits_its_smallest_window(window) -> None:
+    from src.ui.main_window import _PAGE_STATS
+
+    game = _game(window)
+    boss = window._database.create_boss(game, "Rennala, Queen of the Full Moon " * 2)
+    window._database.add_death_event(game, boss, window._session_manager.current_session_id, 1)
+    window.resize(window.minimumSize())
+    window._show_page(_PAGE_STATS)
+    window._fit_to_width(window._pages.width())
+    page = window._recent_list.parentWidget()
+    assert "RENNALA" in window._stat_tiles["worst"].caption.text()
+    assert page.minimumSizeHint().width() <= window._pages.width()
+
+
 def test_rows_rearrange_to_fit_a_narrow_window(window) -> None:
     _game(window)
     window._fit_to_width(1000)
@@ -121,18 +135,19 @@ def test_rows_rearrange_to_fit_a_narrow_window(window) -> None:
     assert not window._skull_badge.isVisibleTo(window)
 
 
-def test_status_pill_dot_follows_the_state() -> None:
+def test_status_pill_dot_follows_the_kind_not_the_text() -> None:
+    from src.detection.status import FAILED, INTERRUPTED, OFF, WAITING, WATCHING, Status
     from src.ui.widgets import StatusPill
 
-    pill = StatusPill()
-    for text, state in (
-        ("Auto-detect off", ""),
-        ("Waiting for PBZ.exe to start…", "waiting"),
-        ("Watching PBZ.exe", "active"),
-        ("The game window is black", "warning"),
-    ):
-        pill.setText(text)
-        assert pill.state() == state
+    pill, mirror, later = StatusPill(), StatusPill(), StatusPill()
+    assert pill.text() == "Auto-detect off" and pill.state() == ""
+    pill.add_mirror(mirror)
+    for kind, state in ((OFF, ""), (WAITING, "waiting"), (WATCHING, "active"),
+                        (INTERRUPTED, "warning"), (FAILED, "warning")):
+        pill.show_status(Status(kind, "Watching Black Error.exe for deaths"))
+        assert pill.state() == mirror.state() == state
+    pill.add_mirror(later)
+    assert later.state() == "warning" and later.text() == pill.text()
 
 
 def test_minus_one_and_undo_explain_the_difference(window) -> None:

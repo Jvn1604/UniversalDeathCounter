@@ -10,13 +10,12 @@ import pytest
 from src.core.settings import ARTWORK_MISSING, ARTWORK_PATH, Settings
 from src.utils.constants import (
     SETTING_OVERLAY_BG_MODE,
+    SETTING_OVERLAY_CLICK_THROUGH,
     SETTING_OVERLAY_DESIGN_ACCENT,
     SETTING_OVERLAY_FONT_SIZE,
     SETTING_OVERLAY_OPACITY,
     SETTING_OVERLAY_SHOW_GAME,
     SETTING_OVERLAY_TEXT_COLOR,
-    SETTING_TIMER_PAUSE_BACKGROUND,
-    SETTING_TIMER_PAUSE_LOADING,
 )
 
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -24,8 +23,8 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 
 def test_a_missing_key_gives_the_tables_default() -> None:
     settings = Settings()
-    assert settings.get(SETTING_TIMER_PAUSE_LOADING) is True
-    assert settings.get(SETTING_TIMER_PAUSE_BACKGROUND) is False
+    assert settings.get(SETTING_OVERLAY_SHOW_GAME) is True
+    assert settings.get(SETTING_OVERLAY_CLICK_THROUGH) is False
     assert settings.get(SETTING_OVERLAY_FONT_SIZE) == 24
     assert settings.get(SETTING_OVERLAY_OPACITY) == 0.85
     settings.set(SETTING_OVERLAY_FONT_SIZE, 40)
@@ -48,8 +47,8 @@ def test_flags_are_stored_as_true_and_false() -> None:
     assert settings.get(SETTING_OVERLAY_SHOW_GAME) is False
     settings.set(SETTING_OVERLAY_SHOW_GAME, "true")  # the text form works too
     assert settings.get(SETTING_OVERLAY_SHOW_GAME) is True
-    old = Settings({SETTING_TIMER_PAUSE_BACKGROUND: "True"})  # str(True), from before
-    assert old.get(SETTING_TIMER_PAUSE_BACKGROUND) is True
+    old = Settings({SETTING_OVERLAY_CLICK_THROUGH: "True"})  # str(True), from before
+    assert old.get(SETTING_OVERLAY_CLICK_THROUGH) is True
 
 
 def test_an_unknown_choice_falls_back_to_the_default() -> None:

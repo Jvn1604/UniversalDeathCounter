@@ -59,7 +59,7 @@ def test_upgrading_moves_each_game_and_opens_the_last_one(start) -> None:
     # Which game's profile is open: in the game box and the window title.
     box = window._profile_combo
     assert box.currentData() == "Hollow Knight" and box.currentText() == "Hollow Knight"
-    assert box.itemText(box.findData("Default")) == "Default (no game)"
+    assert box.itemText(box.findData("Default")) == "No game yet"
     assert window.windowTitle().endswith("Hollow Knight")
 
 

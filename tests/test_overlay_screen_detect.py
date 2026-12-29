@@ -23,6 +23,7 @@ from src.core.settings import Settings
 from src.detection import death_watcher as dw  # noqa: E402
 from src.detection import screen_watch  # noqa: E402
 from src.detection.matchers import DeathTemplate, TemplateMatcher  # noqa: E402
+from src.detection.status import Status  # noqa: E402
 
 REGION = (0.30, 0.40, 0.40, 0.15)
 
@@ -132,7 +133,7 @@ def test_a_whole_display_is_watched_without_the_exe(monkeypatch) -> None:
     matcher = TemplateMatcher(DeathTemplate.from_frame(frame, REGION))
     watcher = dw.DeathWatcher(cooldown_seconds=0.0)
     deaths: list[int] = []
-    statuses: list[str] = []
+    statuses: list[Status] = []
     watcher.death_detected.connect(deaths.append, Qt.ConnectionType.DirectConnection)
     watcher.status_changed.connect(statuses.append, Qt.ConnectionType.DirectConnection)
     watcher.configure(
@@ -149,7 +150,7 @@ def test_a_whole_display_is_watched_without_the_exe(monkeypatch) -> None:
 
     run(0.4)
     assert deaths == []
-    assert any(s == "Watching Display 2 for deaths" for s in statuses)
+    assert any(s.text == "Watching Display 2 for deaths" for s in statuses)
     assert all(area["left"] >= 800 for area in screen.grabs)  # only display 2
     screen.show_death()
     run(0.6)
