@@ -36,6 +36,8 @@ newest first. Downloads are on the
   always use its own look.
 - **Control over each line of text:** color, size, and above or below the count. Plus one
   line of your own, such as `{game} - try {deaths}`.
+- **Delete a profile from the GAME box** at the top right. A copy of its games is kept in
+  Saved Progress first, so Load Save can bring them back.
 - **An effect when you die:** Pop, Shake, Glow or Blood splash, on the overlay and in OBS.
   Pop is on by default; choose None to turn it off.
 

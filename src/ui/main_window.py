@@ -304,6 +304,7 @@ logger = get_logger(__name__)
 
 # Last entry of the Game dropdown, which opens the add-game-from-.exe flow.
 _ADD_GAME_SENTINEL = "__add_game_from_exe__"
+_DELETE_PROFILE_SENTINEL = "__delete_profile__"  # the profile box's last entry
 _ADD_GAME_LABEL = "+ Add a game…"
 _GAME_LAUNCH_POLL_MS = 3000
 _PROGRESS_SAVE_MS = 5 * 60_000  # the auto-save file (save_files) is rewritten this often
@@ -658,6 +659,9 @@ class MainWindow(QMainWindow):
                 combo.addItem(game_icon, label, userData=name)
             combo.addItem(icons.icon("plus", icons.color(icons.NORMAL), size=16),
                           "Add a game…", userData=_ADD_GAME_SENTINEL)
+            if self._profile_manager.list_profiles() != [DEFAULT_PROFILE_NAME]:
+                combo.addItem(icons.icon("trash-2", icons.color(icons.NORMAL), size=16),
+                              "Delete a Game's Profile…", userData=_DELETE_PROFILE_SENTINEL)
             combo.setCurrentIndex(max(combo.findData(active), 0))
             combo.blockSignals(False)
         for name in self._profile_manager.list_profiles():
@@ -3891,6 +3895,10 @@ class MainWindow(QMainWindow):
             self._rebuild_profile_menu()  # back on the game being played
             self._show_add_game_menu(self._profile_combo)
             return
+        if name == _DELETE_PROFILE_SENTINEL:
+            self._rebuild_profile_menu()
+            self._delete_profile()
+            return
         if name != self._profile_manager.active_profile:
             self._switch_profile(name)
 
@@ -4022,29 +4030,30 @@ class MainWindow(QMainWindow):
                 "There's no profile to delete. The Default profile can't be deleted.",
             )
             return
+        active = self._profile_manager.active_profile
         name, ok = QInputDialog.getItem(
-            self, "Delete Profile", "Profile to delete:", candidates, 0, False
+            self, "Delete Profile", "Profile to delete:", candidates,
+            candidates.index(active) if active in candidates else 0, False,
         )
-        if not ok:
+        if not ok or not self._confirm(
+                "Delete Profile",
+                f"Delete the profile '{name}' with all its games, bosses and deaths?\n\n"
+                "A copy is saved first in the Saved Progress folder, so Load Save can "
+                "bring its deaths back.", "Delete Profile"):
             return
-        confirm = QMessageBox.warning(
-            self,
-            "Delete Profile",
-            f"Delete profile '{name}' with all its games, deaths and settings? "
-            "This can't be undone.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if confirm != QMessageBox.StandardButton.Yes:
-            return
-        switching_away = name == self._profile_manager.active_profile
-        if switching_away:
+        if name == active:
             self._switch_profile(DEFAULT_PROFILE_NAME)
         try:
-            self._profiles.delete(name)
-        except ValueError as exc:
-            QMessageBox.warning(self, "Couldn't Delete Profile", str(exc))
+            copy = self._profiles.delete(name)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Couldn't Delete Profile",
+                                f"Nothing was deleted: {exc}")
+            return
         self._rebuild_profile_menu()
+        if copy:
+            self._note(f"Profile deleted: {name}. A copy is in Saved Progress (Load Save "
+                       "brings it back).", "trash-2", "Open Folder", self._open_saves_folder)
+        self._toast.say(f"Profile deleted: {name}", icon="trash-2")
 
     # ----------------------------------------------------------------
     # Data loading

@@ -276,10 +276,31 @@ class GameProfiles:
         self.manager.create_profile(name)
         self._exes = None
 
-    def delete(self, name: str) -> None:
-        """Remove a profile and its file (ValueError: Default, or unknown)."""
+    def delete(self, name: str) -> Path | None:
+        """
+        Remove a profile and its file, after keeping a copy of its games (returned, if
+        it had any). ValueError: Default, or unknown. OSError or sqlite3.Error: the
+        copy couldn't be made, and nothing was deleted.
+        """
+        copy = self._keep_copy(name) if name in self.names() else None
         self.manager.delete_profile(name)
         self._exes = None  # its games mustn't switch to it any more
+        return copy
+
+    def _keep_copy(self, name: str) -> Path | None:
+        path = self.manager.db_path(name)
+        if not path.exists():  # created, never opened
+            return None
+        database = Database(path)
+        try:
+            if not database.get_games():
+                return None
+            copy = save_files.saves_folder(path) / (
+                f"Before deleting {path.stem} {datetime.now():%Y-%m-%d %H%M%S}.json")
+            save_files.write_save(copy, database.export_data())
+            return copy
+        finally:
+            database.close()
 
     def start(self) -> int:
         """
