@@ -3993,7 +3993,9 @@ class MainWindow(QMainWindow):
         self._running_game_ids = set()  # this profile's games: seen afresh
         self._artwork.clear()
         if self._settings is not None:  # it holds the old profile's database
-            self._settings.setParent(None)
+            # It keeps its parent: without one Python would free it too, a crash.
+            self._settings_host.layout().removeWidget(self._settings)
+            self._settings.hide()
             self._settings.deleteLater()
             self._settings = None
             if self._pages.currentIndex() == _PAGE_SETTINGS:

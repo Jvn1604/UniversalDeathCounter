@@ -1,0 +1,161 @@
+# Lints, tests, and builds the app folder and the Inno Setup installer on
+# Windows. Pushing a v* tag (e.g. v1.6.0) also publishes a GitHub Release,
+# which the in-app update checker reads. The tag must match APP_VERSION in
+# src/utils/constants.py, the version's single source of truth.
+
+name: Build Windows Executable
+
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      # Code signing runs only when these repository secrets exist
+      # (see docs/code-signing.md).
+      SIGNING_CERT_PFX_BASE64: ${{ secrets.SIGNING_CERT_PFX_BASE64 }}
+      SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+      # SignPath (free for open source): releases (v* tags) are signed once the
+      # SIGNPATH_ORGANIZATION_ID variable and SIGNPATH_API_TOKEN secret exist.
+      SIGNPATH: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && startsWith(github.ref, 'refs/tags/v') }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Lint (conflict markers, YAML/TOML, ruff)
+        run: pre-commit run --all-files --show-diff-on-failure
+
+      - name: Run tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+
+      - name: Read app version
+        id: version
+        shell: pwsh
+        run: |
+          $version = python -c "from src.utils.constants import APP_VERSION; print(APP_VERSION)"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$version") {
+            Write-Error "Tag ${{ github.ref_name }} does not match APP_VERSION $version. Bump APP_VERSION in src/utils/constants.py or retag."
+            exit 1
+          }
+          Write-Host "Building version $version"
+
+      - name: Build app folder
+        run: pyinstaller --noconfirm packaging/UniversalDeathCounter.spec
+
+      - name: Sign executable
+        if: env.SIGNING_CERT_PFX_BASE64 != ''
+        shell: pwsh
+        run: ./packaging/sign.ps1 dist/UniversalDeathCounter/UniversalDeathCounter.exe
+
+      - name: Upload executable for SignPath
+        if: env.SIGNPATH == 'true'
+        id: unsigned_exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-exe
+          path: dist/UniversalDeathCounter/UniversalDeathCounter.exe
+
+      - name: Sign executable (SignPath)
+        if: env.SIGNPATH == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'UniversalDeathCounter' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: exe
+          github-artifact-id: ${{ steps.unsigned_exe.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-exe
+
+      - name: Use the signed executable
+        if: env.SIGNPATH == 'true'
+        shell: pwsh
+        run: Copy-Item signed-exe/UniversalDeathCounter.exe dist/UniversalDeathCounter/UniversalDeathCounter.exe -Force
+
+      - name: Install Inno Setup (if missing)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Build installer
+        shell: pwsh
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.version.outputs.version }}" packaging\installer.iss'
+
+      - name: Sign installer
+        if: env.SIGNING_CERT_PFX_BASE64 != ''
+        shell: pwsh
+        run: ./packaging/sign.ps1 dist_installer/UniversalDeathCounterSetup.exe
+
+      - name: Upload installer for SignPath
+        if: env.SIGNPATH == 'true'
+        id: unsigned_installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-installer
+          path: dist_installer/UniversalDeathCounterSetup.exe
+
+      - name: Sign installer (SignPath)
+        if: env.SIGNPATH == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'UniversalDeathCounter' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: exe
+          github-artifact-id: ${{ steps.unsigned_installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+
+      - name: Use the signed installer
+        if: env.SIGNPATH == 'true'
+        shell: pwsh
+        run: Copy-Item signed-installer/UniversalDeathCounterSetup.exe dist_installer/UniversalDeathCounterSetup.exe -Force
+
+      - name: Zip portable build
+        shell: pwsh
+        run: Compress-Archive -Path dist/UniversalDeathCounter -DestinationPath "dist/UniversalDeathCounter-${{ steps.version.outputs.version }}-portable.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: UniversalDeathCounter-Setup
+          path: dist_installer/UniversalDeathCounterSetup.exe
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: UniversalDeathCounter-portable
+          path: dist/UniversalDeathCounter-${{ steps.version.outputs.version }}-portable.zip
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            dist_installer/UniversalDeathCounterSetup.exe
+            dist/UniversalDeathCounter-${{ steps.version.outputs.version }}-portable.zip
+          generate_release_notes: true

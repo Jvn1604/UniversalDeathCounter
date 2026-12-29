@@ -12,9 +12,7 @@ def bell():
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    widget = NotificationBell()
-    yield widget
-    widget.deleteLater()
+    return NotificationBell()  # no deleteLater(): Python frees it, both would crash
 
 
 def test_the_badge_counts_unread_and_opening_reads_them(bell) -> None:
