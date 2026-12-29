@@ -17,7 +17,7 @@ def _seal(painter: QPainter, word: str, deaths: int, skull: bool,
           style: DesignStyle) -> None:
     strip = QLinearGradient(0, 0, 320, 0)
     strip.setColorAt(0, QColor(10, 10, 12, 215))
-    strip.setColorAt(0.75, QColor(10, 10, 12, 170))
+    strip.setColorAt(0.93, QColor(10, 10, 12, 190))  # dark behind the skull too
     strip.setColorAt(1, QColor(10, 10, 12, 0))
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(strip)

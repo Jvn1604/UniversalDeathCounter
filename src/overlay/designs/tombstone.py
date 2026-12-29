@@ -13,7 +13,15 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 
-from src.overlay.designs.drawing import SANS, Design, DesignStyle, fit_font, make_font, skull_at
+from src.overlay.designs.drawing import (
+    SANS,
+    Design,
+    DesignStyle,
+    fit_font,
+    make_font,
+    skull_at,
+    text_path,
+)
 from src.ui.skulls import tier_colors
 
 
@@ -86,12 +94,12 @@ def _stone_text(painter: QPainter, word: str, deaths: int, skull: bool,
                 style: DesignStyle) -> None:
     """What's written on the stone: the skull, R.I.P., the word and the count."""
     number = str(deaths)
-    ink = style.color(style.number, "#2b2440")
-    word_ink = style.color(style.word, ink.name())
+    ink = style.color(style.number, "#fff4e0")
+    word_ink = style.color(style.word, "#241d38")
     # The evolving skull, carved into the top of the stone: a light edge below
     # the dark cut, like a chiselled groove.
     if skull:
-        carving = skull_at(deaths, QRectF(171, 55, 38, 38))
+        carving = skull_at(deaths, QRectF(168, 65, 44, 44))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(255, 248, 240, 110))
         painter.drawPath(carving.translated(0.9, 1.2))
@@ -99,16 +107,21 @@ def _stone_text(painter: QPainter, word: str, deaths: int, skull: bool,
         painter.setBrush(tier)  # the stone's dark ink, or its tier's colour past 100
         painter.drawPath(carving)
     painter.setPen(word_ink)
-    rip = make_font(style.families(SANS), 15, 800)
+    rip = make_font(style.families(SANS), 17, 800)
     rip.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 4)
     painter.setFont(rip)
-    painter.drawText(QRectF(98, 92, 184, 22), Qt.AlignmentFlag.AlignCenter, "R.I.P.")
+    painter.drawText(QRectF(98, 108, 184, 22), Qt.AlignmentFlag.AlignCenter, "R.I.P.")
     if word:
-        painter.setFont(fit_font(style.families(SANS), word, 21, 160, 700))
-        painter.drawText(QRectF(98, 118, 184, 30), Qt.AlignmentFlag.AlignCenter, word)
-    painter.setPen(ink)
-    painter.setFont(fit_font(style.families(SANS), number, 60, 140, 900))
-    painter.drawText(QRectF(98, 150, 184, 80), Qt.AlignmentFlag.AlignCenter, number)
+        painter.setFont(fit_font(style.families(SANS), word, 24, 160, 800))
+        painter.drawText(QRectF(98, 128, 184, 30), Qt.AlignmentFlag.AlignCenter, word)
+    # The count, light with a dark rim: it's what viewers look for.
+    digits = text_path(fit_font(style.families(SANS), number, 78, 152, 900), number, 190, 226)
+    painter.setPen(QPen(QColor("#241d38"), 9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                        Qt.PenJoinStyle.RoundJoin))
+    painter.drawPath(digits)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(ink)
+    painter.drawPath(digits)
 
 
 def _tombstone(painter: QPainter, word: str, deaths: int, skull: bool,

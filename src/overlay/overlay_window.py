@@ -102,6 +102,7 @@ class OverlayWindow(CaptureWindow):
         self._caption_label = QLabel("THIS SESSION")
         self._stats_label = QLabel("")
 
+        layout.addStretch(1)  # spare height goes around the lines, not between them
         layout.addWidget(self._game_label)
         layout.addWidget(self._boss_label)
         count_row = self._count_row = QHBoxLayout()
@@ -112,6 +113,7 @@ class OverlayWindow(CaptureWindow):
         layout.addLayout(count_row)
         layout.addWidget(self._caption_label)
         layout.addWidget(self._stats_label)
+        layout.addStretch(1)
 
     def _restyle(self) -> None:
         """Re-apply all label styles for the current config (background: paintEvent)."""
@@ -120,10 +122,11 @@ class OverlayWindow(CaptureWindow):
         font = self.font_css()
         self.update()
 
-        self._game_label.setStyleSheet(
-            f"color: {secondary}; font-size: 13px; font-weight: 500; {font}"
-        )
-        self._boss_label.setStyleSheet(f"color: {secondary}; font-size: 12px; {font}")
+        def small(size: int) -> str:
+            return f"color: {secondary}; font-size: {round(size * look.small_scale)}px; {font}"
+
+        self._game_label.setStyleSheet(f"font-weight: 600; {small(14)}")
+        self._boss_label.setStyleSheet(small(13))
         style = look.count_style
         self._death_label.setTextFormat(
             Qt.TextFormat.RichText if style.needs_html() else Qt.TextFormat.PlainText
@@ -135,10 +138,8 @@ class OverlayWindow(CaptureWindow):
         )
         pad = look.padding
         self._layout.setContentsMargins(pad, max(4, pad * 3 // 4), pad, max(4, pad * 3 // 4))
-        self._caption_label.setStyleSheet(
-            f"color: {secondary}; font-size: 10px; letter-spacing: 2px; {font}"
-        )
-        self._stats_label.setStyleSheet(f"color: {secondary}; font-size: 11px; {font}")
+        self._caption_label.setStyleSheet(f"letter-spacing: 2px; {small(11)}")
+        self._stats_label.setStyleSheet(small(12))
         self.apply_outline(
             (
                 self._game_label,
@@ -151,7 +152,7 @@ class OverlayWindow(CaptureWindow):
         )
 
         self._game_label.setVisible(look.show_game)
-        self._boss_label.setVisible(look.show_boss)
+        self._boss_label.setVisible(look.show_boss and bool(look.boss))
         self._stats_label.setVisible(look.show_stats)
         self._skull_label.setVisible(look.show_skull)
         self._caption_label.setVisible(look.show_caption)
@@ -254,25 +255,29 @@ class OverlayWindow(CaptureWindow):
         """Apply the overlay's settings live."""
         self._look = look = OverlayLook.from_settings(settings)  # counts: update_counters below
         self.apply_card(look)
-        self._fit_design()
+        grow = self._fit_design()
         self._restyle()
         if self._last_snapshot is not None:
             self.update_counters(self._last_snapshot)
+        if grow:
+            self._grow_to_fit()
 
-    def _fit_design(self) -> None:
+    def _fit_design(self) -> bool:
         """
         A design's size follows Number size. Only when that or the design changes,
-        so a size the player dragged to stays until then.
+        so a size the player dragged to stays until then. True if the card should
+        grow to fit its text (once that's in place).
         """
         design, size = self._look.design, self._look.font_size
         if not is_design(design):
             self.setMinimumSize(220, 110)
-            self._sized_for = ()
-            return
+            before, self._sized_for = self._sized_for, ("classic", size)
+            return bool(before) and before != self._sized_for
         self.setMinimumSize(60, 24)
         if self._sized_for != (design, size):
             self._sized_for = (design, size)
             self.resize(*design_size(design, size))
+        return False
 
     def count_text(self) -> str:
         """The count as shown, as plain text (e.g. ``DEATH - 12``)."""
@@ -306,3 +311,16 @@ class OverlayWindow(CaptureWindow):
         self._stats_label.setText(look.stats)
         if is_design(look.design):
             self.update()
+            return
+        self._boss_label.setVisible(look.show_boss and bool(look.boss))  # no empty line
+
+    def _grow_to_fit(self) -> None:
+        """
+        Wide or tall enough for what's shown; never smaller than the player made it.
+        Only after they changed the size or design: on a start or a death it would
+        move an overlay that's already placed in OBS.
+        """
+        self._layout.activate()
+        needed = self._layout.sizeHint()
+        if needed.width() > self.width() or needed.height() > self.height():
+            self.resize(self.size().expandedTo(needed))

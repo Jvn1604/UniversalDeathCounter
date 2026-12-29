@@ -141,3 +141,41 @@ def test_the_skull_can_be_switched_off(window, monkeypatch) -> None:
     window._set_overlay_setting("overlay_show_skull", "false")  # unticked
     assert not window._overlay.look.show_skull
     assert window._stream.state()["frame"].startswith("neon-0-0-")
+
+
+def test_a_click_on_a_picture_picks_the_design(window) -> None:
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from src.ui.design_picker import DesignPicker
+    from src.ui.main_window import _PAGE_SETTINGS
+
+    window._show_page(_PAGE_SETTINGS)
+    settings = window._settings
+    cards = settings.findChild(DesignPicker).cards
+    combo = settings._design_combo
+    assert len(cards) == combo.count()
+    QTest.mouseClick(cards[2], Qt.MouseButton.LeftButton)
+    assert combo.currentIndex() == 2
+    assert [card.property("selected") for card in cards].count("true") == 1
+    assert cards[2].property("selected") == "true"
+    settings.reject()  # or closing the app asks about the unsaved change
+
+
+def test_the_classic_card_grows_only_when_its_size_is_changed(window) -> None:
+    from src.core.counter_manager import CounterSnapshot
+
+    overlay = window._overlay
+    window._toggle_overlay()
+    window._set_overlay_setting("overlay_design", "classic")
+    overlay.resize(230, 120)
+    overlay.update_counters(CounterSnapshot("Hades", None, 1, 1))
+    assert not overlay._boss_label.isVisibleTo(overlay)  # no boss, no empty line
+    overlay.update_counters(CounterSnapshot("Hades", "Megaera", 1, 12345))
+    assert overlay._boss_label.isVisibleTo(overlay)
+    window._set_overlay_setting("overlay_opacity", "0.5")
+    # A death or another setting never moves an overlay that's placed in OBS.
+    assert (overlay.width(), overlay.height()) == (230, 120)
+    window._set_overlay_setting("overlay_font_size", "60")
+    needed = overlay.layout().sizeHint()
+    assert overlay.width() >= needed.width() and overlay.height() >= needed.height()

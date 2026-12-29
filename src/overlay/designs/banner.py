@@ -27,15 +27,23 @@ def _scroll(x0: float, direction: int) -> QPainterPath:
     return path
 
 
+def _dark_edge(painter: QPainter, path: QPainterPath) -> None:
+    """A dark rim under everything, so white letters hold on a bright scene."""
+    painter.setPen(QPen(QColor(0, 0, 0, 215), 11, Qt.PenStyle.SolidLine,
+                        Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPath(path)
+
+
 def _banner(painter: QPainter, word: str, deaths: int, skull: bool,
             style: DesignStyle) -> None:
     ornament = style.color(style.accent, _ACCENT)
     pen = QPen(ornament, 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
                Qt.PenJoinStyle.RoundJoin)
-    shadow = QColor(0, 0, 0, 120)
+    shadow = QColor(0, 0, 0, 200)
     for path in (_scroll(196, -1), _scroll(244, 1)):
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(shadow, 6))
+        painter.setPen(QPen(shadow, 7))
         painter.drawPath(path)
         painter.setPen(pen)
         painter.drawPath(path)
@@ -60,6 +68,7 @@ def _banner_text(painter: QPainter, word: str, deaths: int, skull: bool,
         emblem.lineTo(220, 78)
         emblem.lineTo(208, 64)
         emblem.closeSubpath()
+    _dark_edge(painter, emblem)
     painter.setPen(Qt.PenStyle.NoPen)
     for dx, color in ((-2.5, QColor(230, 30, 60, 210)), (2.5, QColor(40, 120, 255, 200))):
         painter.setBrush(color)
@@ -71,6 +80,7 @@ def _banner_text(painter: QPainter, word: str, deaths: int, skull: bool,
 
     def chroma(path: QPainterPath, fill: QColor) -> None:
         """Red and blue edges, slightly apart, under the fill: a glitchy title."""
+        _dark_edge(painter, path)
         painter.setPen(Qt.PenStyle.NoPen)
         for dx, color in ((-3.5, QColor(230, 30, 60, 210)), (3.5, QColor(40, 120, 255, 200))):
             painter.setBrush(color)

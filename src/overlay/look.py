@@ -109,6 +109,11 @@ class OverlayLook(CardLook):
         return round(self.font_size * self.skull_size / 100)
 
     @property
+    def small_scale(self) -> float:
+        """The small lines grow with a big number, so viewers can read them too."""
+        return max(1.0, self.font_size / 24)
+
+    @property
     def design_opacity(self) -> float:
         """A drawn design has its own card, so Opacity fades all of it (never to nothing)."""
         return max(0.1, min(1.0, self.opacity))
@@ -157,6 +162,7 @@ class OverlayLook(CardLook):
             "shadow": self.text_edge,
             "skull": f"{tier_index(self.number)}-{self.skull_px}-{self.text_color.lstrip('#')}",
             "skull_px": self.skull_px,
+            "small": round(self.small_scale, 3),
             "animate": True,
             "frame": frame,
         }

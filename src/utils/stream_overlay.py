@@ -118,10 +118,11 @@ function render(s) {
     : (s.shadow === true || s.shadow === "true") ? "0 0 6px rgba(0,0,0,.9), 0 0 2px #000"
     : "none";
   const small = {color: s.secondary};
-  for (const [id, text, size] of [["game", s.game, 13], ["boss", s.boss, 12],
-                                  ["caption", s.caption, 10], ["stats", s.stats, 11]]) {
+  for (const [id, text, size] of [["game", s.game, 14], ["boss", s.boss, 13],
+                                  ["caption", s.caption, 11], ["stats", s.stats, 12]]) {
     const el = show(id, s.show[id] && text, text);
-    el.style.color = small.color; el.style.fontSize = size + "px";
+    el.style.color = small.color; el.style.fontWeight = id === "game" ? 600 : 400;
+    el.style.fontSize = Math.round(size * s.small) + "px";
     if (id === "caption") el.style.letterSpacing = "2px";
   }
   const count = document.getElementById("count");

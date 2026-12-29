@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -46,9 +46,10 @@ from src.hotkeys.conflicts import ERROR, WARNING, Conflict, find_conflicts, has_
 from src.hotkeys.gamepad import GamepadManager, combo_label, controllers_supported
 from src.hotkeys.hotkey_manager import HotkeyManager, global_hotkeys_available
 from src.overlay.count_text import SEPARATORS
-from src.overlay.designs import DESIGNS
+from src.overlay.designs import DESIGNS, is_design
 from src.overlay.overlay_window import OverlayWindow
 from src.ui import dashboard, icons
+from src.ui.design_picker import DesignPicker
 from src.ui.theme_picker import ThemeGallery
 from src.ui.widgets import guard_wheel
 from src.utils import i18n, startup
@@ -688,10 +689,11 @@ class SettingsWindow(QDialog):
 
         design_group = QGroupBox("Design")
         design_form = QFormLayout(design_group)
-        self._design_combo = QComboBox()
+        self._design_combo = QComboBox(design_group)  # holds the choice; the pictures show it
+        self._design_combo.hide()
         for value, label in DESIGNS:
             self._design_combo.addItem(label, userData=value)
-        design_form.addRow("Design", self._design_combo)
+        design_form.addRow(DesignPicker(self._design_combo))
         # A drawn design's own touches (hidden for the Classic card, which uses
         # the Background and Text settings below).
         self._design_accent = _ColorChoice("Design Accent Color", default_label="Design's own")
@@ -710,9 +712,8 @@ class SettingsWindow(QDialog):
             self._design_rows.append((design_form.labelForField(widget), widget))
         design_note = QLabel(
             "Classic card uses everything below. The other designs are complete looks "
-            "of their own: they show the count with your death word (DEATH shows as "
-            "\"Deaths\"), on the overlay and in the OBS Browser Source. Color them "
-            "and pick their font above."
+            "of their own, with the skull, your death word and the count. OBS shows the "
+            "same picture."
         )
         design_note.setObjectName("Muted")
         design_note.setWordWrap(True)
@@ -927,8 +928,13 @@ class SettingsWindow(QDialog):
         self.preview_changed.emit(self._look_values())
 
     def _update_overlay_preview(self) -> None:
-        self._overlay_preview.apply_display_settings(
+        preview = self._overlay_preview
+        preview.apply_display_settings(
             Settings({**self._prefs.stored(), **self._look_values()}))
+        size = QSize(280, 150)
+        if not is_design(preview.design):  # a big number needs more room, up to a point
+            size = size.expandedTo(preview.layout().sizeHint()).boundedTo(QSize(520, 320))
+        preview.setFixedSize(size)
 
     def _look_values(self) -> dict[str, str]:
         """The look settings as the form has them now (strings, like the settings table)."""

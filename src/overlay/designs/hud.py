@@ -30,7 +30,7 @@ def _hud(painter: QPainter, word: str, deaths: int, skull: bool,
     line = style.color(style.accent, _ACCENT)
     faint = QColor(line)
     faint.setAlpha(150)
-    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setPen(QPen(QColor(8, 8, 10, 200), 2))  # a dark rim: seen on bright scenes too
     painter.setBrush(line)
     for left in (4, 28):  # the two slanted stripes on the left
         painter.drawPath(_polygon([(left, 77), (left + 16, 77), (left + 64, 27),
@@ -61,8 +61,8 @@ def _hud(painter: QPainter, word: str, deaths: int, skull: bool,
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(line)
     for step in range(5):  # tick marks by the skull box
-        x = 414 + step * 8
-        painter.drawPath(_polygon([(x + 3, 86), (x + 7, 86), (x + 4, 93), (x, 93)]))
+        x = 416 + step * 8
+        painter.drawPath(_polygon([(x + 3, 94), (x + 7, 94), (x + 4, 101), (x, 101)]))
     _hud_text(painter, word, deaths, skull, style)
 
 
@@ -70,14 +70,14 @@ def _hud_text(painter: QPainter, word: str, deaths: int, skull: bool,
               style: DesignStyle) -> None:
     """The label, count and skull in their boxes."""
     number = str(deaths)
-    label = make_font(style.families(SANS), 14, 600, italic=True)
-    label.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 6)
+    label = make_font(style.families(SANS), 18, 700, italic=True)
+    label.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 4)
     painter.setFont(label)
     painter.setPen(style.color(style.word, "#f2f2f2"))
     first, _space, rest = _counter_title(word).partition(" ")
-    painter.drawText(QPointF(104, 52 if rest else 62), first)
+    painter.drawText(QPointF(106, 53 if rest else 63), first)
     if rest:  # the second line steps left, along the slanted end
-        painter.drawText(QPointF(96, 74), rest)
+        painter.drawText(QPointF(96, 77), rest)
     painter.setPen(style.color(style.number, "#ffffff"))
     painter.save()  # wide, blocky digits: the font drawn stretched sideways
     painter.translate(351, 0)

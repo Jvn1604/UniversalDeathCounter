@@ -70,7 +70,7 @@ def _neon_text(painter: QPainter, word: str, deaths: int, skull: bool,
     if skull:  # the evolving skull as neon tubes: cyan, or its tier's colour past 100
         _body, tier = tier_colors(deaths, cyan.name(), cyan.name())
         _glow(painter, skull_at(deaths, QRectF(62, 72, 92, 92)), tier, 1.8)
-        digits = fit_font(style.families(SANS), number, 78, 190, 600)
+        digits = fit_font(style.families(SANS), number, 78, 172, 600)
         _glow(painter, text_path(digits, number, 250, 150), cyan, 1.2, fill=True)
     else:  # the number alone, in the middle
         digits = fit_font(style.families(SANS), number, 84, 290, 600)

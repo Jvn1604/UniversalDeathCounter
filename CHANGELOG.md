@@ -14,6 +14,13 @@ newest first. Downloads are on the
   own number, isn't counted as a death.
 
 ### Changed
+- **Better overlays.**
+  - Pick a design from pictures in Settings → Overlay.
+  - Kanji Seal, Tombstone, Death Banner and HUD Panel are easier to read on any scene:
+    dark rims behind white parts, a big light number on the gravestone, larger labels.
+  - Classic card: the lines sit together, there's no empty line without a boss, the small
+    text is larger and grows with the number, and choosing a bigger number makes the card
+    big enough for it. An overlay you've already placed keeps its size and place.
 - **Easier to start and to understand.**
   - Adding a game: start it and click it in a list of your open windows. Finding the .exe
     still works.
