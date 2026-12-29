@@ -93,7 +93,9 @@ class Look:
     victory: bool = False
     # How alike the death screen was (0-1), the best since last shown, when it's time to show.
     score: float | None = None
+    likeness: float = 0.0  # how alike this very frame was
     near_miss: float | None = None  # the best score of a death screen that never matched
+    closer: bool = False  # the closest yet to a near miss: keep its picture
     try_other_capture: bool = False  # the picture has stayed black: capture it another way
 
 
@@ -161,12 +163,14 @@ class ScreenWatch:
                 matched, score = False, 0.0
             else:
                 matched, score = config.matcher.match(frame)
+            look.likeness = score
             self._best_score = max(self._best_score, score)
             if now >= self._next_score:
                 self._next_score = now + SCORE_INTERVAL
                 look.score, self._best_score = self._best_score, 0.0
             if self._near_miss is not None:
                 look.near_miss = self._near_miss.update(matched, score)
+                look.closer = self._near_miss.closer
             needed = config.match_threshold  # 0: the score isn't a likeness (health, Souls)
             look.death = self._deaths.update(
                 matched, now, close=needed > 0 and score >= needed - CLOSE_MARGIN)

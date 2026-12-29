@@ -98,6 +98,7 @@ from src.detection.matchers import (
     SOULS_PRESET_EXES,
     DeathTemplate,
 )
+from src.detection.moments import Moment
 from src.detection.obs_client import ObsClient, ObsError
 from src.detection.save_deaths import find_known_saves, has_known_count
 from src.detection.save_watcher import SaveCount, SaveWatcher
@@ -147,9 +148,10 @@ from src.ui.auto_detect_window import (
     first_death_hint,
 )
 from src.ui.boss_window import BossWindow
-from src.ui.check_window import ACTION_LOWER, CheckDetectionDialog
+from src.ui.check_window import ACTION_LOWER, ACTION_MOMENT, CheckDetectionDialog
 from src.ui.dashboard import BossRanking, ProgressRing, SkullBadge, StartBanner, WeekChart
 from src.ui.death_log_window import DeathLogWindow
+from src.ui.detection_report_window import DetectionReportDialog
 from src.ui.guide_dialog import (
     ACTION_ADD_EXE,
     ACTION_APPEARANCE,
@@ -491,6 +493,7 @@ class MainWindow(QMainWindow):
         self._log_watcher = LogWatcher(parent=self)
         self._detection_paused = False  # not persisted: every launch starts active
         self._score_history = ScoreHistory()  # for Check Detection
+        self._death_watcher.moment_kept.connect(self._on_moment_kept)
         self._quitting = False
         self._closed = False  # cleanup ran; a second close must not touch the database
         self._update_page_url = ""
@@ -2927,6 +2930,25 @@ class MainWindow(QMainWindow):
             self._toggle_detection_pause()
         elif dialog.choice == ACTION_LOWER and dialog.finding.lower_to is not None:
             self._threshold_slider.setValue(round(dialog.finding.lower_to * 100))
+        elif dialog.choice == ACTION_MOMENT and dialog.moment is not None:
+            self._report_moment(dialog.moment)
+
+    def _on_moment_kept(self, moment: Moment) -> None:
+        if moment.game_id == self._counter_manager.current_game_id:
+            self._score_history.moments.add(moment)
+
+    def _report_moment(self, moment: Moment) -> None:
+        """The player says auto-detect was wrong here: a report with its picture."""
+        try:
+            preset = presets.export_preset(self._database, moment.game_id)
+        except presets.PresetError as exc:
+            logger.info("The report has no setup in it: %s", exc)
+            preset = None
+        dialog = DetectionReportDialog(
+            moment, self._game_combo.currentText(), self._detection(moment.game_id).mode,
+            preset, save_files.saves_folder(self._database.path).with_name("Reports"), self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.saved is not None:
+            self._toast.say(f"Report saved: {dialog.saved.name}", icon="save", seconds=8)
 
     def _open_death_screen_dialog(self) -> None:
         game_id = self._counter_manager.current_game_id
@@ -2943,7 +2965,7 @@ class MainWindow(QMainWindow):
             return
         self._save_death_template(game_id, dialog.template)
         if dialog.count_death:
-            self._on_increment()
+            self._apply_counted("increment")
 
     def _choose_running_game(self) -> RunningGameDialog | None:
         """
@@ -4146,7 +4168,8 @@ class MainWindow(QMainWindow):
     # Counter actions
     # ----------------------------------------------------------------
     def _on_increment(self) -> None:
-        self._apply_counted("increment")
+        if self._apply_counted("increment"):
+            self._death_watcher.keep_by_hand()  # auto-detect probably missed it
 
     def _on_decrement(self) -> None:
         self._apply_counted("decrement")

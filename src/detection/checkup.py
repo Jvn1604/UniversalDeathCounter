@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 
+from src.detection.moments import Moments
 from src.detection.setup import (
     NEEDS_DEATH_SCREEN,
     NEEDS_HEALTH_BAR,
@@ -70,6 +71,7 @@ class ScoreHistory:
     def __init__(self) -> None:
         self.scores: deque[tuple[float, float]] = deque()
         self.deaths: deque[float] = deque()
+        self.moments = Moments()  # the pictures behind the last decisions
         self._setup: object = None
 
     def follow(self, setup: object) -> None:
@@ -78,6 +80,7 @@ class ScoreHistory:
             self._setup = setup
             self.scores.clear()
             self.deaths.clear()
+            self.moments.clear()  # judged by another setup: a report couldn't show why
 
     def add(self, score: float, now: float) -> None:
         self.scores.append((now, score))

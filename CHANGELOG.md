@@ -17,6 +17,10 @@ newest first. Downloads are on the
   check the number it shows. New deaths then count when the game saves, and the death
   screen isn't used meanwhile. If the count can't be found any more, the bell says so and
   your earlier way of counting is back.
+- **Report a wrong or missed death with its picture.** Check Detection shows the last ten
+  decisions: counted deaths, near misses and deaths you added yourself. Pick a wrong one and
+  DUDC saves one file with the picture and the game's detection setup, and opens GitHub for
+  you to attach it. The pictures stay in memory until then, and nothing is sent by the app.
 
 ### Changed
 - **Better overlays.**

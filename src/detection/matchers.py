@@ -1274,15 +1274,21 @@ class NearMissLog:
         self._floor = threshold - margin
         self._best = 0.0
         self._counted = False
+        self._pictured = 0.0
+        self.closer = False  # the last frame is clearly the closest yet: worth a picture
 
     def update(self, matched: bool, score: float) -> float | None:
         """Feed one frame's result; return the best score when a near miss ends."""
+        self.closer = False
         if matched:
             self._counted = True  # this screen counted: its fade-out is no miss
             return None
         if score >= self._floor:
             self._best = max(self._best, score)
+            if not self._counted and score >= self._pictured + 0.02:
+                self._pictured, self.closer = score, True
             return None
+        self._pictured = 0.0
         best = None if self._counted or self._best == 0.0 else self._best
         self._best, self._counted = 0.0, False
         return best

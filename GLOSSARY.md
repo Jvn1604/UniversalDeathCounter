@@ -50,6 +50,15 @@ passes by itself (a minimized game); *failed* means deaths aren't counted until 
 is done. The status dot, the bell and Check Detection go by the kind; nothing reads the
 line, which holds game names and is translated when shown.
 
+**Moment**
+The picture behind one of auto-detect's last decisions (`src/detection/moments.py`): a
+counted death, a near miss, or a death added by hand while the screen was watched. The
+last ten stay in memory for the current setup; Check Detection shows them.
+
+**Detection report**
+One moment the player says was judged wrong, saved as a .zip in `saves/Reports`: its
+picture, the detection setup and the details. The app never sends it.
+
 **Watch config**
 What the watchers are handed for the current game (`WatchConfig` for the
 screen watcher, `LogWatchConfig` for the log watcher), built by
