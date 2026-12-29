@@ -6,6 +6,8 @@ newest first. Downloads are on the
 
 ## [Unreleased]
 
+## [3.0.8] - 2026-12-29
+
 ### Added
 - **Black Myth: Wukong counts deaths by itself.** The game has no death screen, but it
   keeps its own death count in its save. On the Detection page, under *In-game death count
@@ -547,7 +549,8 @@ newest first. Downloads are on the
 - **Automatic death detection** from the screen, controller support, and the
   DUDC name.
 
-[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.6...HEAD
+[Unreleased]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.8...HEAD
+[3.0.8]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.6...v3.0.8
 [3.0.6]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.5...v3.0.6
 [3.0.5]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.1...v3.0.5
 [3.0.1]: https://github.com/Jvn1604/UniversalDeathCounter/compare/v3.0.0...v3.0.1

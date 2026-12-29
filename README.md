@@ -49,21 +49,6 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 
 </details>
 
-## Coming in the next version
-
-These are finished and described below, but not in the 3.0.6 download yet. The pictures show them too.
-
-- **Black Myth: Wukong** counts deaths by itself, from the game's own save.
-- **Fewer missed and false deaths:** death screens are recognized better, above all over changing scenes, in fixed-camera games and through OBS, and the health bar works in many more games.
-- **Report a wrong or missed death with its picture** from Check Detection.
-- **Clearer skulls:** each of the 16 steps now looks different, also at the overlay's size.
-- **Overlay designs you can make your own:** your own pictures, a background image, and every line of text in every design.
-- **Easier to start:** pick your game from a list of open windows, and an overlay design from pictures.
-- **Safer data:** a death still counts while another program holds the data file, and a damaged file no longer stops the app.
-- **The speedrun timer is gone:** DUDC is a death counter only. Your deaths, bosses and sessions stay.
-
-The full list is in the [changelog](CHANGELOG.md).
-
 ## Screenshots
 
 <p align="center">

@@ -1,6 +1,6 @@
 # DePhantom Universal Death Counter (DUDC): Full Summary
 
-**Released version:** 3.0.6 (28 December 2026)
+**Released version:** 3.0.8 (29 December 2026)
 **Summary updated:** 29 December 2026
 **Repository:** https://github.com/Jvn1604/UniversalDeathCounter
 **License:** MIT © Jeeventhiran Sivanantham
@@ -12,11 +12,10 @@
 
 | | State |
 |---|---|
-| Released | 3.0.6 for Windows, macOS and Linux, on the [Releases page](https://github.com/Jvn1604/UniversalDeathCounter/releases) |
-| Finished, only on this computer | Everything marked **(new)** below: 25 commits on the local branch `release/next-6`, not pushed |
+| Released | 3.0.8 for Windows, macOS and Linux, on the [Releases page](https://github.com/Jvn1604/UniversalDeathCounter/releases) |
 | On hold | Animated overlay designs, kept on the local branch `keep/animated-full-history` |
 
-### What's new since 3.0.6
+### What's new in 3.0.8
 
 | Change | What it means |
 |---|---|
@@ -30,9 +29,12 @@
 | **Safer data** | A death counts at once even while another program holds the data file, a failed save is really tried again, and damaged files no longer stop the app or fail without a message (see 3.9). |
 | **Better overlays** | Pick a design from pictures. The designs are easier to read on bright scenes. |
 | **Clearer skull evolution** | Each of the 16 skulls now looks clearly different from the one before, also at the overlay's size. Names and death counts are the same. |
+| **Overlay designs you can make your own** | Own pictures and backgrounds, drag and resize every part, a color, size and place for each line of text, saved looks to share or use per game, and an effect when you die. |
+| **Back up and restore everything** | One file with every profile, death, setting, look and picture, to move to another PC. |
+| **Delete a profile** | From the GAME box; a copy of its games is kept first. |
 | **Speedrun timer removed** | DUDC is only a death counter now. Deaths, bosses, sessions and settings stay. |
 
-### Still to check before the next release
+### Not checked yet
 - The new overlays and skulls in real OBS and over a real game.
 - The new health-bar counting in real games.
 - WUCHANG in the live game.
@@ -315,7 +317,7 @@ After the last detection tuning, one look at 1440p still takes about 5 ms (15 ms
 | 3.0.0 | Tamil, step-by-step Add a Game, Synthwave and Bonfire, HUD Panel |
 | 3.0.5 | Many detection fixes, faster matching, less memory |
 | 3.0.6 | Death screens over any background, WUCHANG setup, Check Detection, crash fixes, less memory |
-| Next | Wukong, deaths from learned saves, better health bar and matching, detection reports, easier start, clearer detection status, better overlays, clearer skulls, safer data, timer removed |
+| 3.0.8 | Overlay customization, full backup, Wukong, deaths from learned saves, better health bar and matching, detection reports, easier start, clearer detection status, better overlays, clearer skulls, safer data, timer removed |
 
 ---
 
