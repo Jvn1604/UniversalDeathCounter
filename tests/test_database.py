@@ -124,6 +124,43 @@ def test_saves_append_to_a_wal_and_survive_reopening(tmp_path) -> None:
     second.close()
 
 
+def test_a_death_is_tried_again_after_the_file_was_locked(tmp_path) -> None:
+    """The retry never ran: closing the old connection's cursor raised another error."""
+    database = Database(tmp_path / "d.db")
+    game = database.create_game("Wuchang")
+    session = database.start_session(game)
+    database._connection.execute("PRAGMA busy_timeout = 50")  # don't wait 5 s for the lock
+    other = sqlite3.connect(tmp_path / "d.db", check_same_thread=False)
+    other.execute("BEGIN IMMEDIATE")
+    connect = database._connect
+
+    def unlocked_by_now() -> None:
+        other.rollback()
+        connect()
+
+    database._connect = unlocked_by_now
+    database.add_death_event(game, None, session, 1)
+    assert database.get_total_deaths(game) == 1
+    other.close()
+    database.close()
+
+
+@pytest.mark.parametrize("text", [b"CREATE TABLE games", b"delta INTEGER"])
+def test_a_file_damaged_into_unreadable_text_is_set_aside(tmp_path, text) -> None:
+    """SQLite names the damaged part in its error; not valid text, it stopped the app opening."""
+    path = tmp_path / "d.db"
+    database = Database(path)
+    database.create_game("Sekiro")
+    database.close()
+    raw = path.read_bytes()
+    assert text in raw
+    path.write_bytes(raw.replace(text, text[:7] + b"\xd4\xff" + text[9:]))
+    database = Database(path)
+    assert database.get_games() == []
+    assert Database.damaged.pop(path).exists()  # kept under another name
+    database.close()
+
+
 def test_a_broken_connection_does_not_lose_deaths(tmp_path) -> None:
     """A player's connection failed every write for a minute: 33 counts were lost."""
     class Broken:

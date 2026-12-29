@@ -79,10 +79,12 @@ class Database:
         self.detection_listeners: list[Callable[[int], None]] = []
         try:
             self._open()
-        except sqlite3.DatabaseError as exc:
-            # Exactly this class means "malformed" or "not a database". Its
-            # subclasses (locked, no permission...) say nothing about the file.
-            if type(exc) is not sqlite3.DatabaseError:
+        except (sqlite3.DatabaseError, UnicodeDecodeError) as exc:
+            # Exactly this class means "malformed" or "not a database"; text that can't
+            # be decoded is damage too. Its other subclasses (locked, no permission...)
+            # say nothing about the file.
+            if (type(exc) not in (sqlite3.DatabaseError, UnicodeDecodeError)
+                    and "Could not decode to UTF-8" not in str(exc)):
                 raise
             logger.exception("The database %s is damaged; starting a new one", self._db_path)
             self._set_aside()
@@ -279,10 +281,15 @@ class Database:
         """Context manager yielding a cursor and committing on success."""
         cursor = self._connection.cursor()
         try:
-            yield cursor
-            # Only after a write: reads need no commit.
-            if self._connection.in_transaction and not self._in_import:
-                self._connection.commit()
+            try:
+                yield cursor
+                # Only after a write: reads need no commit.
+                if self._connection.in_transaction and not self._in_import:
+                    self._connection.commit()
+            finally:
+                # Before the connection is closed (below): afterwards it's refused, which
+                # hid the real error, so a death wasn't tried again.
+                cursor.close()
         except sqlite3.Error as exc:
             if not self._in_import:
                 self._connection.rollback()
@@ -293,8 +300,6 @@ class Database:
                 self._connection.close()
                 self._connect()
             raise
-        finally:
-            cursor.close()
 
     def close(self) -> None:
         """Close the underlying database connection."""

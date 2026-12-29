@@ -79,7 +79,7 @@ class ProfileManager:
                 with closing(sqlite3.connect(file)) as database:
                     row = database.execute("SELECT name FROM games ORDER BY id").fetchone()
                 name = row[0] if row else name
-            except sqlite3.Error:
+            except (sqlite3.Error, UnicodeDecodeError):  # damaged
                 logger.warning("Couldn't read the game in %s", file.name)
             unique, number = name, 2
             while unique in profiles:

@@ -54,6 +54,10 @@ newest first. Downloads are on the
   Windows draws around it made the picture look not quite black, so the dot stayed green.
 - The Detection page no longer says "All set" while the status above it shows a failure.
 - Check Detection works in Tamil: it could say the screen isn't being read when it was.
+- **A death is really tried again when it can't be saved**, for example while another
+  program holds the data file. The second try never ran, so that death was lost.
+- **A damaged data file no longer stops the app from opening.** Some kinds of damage did:
+  now the file is always kept under another name and the app starts with a new one.
 - Opening an empty profile stops reading the last game's save file, which caused an error
   the next time that game saved.
 
