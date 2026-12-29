@@ -87,6 +87,7 @@ _FULL_FRAME_INTERVAL_MATCHING: float = 2.0
 # frame halves to 540 tall; 1440p and 4K keep about that detail (games size their
 # text and bars by the screen's height), and a 720p window stays whole.
 RECENT_FRAME_COUNT: int = 8
+_MIN_WAIT: float = 0.05  # between looks, however slow they are: the game needs the PC too
 # A scene that keeps coming close to the death screen isn't pictured again for this long.
 _NEAR_MISS_PICTURE_SECONDS: float = 5.0
 # A death added by hand happened at most this long ago, as far as its picture goes.
@@ -301,7 +302,7 @@ class DeathWatcher(QObject):
                 self._stop_event.wait(IDLE_POLL_SECONDS)
                 continue
 
-            now = time.monotonic()
+            began = now = time.monotonic()
             frame: np.ndarray | None = None
             look = None
             whole = True
@@ -396,4 +397,6 @@ class DeathWatcher(QObject):
             if look.victory:
                 logger.info("Boss victory screen detected in %s", watch.name)
                 self.boss_defeated.emit(config.game_id)
-            self._stop_event.wait(look.wait)
+            # The look's own time is part of the wait: a slow capture (OBS) looks as often.
+            took = time.monotonic() - began
+            self._stop_event.wait(max(look.wait - took, _MIN_WAIT))

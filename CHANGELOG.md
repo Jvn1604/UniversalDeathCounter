@@ -43,6 +43,10 @@ newest first. Downloads are on the
   found 97 times in 100 (28 before), white text over a busy scene 97 (71 before), and text
   that moved and changed size about twice as often. A look takes about half as long.
   Screens you've already saved get this too; very old ones need teaching again.
+- **Fewer false deaths in games with a fixed camera.** The same view without the death text
+  could count as a death. In tests that happened 10 times in 554 (91 before).
+- **Short death screens are caught more often,** above all through OBS: in a simulation, one
+  shown for a second counted 86 times in 100 (37 before).
 - **The health bar works in many more games.** One-hit kills count now, from any health.
   A bar that changes color as it drains (green, yellow, red) no longer counts a death that
   didn't happen, and its real deaths are seen. A menu, map or loading screen that hides

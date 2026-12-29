@@ -22,8 +22,8 @@ if TYPE_CHECKING:
     import numpy as np
 
 FRAMES_PER_SECOND: float = 5.0
-# Nothing has matched for this long: look half as often (any match: full speed
-# again at once, so a death still needs its frames in a row, at most a look later).
+# Nothing has matched for this long: look half as often (any match, or nearly: full
+# speed again at once, so a death still needs its frames in a row, at most a look later).
 CALM_AFTER_SECONDS: float = 2.0
 CALM_SLOWDOWN: float = 2.0
 IDLE_POLL_SECONDS: float = 1.0
@@ -172,8 +172,9 @@ class ScreenWatch:
                 look.near_miss = self._near_miss.update(matched, score)
                 look.closer = self._near_miss.closer
             needed = config.match_threshold  # 0: the score isn't a likeness (health, Souls)
-            look.death = self._deaths.update(
-                matched, now, close=needed > 0 and score >= needed - CLOSE_MARGIN)
+            close = needed > 0 and score >= needed - CLOSE_MARGIN
+            look.death = self._deaths.update(matched, now, close=close)
+            matched = matched or close  # fading in, perhaps: full speed already
         else:
             matched = False
         if config.victory_matcher is not None:

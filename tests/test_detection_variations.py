@@ -141,6 +141,20 @@ def test_variations_are_found_and_plain_scenes_never_are(name, found, part) -> N
     assert hits >= found, f"{hits} of {VARIATIONS} found"
 
 
+def test_the_same_view_without_the_text_isnt_a_death() -> None:
+    """A fixed camera, and a game that doesn't darken the scene behind its death text."""
+    rng, found, wrong = np.random.default_rng(5), 0, 0
+    text = you_died()
+    for _ in range(60):
+        picture = scene(rng)
+        taught = np.clip(text.over(picture, 0, 0, 1.0), 0, 255).astype(np.uint8)
+        matcher = TemplateMatcher(DeathTemplate.from_frame(taught, (0.27, 0.40, 0.46, 0.20)))
+        found += matcher.match(captured(text.over(picture, 1, -1, 0.8), rng))[0]
+        wrong += matcher.match(captured(picture, rng))[0]
+    print(f"{found} of 60 found, {wrong} wrong")
+    assert found >= 58 and wrong <= 2
+
+
 @pytest.mark.parametrize("look", [
     {"ink": (240, 240, 240), "behind": 60, "shown": 0.55},  # see-through white
     {"ink": (15, 15, 20), "behind": 130},  # dark letters

@@ -222,3 +222,14 @@ def test_it_looks_half_as_often_while_nothing_matches() -> None:
     assert watch.seen(GAME, 5.5).wait == pytest.approx(calm)
     victory.hit = True
     assert watch.seen(GAME, 6.0).wait == pytest.approx(fast)  # a victory banner too
+
+
+def test_a_death_screen_fading_in_is_looked_at_at_full_speed() -> None:
+    fast, calm = 1 / sw.FRAMES_PER_SECOND, sw.CALM_SLOWDOWN / sw.FRAMES_PER_SECOND
+    matcher = Fake()
+    watch = _watch(matcher=matcher, match_threshold=0.8)
+    matcher.score = 0.3
+    watch.seen(GAME, 0.0)
+    assert watch.seen(GAME, 3.0).wait == pytest.approx(calm)
+    matcher.score = 0.75  # nearly there
+    assert watch.seen(GAME, 3.4).wait == pytest.approx(fast)

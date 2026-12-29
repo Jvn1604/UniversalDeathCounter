@@ -282,3 +282,24 @@ def test_a_16_9_screenshot_counts_on_a_21_9_game_window(fake_game, monkeypatch) 
     _run(watcher, fake_game, 0.4, min_grabs=15)
     assert deaths == [5]
     assert len(set(fake_game.sizes)) > 1  # still region captures, not whole frames
+
+
+def test_a_slow_capture_is_looked_at_as_often(fake_game, monkeypatch) -> None:
+    monkeypatch.setattr(screen_watch, "FRAMES_PER_SECOND", 5.0)
+    grab, waits = fake_game.grab, []
+
+    def slow_grab(area: dict) -> np.ndarray:
+        time.sleep(0.08)
+        return grab(area)
+
+    fake_game.grab = slow_grab
+    watcher = dw.DeathWatcher(cooldown_seconds=0.0)
+    wait = watcher._stop_event.wait
+    monkeypatch.setattr(watcher._stop_event, "wait",
+                        lambda seconds: (waits.append(seconds), wait(seconds))[1])
+    matcher = TemplateMatcher(DeathTemplate.from_frame(
+        np.ascontiguousarray(_screen(death=True)[..., 2::-1]), REGION))
+    watcher.configure(dw.WatchConfig(game_id=7, exe_path="game.exe", matcher=matcher))
+    _run(watcher, fake_game, 0.5, min_grabs=2)
+    assert waits and max(waits) <= 0.13  # 0.2 s between looks, less the grab
+    assert min(waits) >= dw._MIN_WAIT

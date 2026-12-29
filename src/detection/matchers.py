@@ -400,6 +400,9 @@ SHIFTED_MATCH_THRESHOLD: float = 0.82
 COLOR_SCALE: int = 2
 _MARK_DISTANCE: float = 50.0
 _MIN_MARK_PIXELS: int = 20
+# The mark must stand out from what's around it at least this much, of how much it did when
+# taught. Measured on 1,200 made-up screens: 0.30 or more with the text, mostly 0.0 without.
+_MARK_CONTRAST: float = 0.25
 
 
 def _grow(mask: np.ndarray, steps: int) -> np.ndarray:
@@ -491,6 +494,7 @@ _OUTLINE_MATCH: float = 0.60
 _OUTLINE_PART: float = 0.38  # ... and every part of the text at least this: not "YOU LIVED"
 _OUTLINE_NOTHING: float = 0.26  # below this nothing like the text is there: stop looking
 _OUTLINE_PARTS: int = 5
+_NOT_IT: float = 0.44  # the score of a lookalike: too low to count at any chosen threshold
 _OUTLINE_POINTS: int = 300
 
 
@@ -600,6 +604,7 @@ class TemplateMatcher:
             # Around the mark (past its blended edge pixels): the scene, which
             # must not share the mark's color.
             self._ring = _grow(mask, 3) & ~_grow(mask, 1)
+            self._stands_out = self._contrast(template.color)
             # At the patch's size, to look for the mark around its spot: the
             # share of the mark showing its color, less the share around it.
             on = resize_area(self._mask.astype(np.float32), height, width)
@@ -648,6 +653,9 @@ class TemplateMatcher:
             score = max(score, outline)
         if not nothing:  # with nothing like its outline there, the shape isn't either
             matched, shape = self._match_shape(frame, region, patch)
+            if score >= self._threshold and not self._mark_shows(frame, region):
+                # The same view as when it was taught, without the text.
+                matched, score, shape = False, 0.0, min(shape, _NOT_IT)
             score = max(score, shape)
         if matched or self._mask is None:
             return matched, score
@@ -680,7 +688,7 @@ class TemplateMatcher:
             score, weakest = self._outline.find(
                 _color_ways(shrink_rgb(area, out_h * COLOR_SCALE, out_w * COLOR_SCALE)))
             if weakest < _OUTLINE_PART:
-                score = min(score, 0.44)  # part is other text: no, at any chosen threshold
+                score = min(score, _NOT_IT)  # part is other text
             best = max(best, score)
             if best >= _OUTLINE_MATCH:
                 break
@@ -699,6 +707,18 @@ class TemplateMatcher:
         if ink is None:
             return True, score
         return _same_ink(ink, _ink_color(crop_region(frame, region))), score
+
+    def _contrast(self, colors: np.ndarray) -> np.ndarray:
+        """How the mark's color differs from what's around it."""
+        return colors[self._mask].mean(axis=0) - colors[self._ring].mean(axis=0)
+
+    def _mark_shows(self, frame: np.ndarray, region: Region) -> bool:
+        """Whether the mark stands out at ``region`` as it was taught (True: can't tell)."""
+        if self._mask is None or not self._ring.any():
+            return True
+        taught = self._stands_out
+        live = self._contrast(shrink_rgb(crop_region(frame, region), *self._mask.shape))
+        return float(live @ taught) >= _MARK_CONTRAST * float(taught @ taught)
 
     def _mark_score(self, colors: np.ndarray) -> float:
         """
