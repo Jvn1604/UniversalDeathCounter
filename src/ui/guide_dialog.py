@@ -56,7 +56,6 @@ ACTION_OVERLAY = "overlay"
 ACTION_OBS = "obs"
 ACTION_CONTROLS = "controls"
 ACTION_CONSOLE = "console"
-ACTION_TIMER = "timer"
 ACTION_SAVE = "save"
 ACTION_APPEARANCE = "appearance"
 ACTION_REPORT = "report"
@@ -78,7 +77,7 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "<li><b>Reset Session</b> starts the session count at 0 (the all-time "
         "count keeps them). <b>Reset Total</b> clears the game's all-time count.</li>"
         "<li>Click the caption under the big number to choose what it counts: all-time, "
-        "this session, this boss or this timer run. The overlay follows.</li>"
+        "this session or this boss. The overlay follows.</li>"
         "</ul>"
         "<p>Your skull evolves every 10 deaths, up to a golden God of Death at 1000.</p>",
         ("Go to Death Counter", "skull", "counter"),
@@ -92,7 +91,7 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "and click <b>Continue This Session</b> to keep counting in it.</li>"
         "<li>Everything is saved the moment it happens. On top of that, <b>Menu (top right) → Save "
         "Progress</b> (Ctrl+S) writes one file with everything, including the "
-        "session and timer run in progress: copy it to another PC or keep it "
+        "session in progress: copy it to another PC or keep it "
         "safe, and <b>Menu → Load Save</b> carries on from it.</li>"
         "<li>It also auto-saves every 5 minutes and when you close the app (closing "
         "asks first; turn that off in Settings → General).</li>"
@@ -109,7 +108,7 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "<li>The arrow buttons switch bosses. The trophy marks the boss beaten and moves on.</li>"
         "<li>Beaten automatically: after a boss, <b>Capture Screen</b> → \"A boss "
         "victory screen\". The next time that banner shows, the boss is marked "
-        "beaten (and the timer can split).</li>"
+        "beaten.</li>"
         "</ol>"
         "<p>Home shows how many you've beaten and which boss killed you most.</p>",
         ("Games && Bosses", "library", "bosses"),
@@ -169,19 +168,6 @@ LESSONS: tuple[tuple[str, str, str, tuple[str, str, str] | None], ...] = (
         "before you used this app and from earlier NG+ cycles. Pick the save and die "
         "twice; then choose <b>Show as the Big Number</b>.</p>",
         ("Set Up Detection", "wand-sparkles", "detection"),
-    ),
-    (
-        "Speedrun timer", "timer",
-        "<ol>"
-        "<li>On the Timer page, enter your splits (or load a list).</li>"
-        "<li><b>{timer_split}</b> starts the run and splits. While a run goes, "
-        "{timer_pause} pauses and {timer_reset} resets.</li>"
-        "<li><b>Game time</b> leaves out loads and pauses: mark your loading and "
-        "pause screens in Set Up Detection.</li>"
-        "<li>Reset a run by accident? <b>Run History</b> → Continue This Run.</li>"
-        "</ol>"
-        "<p>The big number can show <b>deaths this run</b> (click its caption).</p>",
-        ("Go to Timer", "timer", "timer"),
     ),
     (
         "Overlay and OBS", "layers",
@@ -262,9 +248,6 @@ _KEY_ROWS = (
     ("undo", "Undo the last change"),
     ("calibrate", "Teach the death screen (while it shows)"),
     ("toggle_overlay", "Show or hide the overlay"),
-    ("timer_split", "Timer: start / split"),
-    ("timer_pause", "Timer: pause"),
-    ("timer_reset", "Timer: reset"),
 )
 
 

@@ -121,12 +121,6 @@ DEFAULT_HOTKEY_PAUSE_DETECTION: str = "ctrl+f8"
 DEFAULT_HOTKEY_PREV_BOSS: str = "ctrl+f9"
 DEFAULT_HOTKEY_NEXT_BOSS: str = "ctrl+f10"
 DEFAULT_HOTKEY_BOSS_DEFEATED: str = "ctrl+f11"
-# Speedrun timer: LiveSplit's numpad layout (needs Num Lock on).
-DEFAULT_HOTKEY_TIMER_SPLIT: str = "num+1"
-DEFAULT_HOTKEY_TIMER_PAUSE: str = "num+5"
-DEFAULT_HOTKEY_TIMER_RESET: str = "num+3"
-DEFAULT_HOTKEY_TIMER_UNDO: str = "num+8"
-DEFAULT_HOTKEY_TIMER_SKIP: str = "num+2"
 
 # --------------------------------------------------------------------------
 # Settings keys (used in the `settings` table)
@@ -233,31 +227,15 @@ SETTING_CONFIRM_CLOSE: str = "confirm_close"
 # Features the player can switch off (Settings → General → Features): hidden
 # from the sidebar, menus and tray, their keys freed and their work stopped.
 # Turning one back on brings it all back; no data is removed.
-SETTING_FEATURE_COUNTER: str = "feature_counter"  # off: a speedrun timer only
-SETTING_FEATURE_TIMER: str = "feature_timer"
 SETTING_FEATURE_STATS: str = "feature_stats"
 SETTING_FEATURE_CONSOLE: str = "feature_console"
 SETTING_FEATURE_MINI: str = "feature_mini"
 FEATURES: tuple[tuple[str, str, str], ...] = (
-    (SETTING_FEATURE_COUNTER, "Death counter",
-     "Death Counter page, Home dashboard, Stats, overlay, mini mode and the counting "
-     "keys. Switched off, DUDC is a speedrun timer."),
-    (SETTING_FEATURE_TIMER, "Speedrun timer",
-     "Timer page, timer window and the timer keys (Num 1 and others go back to "
-     "other apps)."),
     (SETTING_FEATURE_STATS, "Stats", "The Stats page with graphs."),
     (SETTING_FEATURE_CONSOLE, "Console players",
      "Console page: phone remote and reading a capture card from OBS."),
     (SETTING_FEATURE_MINI, "Mini mode", "The tiny always-on-top counter window."),
 )
-# The installer's choice (edition.txt next to the app): what to show, applied
-# once per choice. "all", "counter" (death counter only) or "speedrun".
-EDITIONS: dict[str, dict[str, str]] = {
-    "all": {SETTING_FEATURE_COUNTER: "true", SETTING_FEATURE_TIMER: "true"},
-    "counter": {SETTING_FEATURE_COUNTER: "true", SETTING_FEATURE_TIMER: "false"},
-    "speedrun": {SETTING_FEATURE_COUNTER: "false", SETTING_FEATURE_TIMER: "true"},
-}
-SETTING_EDITION_APPLIED: str = "edition_applied"
 SETTING_SIDEBAR_COLLAPSED: str = "sidebar_collapsed"
 SETTING_GAME_ARTWORK: str = "game_artwork"  # "true" = faded game banner behind the cards
 SETTING_CHECK_UPDATES: str = "check_updates"
@@ -272,33 +250,12 @@ SETTING_HOTKEY_BOSS_DEFEATED: str = "hotkey_boss_defeated"
 # Boss kills: detected from saved victory screens, or the Boss Defeated key.
 SETTING_BOSS_DETECTION: str = "boss_detection"
 SETTING_BOSS_AUTO_ADVANCE: str = "boss_auto_advance"  # select the next boss
-SETTING_BOSS_AUTO_SPLIT: str = "boss_auto_split"  # split a running speedrun
-SETTING_HOTKEY_TIMER_SPLIT: str = "hotkey_timer_split"
-SETTING_HOTKEY_TIMER_PAUSE: str = "hotkey_timer_pause"
-SETTING_HOTKEY_TIMER_RESET: str = "hotkey_timer_reset"
-SETTING_HOTKEY_TIMER_UNDO: str = "hotkey_timer_undo"
-SETTING_HOTKEY_TIMER_SKIP: str = "hotkey_timer_skip"
-SETTING_TIMER_GEOMETRY: str = "timer_geometry"
-SETTING_TIMER_VISIBLE: str = "timer_visible"
 SETTING_MINI_GEOMETRY: str = "mini_geometry"  # compact mini mode window
 # The version whose What's New was last shown (it opens once after an update).
 SETTING_LAST_SEEN_VERSION: str = "last_seen_version"
 SETTING_WELCOME_SHOWN: str = "welcome_shown"  # "true" once the first-run guide closed
 SETTING_QUICK_START_HIDDEN: str = "quick_start_hidden"  # Home's "getting started" banner
 SETTING_OVERLAY_EVER_SHOWN: str = "overlay_ever_shown"  # ticks the guide's stream step
-SETTING_TIMER_METHOD: str = "timer_method"  # "real" | "game"
-SETTING_TIMER_COMPARISON: str = "timer_comparison"  # "pb" | "previous" | "best"
-SETTING_TIMER_DIGITS: str = "timer_digits"  # decimals: 0-3 (3 = milliseconds)
-# Auto-pause: the game closing/crashing pauses the whole timer; the rest
-# only stop game time (real time keeps running, as in LiveSplit).
-SETTING_TIMER_PAUSE_ON_CLOSE: str = "timer_pause_on_close"
-SETTING_TIMER_PAUSE_NOT_RESPONDING: str = "timer_pause_not_responding"
-SETTING_TIMER_PAUSE_LOADING: str = "timer_pause_loading"
-SETTING_TIMER_PAUSE_SCREENS: str = "timer_pause_screens"
-SETTING_TIMER_PAUSE_BACKGROUND: str = "timer_pause_background"
-# JSON snapshot of the run in progress, rewritten every few seconds; left
-# behind only if the app didn't close normally (crash recovery).
-SETTING_TIMER_AUTOSAVE: str = "timer_autosave"
 
 
 # Every bindable action: (action name, label, keyboard setting, default key).
@@ -329,16 +286,6 @@ CONTROL_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
         SETTING_HOTKEY_BOSS_DEFEATED,
         DEFAULT_HOTKEY_BOSS_DEFEATED,
     ),
-    (
-        "timer_split",
-        "Timer: Start / Split",
-        SETTING_HOTKEY_TIMER_SPLIT,
-        DEFAULT_HOTKEY_TIMER_SPLIT,
-    ),
-    ("timer_pause", "Timer: Pause", SETTING_HOTKEY_TIMER_PAUSE, DEFAULT_HOTKEY_TIMER_PAUSE),
-    ("timer_reset", "Timer: Reset", SETTING_HOTKEY_TIMER_RESET, DEFAULT_HOTKEY_TIMER_RESET),
-    ("timer_undo", "Timer: Undo Split", SETTING_HOTKEY_TIMER_UNDO, DEFAULT_HOTKEY_TIMER_UNDO),
-    ("timer_skip", "Timer: Skip Split", SETTING_HOTKEY_TIMER_SKIP, DEFAULT_HOTKEY_TIMER_SKIP),
 )
 
 
@@ -358,12 +305,3 @@ DETECTION_MODE_LOG: str = "log"  # death lines appended to a game log file
 # UI styling
 # --------------------------------------------------------------------------
 ACCENT_COLOR: str = "#ff4d4d"
-
-# What the game is doing (the screen watcher reports it), for the speedrun timer's auto-pause.
-ACTIVITY_WAITING = "waiting"  # not started yet
-ACTIVITY_PLAYING = "playing"
-ACTIVITY_LOADING = "loading"  # black / near-black screen, or no window yet
-ACTIVITY_PAUSE_SCREEN = "pause_screen"  # one of the saved pause screens
-ACTIVITY_NOT_RESPONDING = "not_responding"
-ACTIVITY_BACKGROUND = "background"  # minimized or another window in front
-ACTIVITY_CLOSED = "closed"  # was running, process gone (quit or crash)

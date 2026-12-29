@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.settings import Settings
-from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
+from src.database.database import SCREEN_DEATH, SCREEN_VICTORY, Database
 from src.detection.game_window import capture_hint, detection_available, list_displays
 from src.detection.log_watcher import compile_death_pattern, scan_log
 from src.detection.matchers import SOULS_PRESET_EXES, DeathTemplate, HealthBar, Region
@@ -204,18 +204,6 @@ class CalibrationDialog(QDialog):
             QMessageBox.warning(self, "Try Another Area", str(exc))
             return
         self.accept()
-
-
-class PauseScreenDialog(CalibrationDialog):
-    """Marks a pause / loading / cutscene screen for the speedrun timer's game time."""
-
-    _TITLE = "Mark Pause or Loading Screen"
-    _INSTRUCTIONS = (
-        "Drag a box around something that only shows on this screen, like the "
-        '"PAUSED" text, the loading icon, or a cutscene\'s black bars.\n'
-        "While it's on screen, the speedrun timer's game time stops."
-    )
-    _SAVE_LABEL = "Save Screen"
 
 
 class VictoryScreenDialog(CalibrationDialog):
@@ -554,36 +542,6 @@ class AutoDetectWindow(QDialog):
         )
         form.addRow("", self._log_hint)
 
-        # Speedrun timer: screens that stop game time (any detection method).
-        self._pause_label = QLabel()
-        pause_frame_button = QPushButton("Last Game Frame")
-        pause_frame_button.setToolTip(
-            "Pause the game (or wait on a loading screen), then click this."
-        )
-        pause_frame_button.clicked.connect(self._pause_from_recent_frame)
-        pause_file_button = QPushButton("From Screenshot…")
-        pause_file_button.clicked.connect(self._pause_from_file)
-        self._pause_clear_button = QPushButton("Clear")
-        self._pause_clear_button.clicked.connect(self._clear_pause_screens)
-        form.addRow(
-            "Timer pause screens",
-            self._row(
-                self._pause_label,
-                pause_frame_button,
-                pause_file_button,
-                self._pause_clear_button,
-                stretch_after=0,
-            ),
-        )
-        form.addRow(
-            "",
-            self._hint(
-                "For the speedrun timer: game time stops while a saved pause menu, "
-                "loading or cutscene screen shows. Black loading screens, crashes and "
-                "freezes are recognized without this (Settings → Speedrun)."
-            ),
-        )
-
         # Boss kills: victory banners (any detection method).
         self._victory_label = QLabel()
         victory_file_button = QPushButton("From Screenshot…")
@@ -604,8 +562,8 @@ class AutoDetectWindow(QDialog):
             self._hint(
                 "After beating a boss, click Capture Screen on the Detection page, pick "
                 "the frame with the victory banner and choose \"A boss victory screen\". "
-                "From then on, beating the selected boss marks it defeated, moves to the "
-                "next boss and can split the timer (Settings → General)."
+                "From then on, beating the selected boss marks it defeated and moves "
+                "to the next boss (Settings → General)."
             ),
         )
 
@@ -667,7 +625,6 @@ class AutoDetectWindow(QDialog):
         self._pattern_edit.setText(str(options.get("log_pattern") or ""))
         self._update_calibration_label()
         self._update_health_label()
-        self._update_pause_label()
         self._update_victory_label()
         self._health_frame_button.setEnabled(bool(self._recent_frames and self._recent_frames()))
         self._cooldown_spin.setValue(int(setup.cooldown()))
@@ -685,42 +642,6 @@ class AutoDetectWindow(QDialog):
             "None saved" if count == 0 else f"{count} saved"
         )
         self._clear_button.setEnabled(count > 0)
-
-    def _update_pause_label(self) -> None:
-        count = self._setup.screen_count(SCREEN_PAUSE)
-        self._pause_label.setText("None saved" if count == 0 else f"{count} saved")
-        self._pause_clear_button.setEnabled(count > 0)
-
-    def _mark_pause_screen(self, frame: np.ndarray) -> None:
-        dialog = PauseScreenDialog(frame, parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.template is None:
-            return
-        self._setup.teach(dialog.template, SCREEN_PAUSE)
-        self._update_pause_label()
-
-    def _pause_from_recent_frame(self) -> None:
-        frames = self._recent_frames() if self._recent_frames else []
-        if not frames:
-            QMessageBox.information(
-                self,
-                "No Game Frame Yet",
-                "Start the game (or a speedrun) first, then try again.",
-            )
-            return
-        self._mark_pause_screen(frames[-1][1])
-
-    def _pause_from_file(self) -> None:
-        frame = self._open_image(self, "Pause or Loading Screen Screenshot")
-        if frame is not None:
-            self._mark_pause_screen(frame)
-
-    def _clear_pause_screens(self) -> None:
-        confirm = QMessageBox.question(
-            self, "Clear Pause Screens", "Delete all saved pause/loading screens for this game?"
-        )
-        if confirm == QMessageBox.StandardButton.Yes:
-            self._setup.clear_screens(SCREEN_PAUSE)
-            self._update_pause_label()
 
     def _update_victory_label(self) -> None:
         count = self._setup.screen_count(SCREEN_VICTORY)

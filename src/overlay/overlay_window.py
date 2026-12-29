@@ -13,7 +13,7 @@ boss name, the count as "DEATH - 12" beside a skull badge that evolves every
 Every visual aspect (colors, font, counter source, which lines are shown,
 font size, opacity, corner roundness, text outline) is user-configurable
 via Settings and applied live through :meth:`apply_display_settings`. The
-window behavior and background are shared with the speedrun timer through
+window behavior and background come from
 :class:`~src.overlay.capture_window.CaptureWindow`.
 """
 

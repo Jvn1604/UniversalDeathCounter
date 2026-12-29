@@ -99,6 +99,13 @@ def test_damaged_or_unsafe_setups_are_refused(database, change) -> None:
         presets.parse_preset(json.dumps(preset).encode())
 
 
+def test_an_older_setup_loads_without_its_pause_screens(database) -> None:
+    preset = presets.export_preset(database, _game_with_setup(database))
+    preset["screens"].append({**preset["screens"][0], "kind": "pause"})
+    kinds = [s["kind"] for s in presets.parse_preset(json.dumps(preset).encode())["screens"]]
+    assert sorted(kinds) == [SCREEN_DEATH, SCREEN_VICTORY]
+
+
 def test_the_library_in_this_repository_is_valid() -> None:
     index = json.loads((ROOT / "presets" / "index.json").read_text(encoding="utf-8"))
     files = sorted(p.name for p in (ROOT / "presets").glob("*.dudc.json"))

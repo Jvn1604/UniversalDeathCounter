@@ -40,7 +40,6 @@ from src.detection.screen_watch import (
     NOT_RUNNING,
     OBS_ERROR,
     RECENT_FRAME_INTERVAL,
-    STARTING,
     ScreenWatch,
     WatchConfig,
 )
@@ -93,8 +92,6 @@ def needed_regions(config: WatchConfig, aspect: float | None = None) -> list[Reg
     What the matchers read on a frame of this shape (width / height), or None when
     every frame must be captured whole.
     """
-    if config.watch_activity:
-        return None  # loading screens are judged on the whole frame
     matchers = [m for m in (config.matcher, config.victory_matcher) if m is not None]
     if not matchers:
         return None
@@ -108,8 +105,6 @@ class DeathWatcher(QObject):
     Signals:
         death_detected: Emitted with the game id when a death screen appears.
         status_changed: Emitted with a short human-readable status line.
-        activity_changed: Emitted with (game id, ``ACTIVITY_*``) when what the
-            game is doing changes; only with ``WatchConfig.watch_activity``.
         boss_defeated: Emitted with the game id when a saved victory screen
             (a boss-kill banner) appears.
     """
@@ -119,7 +114,6 @@ class DeathWatcher(QObject):
     # a second at most: the Detection page shows it next to the threshold.
     score_changed = Signal(float)
     status_changed = Signal(str)
-    activity_changed = Signal(int, str)
     boss_defeated = Signal(int)
 
     def __init__(self, cooldown_seconds: float = 8.0, parent: QObject | None = None) -> None:
@@ -277,8 +271,7 @@ class DeathWatcher(QObject):
                         next_lookup = now + _WINDOW_LOOKUP_INTERVAL
                     rect = None
                     if hwnd is None:
-                        running = bool(find_process_ids(config.exe_path))
-                        look = watch.missing(STARTING if running else NOT_RUNNING, now)
+                        look = watch.missing(NOT_RUNNING, now)
                     elif is_not_responding(hwnd):
                         look = watch.missing(NOT_RESPONDING, now)
                     elif (rect := window_client_rect(hwnd)) is None:
@@ -312,8 +305,7 @@ class DeathWatcher(QObject):
                     step = max(1, round(frame.shape[0] / _RECENT_FRAME_HEIGHT))
                     with self._lock:
                         self._recent_frames.append((now, frame[::step, ::step].copy()))
-                needs_focus = config.watch_activity or config.only_in_front
-                foreground = hwnd is None or not needs_focus or is_foreground(hwnd)
+                foreground = hwnd is None or not config.only_in_front or is_foreground(hwnd)
                 look = watch.seen(frame, now, whole=whole, foreground=foreground)
                 frame = None  # a whole frame is ~15 MB at 1440p: don't hold it while waiting
                 if (
@@ -328,8 +320,6 @@ class DeathWatcher(QObject):
                     continue  # look again right away
 
             self._set_status(look.status)
-            if look.activity is not None:
-                self.activity_changed.emit(config.game_id, look.activity)
             if look.score is not None:
                 self.score_changed.emit(look.score)
             if look.near_miss is not None:

@@ -57,15 +57,12 @@ from src.utils.constants import (
     CONTROL_ACTIONS,
     FEATURES,
     SETTING_BOSS_AUTO_ADVANCE,
-    SETTING_BOSS_AUTO_SPLIT,
     SETTING_BOSS_DETECTION,
     SETTING_CHECK_UPDATES,
     SETTING_CONFIRM_CLOSE,
     SETTING_DEATHS_TXT_ENABLED,
     SETTING_DEATHS_TXT_PATH,
     SETTING_DEATHS_TXT_TEMPLATE,
-    SETTING_FEATURE_COUNTER,
-    SETTING_FEATURE_TIMER,
     SETTING_GAME_ARTWORK,
     SETTING_LANGUAGE,
     SETTING_MINIMIZE_TO_TRAY,
@@ -105,14 +102,6 @@ from src.utils.constants import (
     SETTING_OVERLAY_WORD_COLOR,
     SETTING_OVERLAY_WORD_SIZE,
     SETTING_THEME,
-    SETTING_TIMER_COMPARISON,
-    SETTING_TIMER_DIGITS,
-    SETTING_TIMER_METHOD,
-    SETTING_TIMER_PAUSE_BACKGROUND,
-    SETTING_TIMER_PAUSE_LOADING,
-    SETTING_TIMER_PAUSE_NOT_RESPONDING,
-    SETTING_TIMER_PAUSE_ON_CLOSE,
-    SETTING_TIMER_PAUSE_SCREENS,
     SETTING_UI_BG_DIM,
     SETTING_UI_BG_IMAGE,
     SETTING_UI_COUNTER_COLOR,
@@ -139,7 +128,6 @@ _COUNTER_SOURCE_LABELS: tuple[tuple[str, str], ...] = (
     ("session", "Deaths this session"),
     ("boss", "Deaths on this boss"),
     ("total", "All-time deaths"),
-    ("run", "Deaths this run"),
     ("save", "In-game deaths (from the save file, experimental)"),
 )
 
@@ -256,34 +244,6 @@ def _select_data(combo: QComboBox, value: str) -> None:
 _BOSS_OPTIONS: tuple[tuple[str, str], ...] = (
     (SETTING_BOSS_DETECTION, "Detect boss kills from saved victory screens"),
     (SETTING_BOSS_AUTO_ADVANCE, "After a boss is defeated, select the next boss"),
-    (SETTING_BOSS_AUTO_SPLIT, "After a boss is defeated, split the speedrun timer"),
-)
-_TIMER_COMPARISONS: tuple[tuple[str, str], ...] = (
-    ("pb", "Personal Best"),
-    ("previous", "Previous Run"),
-    ("best", "Best Segments (sum of best)"),
-)
-_TIMER_PRECISIONS: tuple[tuple[int, str], ...] = (
-    (0, "Seconds (1:23)"),
-    (1, "Tenths (1:23.4)"),
-    (2, "Hundredths (1:23.45)"),
-    (3, "Milliseconds (1:23.456)"),
-)
-_TIMER_PAUSE_OPTIONS: tuple[tuple[str, str], ...] = (
-    (SETTING_TIMER_PAUSE_ON_CLOSE, "Pause the timer if the game closes or crashes"),
-    (
-        SETTING_TIMER_PAUSE_NOT_RESPONDING,
-        "Stop game time while the game is frozen (Not Responding)",
-    ),
-    (SETTING_TIMER_PAUSE_LOADING, "Stop game time on black loading screens"),
-    (
-        SETTING_TIMER_PAUSE_SCREENS,
-        "Stop game time on pause, loading and cutscene screens you've marked",
-    ),
-    (
-        SETTING_TIMER_PAUSE_BACKGROUND,
-        "Stop game time while the game is minimized or in the background",
-    ),
 )
 
 
@@ -360,7 +320,7 @@ class SettingsWindow(QDialog):
     preview_changed = Signal(dict)
     features_previewed = Signal(dict)  # {feature setting: on} as ticked, before saving
     saved = Signal(dict)  # the settings from before this save (for Undo)
-    TAB_GENERAL, TAB_APPEARANCE, TAB_OVERLAY, TAB_SPEEDRUN, TAB_CONTROLS = range(5)
+    TAB_GENERAL, TAB_APPEARANCE, TAB_OVERLAY, TAB_CONTROLS = range(4)
 
     def __init__(
         self,
@@ -429,11 +389,6 @@ class SettingsWindow(QDialog):
             ):
                 values[id(widget)] = widget.text()
         return values
-
-    def _show_timer_settings(self, on: bool) -> None:
-        """The Speedrun tab and the boss-split option only with the timer switched on."""
-        self._tabs.setTabVisible(self.TAB_SPEEDRUN, on)
-        self._boss_checks[SETTING_BOSS_AUTO_SPLIT].setVisible(on)
 
     def _space_out(self) -> None:
         """Clear gaps: between the sections, and between the rows inside them."""
@@ -525,7 +480,6 @@ class SettingsWindow(QDialog):
             (self._scrolling(general_page), "General", "settings"),
             (self._build_appearance_page(), "Appearance", "palette"),
             (self._build_overlay_page(), "Overlay", "layers"),
-            (self._build_speedrun_page(), "Speedrun", "timer"),
             (self._build_controls_page(), "Controls", "gamepad-2"),
         ):
             index = tabs.addTab(
@@ -561,8 +515,8 @@ class SettingsWindow(QDialog):
         features_layout.setSpacing(12)
         features_note = QLabel(
             "Switch off what you don't use: it disappears from the sidebar, menus and "
-            "tray, and its keys and background work stop. Your data stays; switch it "
-            "back on any time."
+            "tray, and its background work stops. Your data stays; switch it back on "
+            "any time."
         )
         features_note.setWordWrap(True)
         features_note.setObjectName("Muted")
@@ -594,12 +548,6 @@ class SettingsWindow(QDialog):
         layout.addWidget(boss_group)
 
         # --- Streaming (deaths.txt) ---
-        self._feature_checks[SETTING_FEATURE_TIMER].toggled.connect(self._show_timer_settings)
-        # The death counter and the timer can't both be off: there'd be nothing left.
-        counter_check = self._feature_checks[SETTING_FEATURE_COUNTER]
-        timer_check = self._feature_checks[SETTING_FEATURE_TIMER]
-        counter_check.toggled.connect(lambda on: on or timer_check.setChecked(True))
-        timer_check.toggled.connect(lambda on: on or counter_check.setChecked(True))
         for check in self._feature_checks.values():
             check.toggled.connect(
                 lambda _on: self.features_previewed.emit(
@@ -713,7 +661,7 @@ class SettingsWindow(QDialog):
         return self._scrolling(page)
 
     def _build_overlay_page(self) -> QWidget:
-        """The overlay (and timer / mini windows): background, text, what's shown."""
+        """The overlay (and mini window): background, text, what's shown."""
         page = QWidget()
         layout = QVBoxLayout(page)
 
@@ -1030,47 +978,6 @@ class SettingsWindow(QDialog):
             SETTING_OVERLAY_ALIGN: self._align_combo.currentData(),
         }
 
-    def _build_speedrun_page(self) -> QWidget:
-        """Speedrun timer: timing method, comparison, precision and auto-pause."""
-        page = QWidget()
-        layout = QVBoxLayout(page)
-
-        timer_group = QGroupBox("Timer")
-        timer_form = QFormLayout(timer_group)
-        self._timer_method_combo = QComboBox()
-        self._timer_method_combo.addItem("Real Time", userData="real")
-        self._timer_method_combo.addItem("Game Time (without loads and pauses)", userData="game")
-        timer_form.addRow("Timing method", self._timer_method_combo)
-        self._timer_comparison_combo = QComboBox()
-        for value, label in _TIMER_COMPARISONS:
-            self._timer_comparison_combo.addItem(label, userData=value)
-        timer_form.addRow("Compare against", self._timer_comparison_combo)
-        self._timer_digits_combo = QComboBox()
-        for digits, label in _TIMER_PRECISIONS:
-            self._timer_digits_combo.addItem(label, userData=str(digits))
-        timer_form.addRow("Precision", self._timer_digits_combo)
-        layout.addWidget(timer_group)
-
-        pause_group = QGroupBox("Automatic pausing")
-        pause_layout = QVBoxLayout(pause_group)
-        self._timer_pause_checks: dict[str, QCheckBox] = {}
-        for key, label in _TIMER_PAUSE_OPTIONS:
-            check = QCheckBox(label)
-            pause_layout.addWidget(check)
-            self._timer_pause_checks[key] = check
-        note = QLabel(
-            "Only the first one stops the whole timer. The others stop game time only; "
-            "real time keeps running, as speedrun rules expect. Mark pause, loading and "
-            "cutscene screens on the Detection page. Needs the game's .exe set."
-        )
-        note.setWordWrap(True)
-        note.setObjectName("Muted")
-        note.setStyleSheet("font-size: 11px;")
-        pause_layout.addWidget(note)
-        layout.addWidget(pause_group)
-        layout.addStretch()
-        return page
-
     def _build_controls_page(self) -> QWidget:
         """Keyboard + controller binding per action, with record/clear buttons."""
         page = QWidget()
@@ -1332,7 +1239,6 @@ class SettingsWindow(QDialog):
         )
         for key, check in (*self._boss_checks.items(), *self._feature_checks.items()):
             check.setChecked(settings.get(key))
-        self._show_timer_settings(settings.get(SETTING_FEATURE_TIMER))
 
         _select_data(self._bg_mode_combo, settings.get(SETTING_OVERLAY_BG_MODE))
         _select_data(self._design_combo, settings.get(SETTING_OVERLAY_DESIGN))
@@ -1391,14 +1297,6 @@ class SettingsWindow(QDialog):
             settings.get(SETTING_DEATHS_TXT_TEMPLATE)
         )
 
-        _select_data(self._timer_method_combo, settings.get(SETTING_TIMER_METHOD))
-        _select_data(
-            self._timer_comparison_combo, settings.get(SETTING_TIMER_COMPARISON)
-        )
-        _select_data(self._timer_digits_combo, str(settings.get(SETTING_TIMER_DIGITS)))
-        for key, check in self._timer_pause_checks.items():
-            check.setChecked(settings.get(key))
-
         for action, _label, setting_key, _default in CONTROL_ACTIONS:
             self._key_edits[action].setKeySequence(QKeySequence(settings.get(setting_key)))
             self._set_pad(action, settings.get(pad_setting(action)))
@@ -1445,12 +1343,6 @@ class SettingsWindow(QDialog):
         self._prefs.set(SETTING_DEATHS_TXT_PATH, self._deaths_txt_path.text().strip())
         template = self._deaths_txt_template.text().strip() or "{game} - {boss}: {deaths}"
         self._prefs.set(SETTING_DEATHS_TXT_TEMPLATE, template)
-
-        self._prefs.set(SETTING_TIMER_METHOD, self._timer_method_combo.currentData())
-        self._prefs.set(SETTING_TIMER_COMPARISON, self._timer_comparison_combo.currentData())
-        self._prefs.set(SETTING_TIMER_DIGITS, self._timer_digits_combo.currentData())
-        for key, check in self._timer_pause_checks.items():
-            self._prefs.set(key, check.isChecked())
 
         # An empty field means "unbound" for keyboard and controller alike.
         for action, _label, setting_key, _default in CONTROL_ACTIONS:

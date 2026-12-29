@@ -1,7 +1,7 @@
 """
 The card behind the text, as plain values: its background, colors, font and edges.
 
-The overlay, speedrun timer and mini window all paint their card from this;
+The overlay and mini window both paint their card from this;
 :class:`~src.overlay.look.OverlayLook` adds what only the overlay shows.
 """
 

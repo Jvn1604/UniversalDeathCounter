@@ -91,19 +91,6 @@ No Python or anything else needed. Windows 10 or 11, macOS 11 or newer, or a 64-
 - **Xbox, PlayStation (DualShock 4 / DualSense), Steam Deck and most other controllers** on Windows and Linux. Bind a button combo such as *View/Share + D-pad Up*. One binding works on both kinds of pad.
 - **Keybind editor with live conflict detection.** It flags duplicates, keys that would block typing, keys another program already took, and overlapping combos.
 
-### ⏱ Speedrun timer
-- **Splits per game.** Set them up on the **Timer** page (**Edit Splits**), or fill them from your boss list in one click.
-- **Compares against your PB, your previous run, or your best segments:** a delta for every split (like `-12.42` or `+5.31`), the previous segment, **gold** for best-ever segments, plus your PB, sum of best and attempt count. A new PB is detected and announced automatically.
-- **Real time and game time.** Game time leaves out loads and pauses. Choose which one the timer shows; the other appears underneath.
-- **Pauses itself:** the whole timer pauses if the game closes or crashes. Game time also stops while the game is frozen, on black loading screens, and on pause, loading or cutscene screens you mark.
-- **Never lose a run:** the run in progress is auto-saved every 10 seconds. After a crash, the next start offers to resume it or save it as an attempt.
-- **Continue a reset run:** pick it in **Run History** and click **Continue This Run**. It comes back paused where it stopped, with its splits and deaths.
-- **Run history and personal records** (**Timer → Run History & Records**): every attempt with its real time, game time and deaths; your PB, fewest-death run and best segments; and death records such as the fewest deaths to beat a boss.
-- **Precision from seconds to milliseconds** (Settings → Speedrun).
-- **Counts deaths per run**, including auto-detected ones, so you also see how many deaths your PB run had.
-- **LiveSplit-style controls:** start/split, pause, undo, skip and reset, from hotkeys, a controller combo, or a right-click on the timer.
-- **Its own OBS-ready window** (**Timer → Timer Window**, with an ON/OFF tag), styled like the overlay. It only redraws while a run is going.
-
 ### 💀 A skull that evolves as you die
 Every 10 deaths your skull earns something new: horns, a nose ring, blades, a crown, a third eye, burning eyes, flames and an aura. Past 100 it changes colour, up to a golden **God of Death** at 1000. It sits next to the counter on the Death Counter page (with how many deaths until the next one) and on the stream overlay.
 
@@ -120,14 +107,14 @@ Every 10 deaths your skull earns something new: horns, a nose ring, blades, a cr
 - **Overlay designs:** besides the classic card, five complete looks drawn by the app: **Kanji Seal** (a red 死 seal), **Neon Sign** (glowing neon tubes and a neon skull), **Tombstone** (an R.I.P. gravestone with candles, a pumpkin and a ghost), **Death Banner** (a gothic title with ornate swirls) and **HUD Panel** (an angular black-and-white game HUD). Pick one in Settings → Overlay or the overlay's right-click menu; it shows the same in the OBS Browser Source. Give any of them your own accent, number and word colours and font (Settings → Overlay → Design). No image files: they stay sharp at any size.
 - **Backgrounds:** card, green screen (for OBS Chroma Key), **transparent** (just the text floating over your game) or your own image.
 - **Overlay settings** (Settings → Overlay): font, number size and colour, the **death word** (DEATH, TRIES, or none) with its **own colour and size**, before or after the number, what goes between them (-, :, ×, ·, | or nothing), bold, letter spacing, skull size, space inside the card, alignment, card border and roundness, which lines show, always on top, lock position, and click-through (turn it off from the tray menu).
-- **Multi-monitor:** move the overlay to any display. The overlay and timer window remember their place and size as soon as you move them; if their monitor isn't on yet when the app starts, they go back once it is. Watching a whole display, F8 on a death screen switches to the monitor the game is on.
+- **Multi-monitor:** move the overlay to any display. The overlay remembers its place and size as soon as you move it; if its monitor isn't on yet when the app starts, it goes back once it is. Watching a whole display, F8 on a death screen switches to the monitor the game is on.
 
 ### 📊 Tracking & stats
-- **The big number shows the game's all-time deaths** by default. Click the caption under it (or right-click the overlay) to show this session's, this boss's or **this speedrun run's** deaths instead; the counter, the overlay and mini mode follow.
+- **The big number shows the game's all-time deaths** by default. Click the caption under it (or right-click the overlay) to show this session's or this boss's deaths instead; the counter, the overlay and mini mode follow.
 - **Continue a past session:** the **Sessions** button next to Undo lists every session of the game (when, how long, how many deaths). Pick one and keep counting in it.
 - Session, boss and all-time counts, all at once, and they're independent: **Reset Session** starts a fresh session without touching the all-time total, and **Reset Total** zeroes the total without touching the session. Counts never go below zero.
 - Switch bosses with the ◀ ▶ buttons or `Ctrl+F9` / `Ctrl+F10` from in-game. Defeated bosses are skipped.
-- **Boss kills are detected too.** After your first boss of a game, use **Capture Screen** (Detection page) to teach it that game's victory banner (e.g. *GREAT ENEMY FELLED*). Every later kill of the selected boss then marks it **Defeated ✓**, keeps your "deaths until victory", selects the next boss, and can split the speedrun timer. There's also a **Boss Defeated** key (`Ctrl+F11`) for doing it by hand.
+- **Boss kills are detected too.** After your first boss of a game, use **Capture Screen** (Detection page) to teach it that game's victory banner (e.g. *GREAT ENEMY FELLED*). Every later kill of the selected boss then marks it **Defeated ✓**, keeps your "deaths until victory", and selects the next boss. There's also a **Boss Defeated** key (`Ctrl+F11`) for doing it by hand.
 - Notes on individual deaths, session history, and graphs: per boss, over time, and per session.
 - Ready-made boss lists for Elden Ring, Dark Souls III, Sekiro, Bloodborne, Hollow Knight and Cuphead.
 - **Every game has its own profile** (pick it from the box at the top): adding a game makes one, and launching a game switches to it. Your keys and look are the same in all of them. JSON backup and restore (loading a save of a game you have combines it, never doubles it), auto-saves, and CSV export.
@@ -135,8 +122,8 @@ Every 10 deaths your skull earns something new: horns, a nose ring, blades, a cr
 
 ### 🎮 PlayStation & Xbox
 The **Console** page (sidebar) makes DUDC work when the game runs on a console:
-- **Phone remote:** switch it on and open the link on your phone (same Wi-Fi). Big **+1**, Undo, boss and timer buttons, the live count, and no app to install. Only links with the secret key work, and **New Link** cuts off old ones. Windows may ask to allow network access the first time: allow private networks.
-- **Auto-detect from a window:** pick the window the game shows in on this PC: **PS Remote Play**, the **Xbox app**, your capture card's app (e.g. Elgato 4K Capture Utility), or an **OBS Windowed Projector** of your capture card source. Death screens, the Souls preset, health bars, boss kills and timer auto-pause then read that window. Keep it visible: a minimized or covered window can't be read.
+- **Phone remote:** switch it on and open the link on your phone (same Wi-Fi). Big **+1**, Undo, boss buttons, the live count, and no app to install. Only links with the secret key work, and **New Link** cuts off old ones. Windows may ask to allow network access the first time: allow private networks.
+- **Auto-detect from a window:** pick the window the game shows in on this PC: **PS Remote Play**, the **Xbox app**, your capture card's app (e.g. Elgato 4K Capture Utility), or an **OBS Windowed Projector** of your capture card source. Death screens, the Souls preset, health bars and boss kills then read that window. Keep it visible: a minimized or covered window can't be read.
 - **Read the capture card from OBS (best with a capture card):** in OBS turn on *Tools → WebSocket Server Settings → Enable WebSocket server*, then on the Console page enter the port and password (*Show Connect Info*), click **Connect** and pick your capture card source. DUDC asks OBS for a still of that source 5 times a second: nothing has to stay visible, and OBS keeps the card. Needs OBS 28 or newer (the WebSocket server is built in). No extra software is installed.
 
 ### 🎨 Themes
@@ -149,18 +136,17 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 - **Death Counter page:** everything for counting in one place: game and boss, the big number with your skull, +1 / −1 / Undo / Sessions (all one height), auto-detect status, Set Exact Count and resets. Hover −1 and Undo to see the difference: −1 is logged as a death taken off, Undo takes back the last +1 or −1 as if it never happened.
 - **Auto-detect status at a glance:** a coloured dot: green = watching the game, yellow = waiting (for the game to start, or paused), red = needs attention, grey = off.
 - **Fits any window size:** rows rearrange when the window is narrow, so nothing is cut off. The button at the top of the sidebar collapses it to icons only (remembered).
-- **Guide (the ? at the top):** a Get Started checklist that ticks itself off as you go, a **Learn** tab that explains every major feature step by step (counting, sessions and saving, bosses, auto-detect with and without the `.exe`, other detection methods, the speedrun timer, overlay and OBS, mini mode / phone / controller, consoles, looks, and what to do when something doesn't work), each with a button that takes you there, and your keys.
+- **Guide (the ? at the top):** a Get Started checklist that ticks itself off as you go, a **Learn** tab that explains every major feature step by step (counting, sessions and saving, bosses, auto-detect with and without the `.exe`, other detection methods, overlay and OBS, mini mode / phone / controller, consoles, looks, and what to do when something doesn't work), each with a button that takes you there, and your keys.
 - **Report a bug** (the bug icon at the top): write what happened and it opens a pre-filled issue on GitHub with your app version, system and the last errors (your user name removed). You review it there before sending. The icon turns red when an error was logged.
 - **Error log** (⋮ → Error Log): a summary (errors and warnings since the app started), errors in red and warnings in orange, a search box, only-problems filter, Clear, Copy, Open log file. **Report a problem** shows the full report before anything leaves: copy it, or open it on GitHub.
 - **Settings save with Undo:** after Save, a message says your settings are saved with an **Undo** button for 5 seconds. Closing the app with unsaved settings asks first. Scrolling the page never changes a drop-down or number box by accident.
 - **You always see what happened:** adding, renaming or deleting games and bosses, resets, exact counts, saves, detection changes and more each show a short message in the window.
 - **Saving is automatic:** every death is saved the moment it happens, and a full save file follows shortly after any change and when you close (*✓ Auto-saved* at the top shows when). **Save Progress** only makes an extra copy.
 - **Found a bug?** The bug icon writes a report you can paste into the **[bug sheet](https://docs.google.com/spreadsheets/d/1pvzlu8mhHzvvKCHb-E5NDlmtqT-gW0ZHRZUMq2xmtaw/edit?usp=sharing)** (⋮ → Bug Sheet), or open it on GitHub.
-- **Choose at install: everything, the death counter only, or the speedrun timer only.** Change it any time in Settings → General → Features (it's never asked again on updates).
-- **Only what you use:** switch off the death counter, the speedrun timer, Stats, the Console page or mini mode in **Settings → General → Features**. They disappear from the sidebar, menus and tray, their keys are freed (the timer's number-pad keys go back to other apps) and their background work stops. Your data stays, and switching one back on brings it all back.
+- **Only what you use:** switch off Stats, the Console page or mini mode in **Settings → General → Features**. They disappear from the sidebar, menus and tray, and their background work stops. Your data stays, and switching one back on brings it all back.
 - **Mini mode:** a tiny always-on-top window with the count, +1 and Undo, for one-monitor setups. Sidebar or tray.
 - **Right-click the Game or Boss box** to rename it or mark the boss defeated, without opening Games & Bosses.
-- **Tray menu** has +1, Undo, Boss Defeated, pause detection, start/split the timer, the timer window, mini mode and the overlay.
+- **Tray menu** has +1, Undo, Boss Defeated, pause detection, mini mode and the overlay.
 - **One place for everything:** pages and tools in the sidebar (Settings is a page too, not a separate window), profiles and saves at the top right. No duplicated menus.
 - **Keeps counting in the background:** closing asks whether to keep counting in the tray, so F9 / F10, the overlay and auto-detect keep working. Settings → Controls shows a key check: press a key anywhere (even in a game) and it shows when the app gets it.
 - **Death screens from screenshots match anyway:** a death screen taught from an uploaded screenshot framed a little differently from the game (whole monitor, title bar, another resolution) is still found. The Detection page names the next setup step.
@@ -170,7 +156,7 @@ The **Console** page (sidebar) makes DUDC work when the game runs on a console:
 - **What's New:** the changelog inside the app (⋮ → *What's New*, or About). It opens once after an update with what changed.
 - **Roll back:** ⋮ → *Roll Back to an Earlier Version…* installs an older release if an update gave you trouble (your data stays).
 - **One-click updates:** the card at the bottom of the sidebar shows whether you are up to date (checked at startup, every 6 hours, or with its refresh button). When a new version is out, click **Update**: the installed app downloads it, updates itself and reopens. (Portable copies, Mac and Linux open the download page.)
-- Deleting a game tells you exactly what goes with it (deaths, bosses, sessions, runs).
+- Deleting a game tells you exactly what goes with it (deaths, bosses, sessions).
 
 ### 🪶 Lightweight
 - A 30 MB installer (about 95 MB installed), and **no** background services.
@@ -202,11 +188,6 @@ You can always count by hand too: **+1 Death** (`F9`), **-1** (`F10`), **Undo** 
 | Pause / resume auto-detect | `Ctrl+F8` | not set |
 | Previous / next boss | `Ctrl+F9` / `Ctrl+F10` | not set |
 | Boss defeated | `Ctrl+F11` | not set |
-| Timer: start / split | `Num 1` | not set |
-| Timer: pause / reset | `Num 5` / `Num 3` | not set |
-| Timer: undo / skip split | `Num 8` / `Num 2` | not set |
-
-The timer keys use the number pad, as in LiveSplit, so **Num Lock must be on**. No number pad? Rebind them. Only Start / Split is held all the time; pause, reset, undo and skip are claimed only while a run is going, so the number pad keeps working in other apps the rest of the time.
 
 To change any of them, go to **Settings → Controls**:
 - **Keyboard:** click a field and press a key.
@@ -270,8 +251,8 @@ False positives happen with unsigned apps. DUDC uses the system's own hotkey API
 - **Portable:** the `saves` folder next to the exe.
 
 **Save and load your progress:**
-- **⋮ (top right) → Save Progress… (Ctrl+S)** saves everything to one file, including the session and speedrun run in progress. Copy it anywhere: another PC, a reinstall, a backup drive.
-- **⋮ → Load Save…** brings it back and carries on with that session and run (the run comes back paused). Replace swaps your data for the save's (yours is saved first); Add puts its games next to yours. Older backups load too.
+- **⋮ (top right) → Save Progress… (Ctrl+S)** saves everything to one file, including the session in progress. Copy it anywhere: another PC, a reinstall, a backup drive.
+- **⋮ → Load Save…** brings it back and carries on with that session. Replace swaps your data for the save's (yours is saved first); Add puts its games next to yours. Older backups load too.
 - **Auto-save:** about 15 seconds after any change, every 5 minutes and when you close the app, to `Saved Progress` in the data folder above.
 - **Closing asks first**, and your progress is already saved by the time it asks. Turn the question off in Settings → General.
 
@@ -344,7 +325,6 @@ Design notes:
 - [x] Automatic death detection with per-game calibration and a Souls preset
 - [x] Xbox and PlayStation controller bindings, plus a keybind editor with conflict detection
 - [x] Multi-monitor support, and an OBS setup guide
-- [x] Speedrun timer with splits, PB comparison, run history and crash recovery
 - [x] Console players: phone remote, window capture and OBS capture-card reading
 - [x] Evolving skull, Home dashboard and Quick Start guide
 - [x] macOS and Linux (including Steam Deck desktop mode)

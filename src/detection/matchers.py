@@ -893,28 +893,6 @@ class HealthBarMatcher:
         return [self._bar.region]
 
 
-# ----------------------------------------------------------------
-# Loading screens — for the speedrun timer's game time
-# ----------------------------------------------------------------
-_LOADING_MAX_MEAN: float = 12.0
-_LOADING_MAX_BRIGHT: float = 50.0  # 98th-percentile brightness
-
-
-def is_loading_frame(frame: np.ndarray) -> bool:
-    """
-    A black or near-black screen, perhaps with a small logo or spinner.
-
-    That's what most loading screens and fade-to-black transitions look
-    like. Checked on a 1-in-8 sample of pixels, so it costs next to nothing.
-    """
-    import numpy as np
-    gray = to_gray(frame[::8, ::8])
-    if gray.size == 0:
-        return False
-    return (
-        float(gray.mean()) < _LOADING_MAX_MEAN
-        and float(np.percentile(gray, 98)) < _LOADING_MAX_BRIGHT
-    )
 
 
 def _template_matchers(
@@ -932,7 +910,7 @@ def _template_matchers(
 
 
 def build_screen_matcher(templates: Iterable[tuple[str, bytes]]) -> Matcher | None:
-    """Any of several saved screens (e.g. pause / loading screens), or None."""
+    """Any of several saved screens (e.g. boss victory screens), or None."""
     matchers = _template_matchers(templates, TEMPLATE_MATCH_THRESHOLD)
     if not matchers:
         return None

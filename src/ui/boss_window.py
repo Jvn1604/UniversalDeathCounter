@@ -237,11 +237,10 @@ class BossWindow(QDialog):
             (db.get_total_deaths(game_id), "death"),
             (len(db.get_bosses(game_id)), "boss"),
             (db.get_total_sessions(game_id), "session"),
-            (db.count_speedrun_attempts(game_id), "speedrun attempt"),
         )
         parts = [_plural(count, noun) for count, noun in counts if count]
         if not parts:
-            return "It has no deaths, bosses or runs yet."
+            return "It has no deaths or bosses yet."
         listed = ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
         return f"This permanently removes {listed}."
 

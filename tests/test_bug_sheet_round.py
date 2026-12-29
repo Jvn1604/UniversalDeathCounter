@@ -53,7 +53,7 @@ def test_the_app_comes_back_as_it_was_left(tmp_path, monkeypatch) -> None:
     game = first._database.create_game("Lies of P")
     first._reload_games(select_game_id=game)
     first._toggle_overlay()  # overlay ON
-    first._show_page(mw._PAGE_TIMER)
+    first._show_page(mw._PAGE_STATS)
     first._quit_app()
     QApplication.processEvents()
 
@@ -61,7 +61,7 @@ def test_the_app_comes_back_as_it_was_left(tmp_path, monkeypatch) -> None:
     QApplication.processEvents()
     try:
         assert second._overlay.isVisible()  # ON again, no re-setup
-        assert second._pages.currentIndex() == mw._PAGE_TIMER
+        assert second._pages.currentIndex() == mw._PAGE_STATS
         second._hide_overlay_from_screen(announce=False)
     finally:
         second._quit_app()

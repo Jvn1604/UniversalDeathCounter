@@ -17,9 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from src.core.current_run import CurrentRun
 from src.core.session_manager import SessionManager
-from src.core.speedrun import SpeedrunTimer
 from src.database.database import Database
 from src.utils import save_files
 from src.utils.logger import get_logger
@@ -43,7 +41,6 @@ class Loaded:
 
     game_id: int | None  # the game to show (None: the save has no games)
     resumed: str = ""  # the game that was being played, "" if nothing was in progress
-    run: SpeedrunTimer | None = None  # its speedrun run, to carry on
 
 
 def _new_id(ids: dict[int, int], saved: object) -> int | None:
@@ -53,10 +50,9 @@ def _new_id(ids: dict[int, int], saved: object) -> int | None:
 class SavedProgress:
     """One profile's save files."""
 
-    def __init__(self, database: Database, sessions: SessionManager, run: CurrentRun) -> None:
+    def __init__(self, database: Database, sessions: SessionManager) -> None:
         self._db = database
         self._sessions = sessions
-        self._run = run
         self._last_autosave = ""  # skip rewriting an unchanged auto-save
 
     @property
@@ -64,7 +60,7 @@ class SavedProgress:
         return save_files.saves_folder(self._db.path)
 
     def data(self, game_id: int | None) -> dict[str, Any]:
-        """Everything (a full backup) plus ``game_id``'s session and run in progress."""
+        """Everything (a full backup) plus ``game_id``'s session in progress."""
         data = self._db.export_data()
         game = self._db.get_game(game_id) if game_id is not None else None
         if game is not None:
@@ -73,7 +69,6 @@ class SavedProgress:
                 "game_name": game["name"],
                 "session_id": self._sessions.current_session_id,
                 "session_deaths": self._sessions.get_session_deaths(),
-                "run": self._run.snapshot_of(game_id),
                 "saved_at": datetime.now().isoformat(timespec="seconds"),
             }
         return data
@@ -115,13 +110,13 @@ class SavedProgress:
     def load(self, data: dict[str, Any], game_id: int | None, replace: bool) -> Loaded:
         """
         Bring a save's games in: instead of what's here (``replace``, after keeping
-        a copy) or next to it. The save's session is carried on; its run is returned.
+        a copy) or next to it. The save's session is carried on.
         ``game_id`` is the game selected now, for that copy.
 
         Raises:
-            LoadFailed: The save is damaged, and nothing changed, not even the run
-                or session in progress. Or the database couldn't be written (a full
-                disk): the games are as they were, the run is stored as an attempt.
+            LoadFailed: The save is damaged, and nothing changed, not even the
+                session in progress. Or the database couldn't be written (a full
+                disk): the games are as they were.
             OSError: The copy couldn't be written. Nothing changed.
         """
         mode = "replace" if replace else "merge"
@@ -133,7 +128,6 @@ class SavedProgress:
         if replace:
             self._keep_copy("before loading", game_id)
         # Whatever is going on now belongs to the data being replaced or set aside.
-        self._run.end()
         self._sessions.end_current_session()
         try:
             ids = self._db.import_data(data, mode)
@@ -147,13 +141,7 @@ class SavedProgress:
         session_id = _new_id(ids["sessions"], resume.get("session_id"))
         if session_id is not None:
             self._sessions.continue_session(resumed_id, session_id)
-        run = None
-        if resume.get("run"):
-            try:
-                run = SpeedrunTimer.restore(resume["run"])
-            except (ValueError, KeyError, TypeError, AttributeError):
-                logger.warning("The save's speedrun run couldn't be restored")
-        return Loaded(resumed_id, str(resume.get("game_name") or "the game"), run)
+        return Loaded(resumed_id, str(resume.get("game_name") or "the game"))
 
     def clear(self, game_id: int | None) -> Path | None:
         """

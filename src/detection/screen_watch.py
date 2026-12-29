@@ -3,8 +3,8 @@ Screen watch: what one watch config's screen watching decides, look by look.
 
 The screen watcher's thread finds the game, captures frames and waits; on every
 look it tells a :class:`ScreenWatch` what it saw and when, and acts on the
-answer (a :class:`Look`): a death, a boss victory, the score, a near miss, what
-the game is doing, the status line, a request to try another capture, and how
+answer (a :class:`Look`): a death, a boss victory, the score, a near miss, the
+status line, a request to try another capture, and how
 long to wait. All the rules live here, so tests step through them with fake
 times and frames, without a thread or Qt.
 """
@@ -15,16 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.detection.game_window import file_name, is_black
-from src.detection.matchers import DeathDebouncer, Matcher, NearMissLog, is_loading_frame
-from src.utils.constants import (  # what the game is doing (see constants.py)
-    ACTIVITY_BACKGROUND,
-    ACTIVITY_CLOSED,
-    ACTIVITY_LOADING,
-    ACTIVITY_NOT_RESPONDING,
-    ACTIVITY_PAUSE_SCREEN,
-    ACTIVITY_PLAYING,
-    ACTIVITY_WAITING,
-)
+from src.detection.matchers import DeathDebouncer, Matcher, NearMissLog
 
 if TYPE_CHECKING:
     import numpy as np
@@ -43,11 +34,7 @@ BLACK_SECONDS: float = 5.0
 # Black this long: ask for another capture (on Windows, Desktop Duplication,
 # which also sees exclusive-fullscreen games the normal capture shows as black).
 DUPLICATION_AFTER_SECONDS: float = 1.0
-# Consecutive frames needed before a loading / pause screen counts.
-LOADING_FRAMES: int = 3
-PAUSE_SCREEN_FRAMES: int = 2
 # Solid black for longer than this is a capture problem, not a load.
-MAX_BLACK_LOADING_SECONDS: float = 30.0
 SCORE_INTERVAL: float = 0.5  # the score goes to the Detection page twice a second at most
 CLOSE_MARGIN: float = 0.10  # a death screen this far below its threshold nearly matched
 
@@ -66,10 +53,6 @@ class WatchConfig:
     game_id: int
     exe_path: str
     matcher: Matcher | None
-    # Speedrun auto-pause: report what the game is doing (activity_changed),
-    # optionally recognizing saved pause / loading screens.
-    watch_activity: bool = False
-    pause_matcher: Matcher | None = None
     # Boss kills: saved victory screens, watched while a boss is selected.
     victory_matcher: Matcher | None = None
     required_frames: int = 3
@@ -94,8 +77,7 @@ class WatchConfig:
 
 
 # Why a look found no frame (see :meth:`ScreenWatch.missing`).
-NOT_RUNNING = "not running"  # no window, and the game's process isn't running
-STARTING = "starting"  # no window, but the process is running
+NOT_RUNNING = "not running"  # no window
 NOT_RESPONDING = "not responding"
 MINIMIZED = "minimized"
 OBS_ERROR = "obs error"  # the detail is the reason, shown as the status
@@ -112,7 +94,6 @@ class Look:
     # How alike the death screen was (0-1), the best since last shown, when it's time to show.
     score: float | None = None
     near_miss: float | None = None  # the best score of a death screen that never matched
-    activity: str | None = None  # ``ACTIVITY_*``, only when it changed
     try_other_capture: bool = False  # the picture has stayed black: capture it another way
 
 
@@ -139,30 +120,19 @@ class ScreenWatch:
         self._near_miss = (
             NearMissLog(config.match_threshold) if config.match_threshold > 0 else None
         )
-        self._ever_seen = False
         self._black_since: float | None = None
-        self._loading_frames = self._pause_frames = 0
         self._next_score = self._best_score = 0.0
-        self._activity = ""
         self._busy_until: float | None = None  # full speed until then
 
     def missing(self, why: str, now: float, detail: str = "") -> Look:
-        """A look that found no frame, and why (``NOT_RUNNING``, ``STARTING``, …)."""
+        """A look that found no frame, and why (``NOT_RUNNING``, ``MINIMIZED``, …)."""
         if why == OBS_ERROR:
             return Look(detail, PROCESS_POLL_SECONDS)
-        if why in (NOT_RUNNING, STARTING):
-            if not self._ever_seen:
-                activity = ACTIVITY_WAITING
-            else:
-                activity = ACTIVITY_LOADING if why == STARTING else ACTIVITY_CLOSED  # quit/crashed
-            return Look(f"Waiting for {self.name} to start…", PROCESS_POLL_SECONDS,
-                        activity=self._changed(activity))
-        self._ever_seen = True  # its window is there, just not usable now
+        if why == NOT_RUNNING:
+            return Look(f"Waiting for {self.name} to start…", PROCESS_POLL_SECONDS)
         if why == NOT_RESPONDING:
-            return Look(f"{self.name} is not responding", IDLE_POLL_SECONDS,
-                        activity=self._changed(ACTIVITY_NOT_RESPONDING))
-        return Look(f"{self.name} is minimized", IDLE_POLL_SECONDS,
-                    activity=self._changed(ACTIVITY_BACKGROUND))
+            return Look(f"{self.name} is not responding", IDLE_POLL_SECONDS)
+        return Look(f"{self.name} is minimized", IDLE_POLL_SECONDS)
 
     def capture_switched(self) -> None:
         """The thread captures another way now: judge its picture afresh."""
@@ -175,7 +145,6 @@ class ScreenWatch:
         rest is left over from earlier); ``foreground``: the game has the focus.
         """
         config = self._config
-        self._ever_seen = True
         if whole:  # only a whole frame tells whether the picture is black
             if not is_black(frame):
                 self._black_since = None
@@ -184,20 +153,6 @@ class ScreenWatch:
         black_for = now - self._black_since if self._black_since is not None else 0.0
         look = Look(self._status(black_for), 1.0 / FRAMES_PER_SECOND,
                     try_other_capture=whole and black_for >= DUPLICATION_AFTER_SECONDS)
-
-        if config.watch_activity:
-            loading = is_loading_frame(frame) and black_for < MAX_BLACK_LOADING_SECONDS
-            self._loading_frames = self._loading_frames + 1 if loading else 0
-            paused = config.pause_matcher is not None and config.pause_matcher.match(frame)[0]
-            self._pause_frames = self._pause_frames + 1 if paused else 0
-            if self._pause_frames >= PAUSE_SCREEN_FRAMES:
-                look.activity = self._changed(ACTIVITY_PAUSE_SCREEN)
-            elif self._loading_frames >= LOADING_FRAMES:
-                look.activity = self._changed(ACTIVITY_LOADING)
-            elif not foreground:
-                look.activity = self._changed(ACTIVITY_BACKGROUND)
-            elif not loading and not paused:
-                look.activity = self._changed(ACTIVITY_PLAYING)
 
         if config.matcher is not None:
             if config.only_in_front and not foreground:
@@ -219,12 +174,12 @@ class ScreenWatch:
             victory_seen = config.victory_matcher.match(frame)[0]
             look.victory = self._victories.update(victory_seen, now)
             matched = matched or victory_seen
-        if config.matcher is None and config.victory_matcher is None and not config.watch_activity:
+        if config.matcher is None and config.victory_matcher is None:
             look.wait = RECENT_FRAME_INTERVAL  # nothing to match: frames for Capture Screen only
             return look
         if matched or self._busy_until is None:
             self._busy_until = now + CALM_AFTER_SECONDS
-        if now >= self._busy_until and not config.watch_activity:  # loads are timed: stay quick
+        if now >= self._busy_until:
             look.wait *= CALM_SLOWDOWN
         return look
 
@@ -237,10 +192,3 @@ class ScreenWatch:
         if self._config.matcher is None:
             return f"Watching {self.name}: {self._config.setup_hint}"
         return f"Watching {self.name} for deaths"
-
-    def _changed(self, activity: str) -> str | None:
-        """``activity`` if the speedrun is told what the game does and it changed, else None."""
-        if not self._config.watch_activity or activity == self._activity:
-            return None
-        self._activity = activity
-        return activity

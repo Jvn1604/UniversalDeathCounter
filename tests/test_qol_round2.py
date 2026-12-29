@@ -36,35 +36,14 @@ def window(tmp_path, monkeypatch):
     app.processEvents()
 
 
-# ---------------------------------------------------------------- 1. run-only timer keys
-def test_timer_keys_besides_split_only_register_during_a_run(window) -> None:
-    db = window._database
-    game = db.create_game("G")
-    window._reload_games(select_game_id=game)
-    held = window._hotkey_manager._bindings
-    assert held["timer_split"] == "num+1"
-    assert held["timer_pause"] == held["timer_reset"] == ""  # idle: keys stay free
-    window._timer_action("split")
-    held = window._hotkey_manager._bindings
-    assert held["timer_pause"] == "num+5" and held["timer_reset"] == "num+3"
-    window._timer_action("reset")
-    assert window._hotkey_manager._bindings["timer_pause"] == ""
-
-
-# ---------------------------------------------------------------- 4. keys on the Timer page
-def test_timer_page_buttons_show_their_keys(window) -> None:
+# ---------------------------------------------------------------- keys on the buttons
+def test_buttons_show_their_keys(window) -> None:
     from PySide6.QtGui import QKeySequence
 
-    def shown(key: str) -> str:  # "Num+1" here, Mac-style ("⌘F11") on a Mac
-        return QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
-
-    buttons = window._timer_buttons
-    assert buttons["split"].text() == "Start / Split"
-    assert buttons["split"].key_text() == shown("num+1")
-    assert buttons["pause"].key_text() == shown("num+5")
+    # "Ctrl+F11" here, Mac-style ("⌘F11") on a Mac
+    boss_key = QKeySequence("ctrl+f11").toString(QKeySequence.SequenceFormat.NativeText)
     assert window._plus_btn.key_text() == "F9"
-    assert "while a run is going" in buttons["reset"].toolTip()
-    assert shown("ctrl+f11") in window._defeated_btn.toolTip()
+    assert boss_key in window._defeated_btn.toolTip()
 
 
 # ---------------------------------------------------------------- 3. first-run guide
@@ -132,7 +111,7 @@ def test_deleting_a_game_says_what_it_removes(window) -> None:
     dialog = BossWindow(db, parent=window)
     text = dialog._what_goes(game)
     assert text == "This permanently removes 3 deaths, 1 boss and 1 session."
-    assert dialog._what_goes(db.create_game("Empty")) == "It has no deaths, bosses or runs yet."
+    assert dialog._what_goes(db.create_game("Empty")) == "It has no deaths or bosses yet."
     dialog.close()
 
 
@@ -189,7 +168,7 @@ def test_tray_menu_has_quick_actions(window) -> None:
         pytest.skip("no system tray here")
     texts = [action.text() for action in window._tray.contextMenu().actions()]
     for wanted in ("+1 Death", "Undo", "Boss Defeated", "Pause / Resume Auto-Detect",
-                   "Timer: Start / Split", "Show / Hide Timer Window", "Mini Mode"):
+                   "Mini Mode"):
         assert wanted in texts
 
 

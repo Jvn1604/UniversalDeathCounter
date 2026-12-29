@@ -258,7 +258,7 @@ class HotkeyManager(QObject):
         pause_detection_triggered: Emitted when the pause/resume
             auto-detection hotkey is pressed.
         action_triggered: Emitted with the action name for every hotkey,
-            including actions without a dedicated signal (e.g. the timer's).
+            including actions without a dedicated signal (e.g. the bosses').
         registration_failed: Emitted with ``[(action, key), ...]`` for keys
             that could not be registered (unknown key, or already taken
             by another program).
@@ -282,7 +282,7 @@ class HotkeyManager(QObject):
         Args:
             parent: Optional Qt parent object.
             **keys: One ``<action>_key`` combo per action, e.g.
-                ``increment_key="f9"`` or ``timer_split_key="num+1"``.
+                ``increment_key="f9"`` or ``undo_key="num+1"``.
                 "" leaves that action unbound.
         """
         super().__init__(parent)

@@ -1,6 +1,6 @@
 """
 Base class for the frameless, always-on-top windows streamers capture in OBS
-(the death-counter overlay and the speedrun timer).
+(the death-counter overlay).
 
 It owns everything the two share:
 

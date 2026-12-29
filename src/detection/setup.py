@@ -4,7 +4,7 @@ The detection setup of one game: how its deaths are noticed.
 A game's setup is its detection method (a death screen, the Souls preset, the
 health bar, a log file, or off), what to watch (the game's window, a whole
 display, a console window or an OBS source), its options, and its saved
-screens (death, boss victory, pause/loading). :class:`DetectionSetup` reads
+screens (death, boss victory). :class:`DetectionSetup` reads
 and changes all of that, and turns it into what the watchers need
 (:meth:`DetectionSetup.watch`), so no window has to know how it's stored.
 
@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.core.settings import Settings
-from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
+from src.database.database import SCREEN_DEATH, SCREEN_VICTORY, Database
 from src.detection.game_window import capture_game_frame, detection_available
 from src.detection.log_watcher import LogWatchConfig, compile_death_pattern
 from src.detection.matchers import (
@@ -266,7 +266,7 @@ class DetectionSetup:
     @_announces
     def teach(self, template: DeathTemplate, kind: str = SCREEN_DEATH) -> None:
         """
-        Save one more screen of a kind (death, boss victory, pause/loading). A death
+        Save one more screen of a kind (death, boss victory). A death
         screen means "count from this": detection turns on if it was off.
         """
         self._db.add_death_template(self.game_id, template.region_json(),
@@ -326,7 +326,7 @@ class DetectionSetup:
         return float(Settings(self._db).get(SETTING_DETECTION_COOLDOWN))
 
     def watch(self, *, paused: bool = False, can_capture: bool = True,
-              boss_id: int | None = None, timer_watch: bool = False) -> Watch:
+              boss_id: int | None = None) -> Watch:
         """
         What the screen and log watchers should do for this game.
 
@@ -334,8 +334,6 @@ class DetectionSetup:
             paused: The player paused auto-detect.
             can_capture: Screen capture works on this PC.
             boss_id: The selected boss: its victory screen is watched for.
-            timer_watch: A speedrun wants its auto-pause: also watch loads, pauses
-                and crashes, when there's a source and capture works (even paused).
         """
         mode = self.mode
         exe_path = self.exe_path
@@ -359,14 +357,6 @@ class DetectionSetup:
         else:
             screen = self._screen_config(mode, exe_path)
             ask_permission = bool(exe_path or self.screen_display)
-        if timer_watch and self.has_source and can_capture:
-            if screen is None:
-                screen = WatchConfig(game_id=self.game_id, exe_path=exe_path, matcher=None,
-                                     setup_hint="watching loads and pauses for the timer")
-            screen = dataclasses.replace(
-                screen, watch_activity=True,
-                pause_matcher=build_screen_matcher(self.screens(SCREEN_PAUSE)),
-            )
         victory = self._victory_matcher(boss_id, paused, can_capture)
         if victory is not None:
             if screen is None:

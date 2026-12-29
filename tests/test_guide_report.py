@@ -130,7 +130,7 @@ def test_learn_tab_teaches_every_major_feature(window) -> None:
 
     dialog = GuideDialog({"increment": "F9", "calibrate": "F8"}, parent=window)
     titles = [dialog.lessons.item(i).text() for i in range(dialog.lessons.count())]
-    for topic in ("Counting deaths", "Auto-detect without the .exe", "Speedrun timer",
+    for topic in ("Counting deaths", "Auto-detect without the .exe",
                   "Overlay and OBS", "Something not working?"):
         assert topic in titles
     assert dialog.lesson_pages.count() == len(LESSONS)
@@ -138,8 +138,7 @@ def test_learn_tab_teaches_every_major_feature(window) -> None:
     dialog.action_requested.connect(handled.append)
     for _title, _icon, text, button in LESSONS:
         assert "{" not in text.format(**{k: "K" for k in (
-            "increment", "decrement", "undo", "calibrate", "toggle_overlay",
-            "timer_split", "timer_pause", "timer_reset")})
+            "increment", "decrement", "undo", "calibrate", "toggle_overlay")})
         if button is not None:
             dialog.action_requested.emit(button[2])  # every lesson's button sends an action
     assert len(handled) == sum(1 for lesson in LESSONS if lesson[3] is not None)

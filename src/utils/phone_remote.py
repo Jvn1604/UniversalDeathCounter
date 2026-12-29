@@ -3,7 +3,7 @@ Phone remote: count deaths from a phone on the same Wi-Fi.
 
 Console players' controllers talk to the console, not the PC, so hotkeys
 can't reach the app. This serves one small page on the home network with
-big +1 / Undo / boss / timer buttons. Only links carrying the secret key
+big +1 / Undo / boss buttons. Only links carrying the secret key
 work, and the server runs only while the player has it switched on.
 
 Pure standard library (``http.server`` on a daemon thread): nothing to
@@ -40,9 +40,6 @@ ACTIONS = frozenset(
         "prev_boss",
         "next_boss",
         "pause_detection",
-        "timer_split",
-        "timer_pause",
-        "timer_undo",
     }
 )
 
@@ -221,9 +218,6 @@ background:linear-gradient(135deg,#ff4d63,#d91f3c);box-shadow:0 8px 30px rgba(25
 <div class="label">BOSS</div>
 <div class="row"><button data-a="prev_boss">◀ Prev</button>
 <button data-a="boss_defeated">Defeated</button><button data-a="next_boss">Next ▶</button></div>
-<div class="label">TIMER</div>
-<div class="row"><button data-a="timer_split">Start / Split</button>
-<button data-a="timer_pause">Pause</button><button data-a="timer_undo">Undo Split</button></div>
 <div id="status"></div>
 <script>
 const key=new URLSearchParams(location.search).get("k");

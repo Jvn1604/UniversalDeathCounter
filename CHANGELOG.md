@@ -13,6 +13,13 @@ newest first. Downloads are on the
   usually as you come back to life. Unlocking a new shrine, which can raise the game's
   own number, isn't counted as a death.
 
+### Removed
+- **The speedrun timer.** DUDC is only a death counter now: the Timer page and window,
+  splits, run history, the number-pad keys, "Deaths this run", Settings → Speedrun, and
+  the installer's question about what to show are gone. Your deaths, bosses, sessions,
+  screens and settings stay as they are. Splits and runs you saved aren't shown any more,
+  and new save files leave them out.
+
 ## [3.0.6] - 2026-12-28
 
 ### Added

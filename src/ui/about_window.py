@@ -68,10 +68,10 @@ class AboutWindow(QDialog):
         version.setObjectName("Muted")
 
         description = QLabel(
-            "A free, open-source death counter for Soulslike games, challenge runs "
-            "and speedruns, on PC or console. It counts deaths automatically and "
+            "A free, open-source death counter for Soulslike games and challenge "
+            "runs, on PC or console. It counts deaths automatically and "
             "grows a skull that evolves as you die.\n\n"
-            "Built for streamers, speedrunners, and masochists."
+            "Built for streamers and masochists."
         )
         description.setAlignment(Qt.AlignmentFlag.AlignCenter)
         description.setWordWrap(True)

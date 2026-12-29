@@ -152,17 +152,6 @@ def test_watcher_grabs_only_the_death_text_area_and_still_counts(fake_game) -> N
     assert len(watcher.recent_frames()) >= 1  # whole frames still kept for Capture Screen
 
 
-def test_speedrun_auto_pause_still_reads_whole_frames(fake_game) -> None:
-    capture = fake_game
-    watcher = dw.DeathWatcher()
-    watcher.configure(
-        dw.WatchConfig(game_id=1, exe_path="game.exe", matcher=SoulsPresetMatcher(),
-                       watch_activity=True)
-    )
-    _run(watcher, capture, 0.3)
-    assert set(capture.sizes) == {(WINDOW[2], WINDOW[3])}
-
-
 def test_a_refused_capture_pauses_detection_instead_of_stopping_it(fake_game, monkeypatch):
     """Windows refuses BitBlt on the lock screen / an admin prompt: carry on after."""
     import contextlib

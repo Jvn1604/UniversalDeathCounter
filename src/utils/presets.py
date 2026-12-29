@@ -3,7 +3,7 @@ Ready-made auto-detect setups ("presets"), shared between players.
 
 A preset is one game's detection setup as a small JSON file: the detection
 mode, the shareable options (health bar, log text, window title) and the
-captured screens (death, boss victory, pause/loading). Screens are stored as
+captured screens (death, boss victory). Screens are stored as
 fractions of the window plus a small grey patch, so a preset works at any
 resolution. Nothing tied to one PC goes in: no install path, log file path,
 OBS source or display number.
@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from src.database.database import SCREEN_DEATH, SCREEN_PAUSE, SCREEN_VICTORY, Database
+from src.database.database import SCREEN_DEATH, SCREEN_VICTORY, Database
 from src.detection.matchers import DeathTemplate, HealthBar
 from src.detection.setup import DetectionSetup
 from src.utils.constants import APP_VERSION, GITHUB_REPO
@@ -40,7 +40,7 @@ _MAX_PRESET_BYTES = 2 * 1024 * 1024
 _MAX_INDEX_BYTES = 512 * 1024
 _MAX_SCREENS = 40
 _MODES = ("template", "souls", "health", "log")
-_KINDS = (SCREEN_DEATH, SCREEN_VICTORY, SCREEN_PAUSE)
+_KINDS = (SCREEN_DEATH, SCREEN_VICTORY)
 # Options that mean the same on every PC. Not the log pattern: it's a regular
 # expression, and a crafted one can freeze the log watcher (catastrophic backtracking).
 _SHARED_OPTIONS = ("health_region", "health_color", "health_full", "window_title")
@@ -123,6 +123,9 @@ def parse_preset(data: bytes) -> dict[str, Any]:
     screens = preset.get("screens", [])
     if not isinstance(screens, list) or len(screens) > _MAX_SCREENS:
         raise PresetError("The setup file is damaged.")
+    # Older setups can hold pause screens, for the speedrun timer the app had: leave them out.
+    screens = preset["screens"] = [
+        s for s in screens if not (isinstance(s, dict) and s.get("kind") == "pause")]
     for screen in screens:
         try:
             region = [float(v) for v in screen["region"]]

@@ -9,7 +9,7 @@ update) games already there.
 
 Moving a game is careful: the profile is backed up first (Saved Progress),
 the game is copied with everything it has (bosses, sessions, deaths, death
-screens, speedrun splits and runs, its own settings), and it's only removed
+screens, its own settings), and it's only removed
 from the old profile once the new one has every death.
 
 Settings (keys, theme, overlay look...) are the player's, not a game's: a new
@@ -20,9 +20,7 @@ it for all of them.
 
 from __future__ import annotations
 
-import json
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -37,7 +35,6 @@ from src.utils import save_files
 from src.utils.constants import (
     SETTING_LAST_BOSS_ID,
     SETTING_LAST_GAME_ID,
-    SETTING_TIMER_AUTOSAVE,
 )
 from src.utils.logger import get_logger
 from src.utils.profiles import DEFAULT_PROFILE_NAME, ProfileManager
@@ -45,10 +42,9 @@ from src.utils.profiles import DEFAULT_PROFILE_NAME, ProfileManager
 logger = get_logger(__name__)
 
 # Settings about what this profile was doing: never carried to another one.
-_PROFILE_STATE = {SETTING_LAST_GAME_ID, SETTING_LAST_BOSS_ID, SETTING_TIMER_AUTOSAVE}
+_PROFILE_STATE = {SETTING_LAST_GAME_ID, SETTING_LAST_BOSS_ID}
 
-_GAME_TABLES = ("bosses", "sessions", "death_events", "game_detection", "screens",
-                "speedrun_splits", "speedrun_runs")
+_GAME_TABLES = ("bosses", "sessions", "death_events", "game_detection", "screens")
 
 
 def shared_settings(database: Database) -> dict[str, str]:
@@ -105,17 +101,6 @@ def gather_saves(saves_dir: Path) -> int:
     if moved:
         logger.info("Moved %d save(s) to the shared Saved Progress folder", moved)
     return moved
-
-
-def _run_snapshot_of(database: Database, game_id: int) -> dict[str, Any] | None:
-    """The crash snapshot of a run in progress, if it's this game's."""
-    try:
-        data = json.loads(Settings(database).get(SETTING_TIMER_AUTOSAVE) or "null")
-    except ValueError:
-        return None
-    if isinstance(data, dict) and data.get("game_id") == game_id:
-        return data
-    return None
 
 
 def _profile_for(profiles: ProfileManager, name: str) -> tuple[str, bool]:
@@ -178,9 +163,6 @@ def move_game(
             new.set(SETTING_LAST_BOSS_ID, new_boss)
         elif created:
             new.set(SETTING_LAST_BOSS_ID, "")
-        run = _run_snapshot_of(source, game_id)
-        if run is not None:  # a run in progress (crash recovery) goes with its game
-            new.set(SETTING_TIMER_AUTOSAVE, json.dumps({**run, "game_id": new_id}))
         if target.get_total_deaths(new_id) < source.get_total_deaths(game_id):
             logger.error("Moving %r to its profile lost deaths; left where it was", name)
             return None
@@ -189,8 +171,6 @@ def move_game(
         return None
     finally:
         target.close()
-    if _run_snapshot_of(source, game_id) is not None:
-        old.set(SETTING_TIMER_AUTOSAVE, "")
     source.delete_game(game_id)
     logger.info("Moved %r to its own profile %r", name, profile)
     return profile
@@ -387,11 +367,11 @@ class GameProfiles:
         self._exes = (self.active, found)
         return found
 
-    def open(self, run_deaths: Callable[[int], int] | None = None) -> ProfileServices:
+    def open(self) -> ProfileServices:
         """Open the active profile: its database, sessions, counter and statistics."""
         database = Database(self.manager.active_db_path())
         sessions = SessionManager(database)
-        return ProfileServices(database, sessions, CounterManager(database, sessions, run_deaths),
+        return ProfileServices(database, sessions, CounterManager(database, sessions),
                                StatisticsService(database), Settings(database))
 
     def artwork_folder(self) -> Path:
