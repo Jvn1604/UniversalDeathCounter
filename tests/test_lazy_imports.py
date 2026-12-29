@@ -33,7 +33,8 @@ def test_opening_the_window_does_not_load_numpy(tmp_path) -> None:
         "mw.QMessageBox.warning = lambda *a: None\n"  # hotkeys taken: the app is open too
         "window = mw.MainWindow(); app.processEvents(); time.sleep(1.5); app.processEvents()\n"
         "print('numpy' in sys.modules, flush=True)\n"
-        "import os; os._exit(0)\n"  # quick: the test is only about what loaded
+        # Quick, and the app's own way: os._exit sometimes crashed with the window alive.
+        "from src.app import _quit_now; _quit_now(0)\n"
     )
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
     result = subprocess.run(
