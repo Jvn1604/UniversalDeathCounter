@@ -13,7 +13,7 @@
 | | State |
 |---|---|
 | Released | 3.0.6 for Windows, macOS and Linux, on the [Releases page](https://github.com/Jvn1604/UniversalDeathCounter/releases) |
-| Finished, only on this computer | Everything marked **(new)** below: 19 commits on the local branch `release/next-6`, not pushed |
+| Finished, only on this computer | Everything marked **(new)** below: 23 commits on the local branch `release/next-6`, not pushed |
 | On hold | Animated overlay designs, kept on the local branch `keep/animated-full-history` |
 
 ### What's new since 3.0.6
@@ -22,7 +22,9 @@
 |---|---|
 | **Black Myth: Wukong** | Counts deaths from the game's own save file, because the game has no death screen. Unlocking a new shrine doesn't add a death. |
 | **Better health-bar counting** | One-hit kills count. Bars that change color, and menus that hide the bar, no longer add false deaths. |
-| **Smarter death-screen matching** | Also compares the outline of the death text, and takes about half the time per look. |
+| **Deaths from other games' saves** (experimental) | Once DUDC has found a game's own death count in its save, you can let that save count deaths. |
+| **Smarter death-screen matching** | Also compares the outline of the death text, and takes about half the time per look. Far fewer false deaths in fixed-camera games, and short death screens are caught more often. |
+| **Report a wrong or missed death** | Check Detection shows the pictures behind the last ten decisions. Pick a wrong one to save a report file for GitHub. |
 | **Easier to start** | Pick your game from a list of open windows. The Detection page shows one next step. |
 | **Clearer detection status** | The status dot, the bell, Quick Start and Check Detection now tell the truth in cases they got wrong (see 3.2). |
 | **Safer data** | A death counts at once even while another program holds the data file, a failed save is really tried again, and damaged files no longer stop the app or fail without a message (see 3.9). |
@@ -33,6 +35,9 @@
 - The new overlays in real OBS and over a real game.
 - The new health-bar counting in real games.
 - WUCHANG in the live game.
+- Counting from another game's real save. Only made-up saves were tried.
+- Detection reports from a real game, and dragging the file into a real GitHub issue.
+- The Souls preset against real screenshots: death screens, and normal play with red in the middle.
 - The new detection status with real games and real OBS. It was checked in the real app with a small test window, a test log file and a made-up Wukong save.
 - A real controller, above all a PlayStation pad.
 - The packaged app: the last test installers were built before several of these changes.
@@ -94,14 +99,15 @@ DUDC reads only the screen, or a file the game writes. It doesn't read the game'
 | Souls preset | Elden Ring, Dark Souls I–III, Sekiro | None |
 | Health bar | Games without a death screen | Box the health bar once at full health |
 | Save file | Black Myth: Wukong **(new)** | Pick your character's save on the Detection page |
+| Learned save file (experimental) | Games whose save holds a death count DUDC could find **(new)** | Tick **Count deaths from this save** and check the number it shows |
 | Game log file | Games that log deaths, such as Minecraft | Pick the log and the text to look for |
 
 **How a death screen is recognized**
-1. Compare the shape of the saved area, and check the text's color.
+1. Compare the shape of the saved area, and check the text's color. The text must also stand out from what's around it, so the same view without the text doesn't count **(new)**.
 2. If the scene behind it is confusing, look only at the death mark's own pixels and color.
 3. Also compare the outline of the text **(new)**.
 4. Look a little around the spot, and slightly bigger or smaller.
-5. Count it only when several looks in a row agree, and only once per death screen.
+5. Count it only when several looks in a row agree, and only once per death screen. A slow capture, such as OBS, is now checked as often as a fast one **(new)**.
 
 **How the health bar works (new)**
 - It learns what your full bar and your empty bar look like.
@@ -111,10 +117,10 @@ DUDC reads only the screen, or a file the game writes. It doesn't read the game'
 **More**
 - **Watch a whole display** when there is no `.exe`: launchers, emulators, cloud gaming.
 - **Setups Library:** ready-made setups for Phantom Blade Zero and WUCHANG: Fallen Feathers.
-- **Check Detection** says in plain words why a death wasn't counted, and offers a fix.
+- **Check Detection** says in plain words why a death wasn't counted, and offers a fix. It also shows the last ten decisions as pictures **(new)**: counted deaths, near misses, and deaths you added yourself.
 - **Live match score** with a sensitivity slider per game.
 - **Boss kills:** teach the victory banner once, and later kills are marked by themselves.
-- **The game's own death count** from its save (experimental): Elden Ring, Sekiro, Dark Souls II/III and Wukong saves are found by themselves; for other games, pick the save.
+- **The game's own death count** from its save (experimental): Elden Ring, Sekiro, Dark Souls II/III and Wukong saves are found by themselves; for other games, pick the save. A learned count can now add deaths by itself **(new)**. If it can't be found any more, the bell says so and your earlier way of counting is back.
 - **Exclusive fullscreen on Windows** works: capture switches method by itself if the picture is black.
 - **Status dot:** green = watching, yellow = waiting or paused, red = needs attention, grey = off or not set up yet.
   - The game's name no longer changes the color **(new)**.
@@ -197,12 +203,17 @@ There are 16 skulls. A new one comes every 10 deaths up to 100, then at 150, 200
 
 ### 3.10 When something goes wrong
 - **Report a bug:** builds a report with your user name removed. Paste it into the [bug sheet](https://docs.google.com/spreadsheets/d/1pvzlu8mhHzvvKCHb-E5NDlmtqT-gW0ZHRZUMq2xmtaw/edit?usp=sharing) or open it on GitHub.
+- **Report a wrong or missed death (new):** in Check Detection, pick the picture. You see it large first, with a reminder that GitHub is public. DUDC saves one `.zip` in `saves/Reports` and opens a filled-in GitHub issue for you to drag it into.
+  - It holds the picture, the game's detection setup, the match score, the app version and the last errors.
+  - Your user name, folders, OBS details and window title are left out of the text. The picture is not edited, so check it for names or chat.
+  - Reporting never changes your count.
 - **Error Log:** errors in red, warnings in orange, with search.
 
 ---
 
 ## 4. Privacy and size
 - Your data stays in a local file, and nothing is uploaded.
+- The pictures behind the last ten decisions stay in memory only. They are gone when the app closes, and reach the disk only in a report you save. You send the report yourself.
 - **The internet is used only for:**
   - the optional update check, and an update you ask for
   - a theme you pick to download
@@ -245,10 +256,10 @@ tests/             Automatic tests
 ---
 
 ## 6. Quality and releases
-- **Tests:** 762 automatic tests (8 are skipped on Windows). GitHub runs them on Windows, macOS and Linux for every pull request.
-- **Latest run (29 December 2026, on this Windows PC):** 754 passed, 8 skipped, none failed. An earlier run had one crash, in a test's helper program as it closed. The helper now closes the way the app does, and 400 runs of it had no crash. The old way didn't crash in 400 runs either, so the crash is rare and the fix isn't fully proven.
+- **Tests:** 795 automatic tests (8 are skipped on Windows). GitHub runs them on Windows, macOS and Linux for every pull request.
+- **Latest run (29 December 2026, on this Windows PC):** 787 passed, 8 skipped, none failed. An earlier run had one crash, in a test's helper program as it closed. The helper now closes the way the app does, and 400 runs of it had no crash. The old way didn't crash in 400 runs either, so the crash is rare and the fix isn't fully proven.
 
-**Speed and memory (29 December 2026, run from source on this Windows PC, before the change for a held data file)**
+**Speed and memory (29 December 2026, run from source on this Windows PC, before the changes for a held data file, learned saves, reports and the last detection tuning)**
 
 | Measured | Result |
 |---|---|
@@ -267,12 +278,23 @@ tests/             Automatic tests
 - Another program holding the data file: 3 of 3 deaths counted in about 0.4 seconds each and were saved once it let go. It was up to 11 seconds, and the death was lost.
 - Damaged saves, setups and profile lists, wrong phone keys and a silent OBS were all handled without a crash.
 
-**Death screens on made-up scenes**
+After the last detection tuning, one look at 1440p still takes about 5 ms (15 ms at worst).
 
-| Scene behind the text | Deaths found | False alarm: other words | False alarm: same view, text gone |
-|---|---|---|---|
-| Darkened, as many games do | 120 of 120 | 0 of 480 | 0 of 120 |
-| Not darkened | 102 of 120 | 0 of 480 | 49 of 120 |
+**Death screens on made-up scenes (after the last tuning)**
+
+| Test | Before | Now |
+|---|---|---|
+| Same view, text gone: false deaths | 91 of 554 | 10 of 554 |
+| The same, where the text's color is close to the scene's | 12 of 86 | 12 of 86 |
+| Deaths found in both of those tests | 636 of 640 | 636 of 640 |
+| Text over a completely different, busy scene: found | not measured the same way | 391 of 475 |
+| Other words, or a plain scene: false deaths | 0 | 0 of 1,170 |
+| Death screen shown for 1 second, slow capture such as OBS (simulated) | 37% counted | 86% counted |
+| Death screen shown for 1 second, normal capture (simulated) | 57% counted | 86% counted |
+
+- Looser matching was tried and left out: it found 1–2% more deaths, but more text that differs by a few letters counted too.
+- **A small test window, watched by the real app:** one death counted once, similar words were kept as a near miss, and a report was saved.
+- **Learning a save's death count (simulated):** no wrong number in 1,200 runs. It was wrong up to 300 times in 300 in the hardest case before.
 
 **Not tested:** real games, real OBS, real controllers, the packaged app, a full disk, a power cut, and running for hours.
 
@@ -290,24 +312,29 @@ tests/             Automatic tests
 | 3.0.0 | Tamil, step-by-step Add a Game, Synthwave and Bonfire, HUD Panel |
 | 3.0.5 | Many detection fixes, faster matching, less memory |
 | 3.0.6 | Death screens over any background, WUCHANG setup, Check Detection, crash fixes, less memory |
-| Next | Wukong, better health bar and matching, easier start, clearer detection status, better overlays, safer data, timer removed |
+| Next | Wukong, deaths from learned saves, better health bar and matching, detection reports, easier start, clearer detection status, better overlays, safer data, timer removed |
 
 ---
 
 ## 7. Known limits
 - A game with no death screen, health bar, log or readable save can't be counted automatically. Use the keys.
-- Death text over a scene of nearly the same color can still be missed. In a made-up test, about 4 in 10 were found at a color difference of 20 (out of 255), and all of them at 80 or more.
+- Death text over a scene of nearly the same color can still be missed. In a made-up test, about 4 in 10 were found at a color difference of 20 (out of 255), and all of them at 80 or more. Over very busy, random scenes, about 9 in 10 were found even when the text stood out clearly.
+- **Very short death screens:** one shown for under a second is usually missed, because several looks must agree.
+- **Right after you teach a death screen,** it can take up to a second before watching starts, so that same death may not be counted.
 - The health bar still gets some hard cases wrong (25 of 312 in an earlier test, not confirmed: the project has no saved test that repeats it).
 - **Wukong** deaths appear when the game saves, usually as you come back to life, not at the moment you die.
 - **Wukong, new shrine:** a real death isn't counted if it is saved together with a new shrine, or within 10 seconds of one.
 - **Wukong, catching up:** deaths from before DUDC started watching aren't added, and a jump of more than 10 deaths at once is ignored.
 - **Black picture:** exclusive fullscreen is handled only on Windows. On macOS and Linux, and for some protected or very old games, use borderless or windowed mode, or read the game from OBS.
-- **Fixed-camera games that don't darken the screen for the death text:** the same view without the text can count as a death (49 of 120 in a made-up test). 3.0.6 does this too.
-- **A held data file:** while another program holds it, saving anything else, such as a setting or a boss, can still freeze the window for about 5 seconds. Deaths still waiting are lost if the app crashes, or is closed while the file is still held; the log file lists them. The new messages about this are in English only.
+- **Fixed-camera games that don't darken the screen for the death text:** the same view without the text can still sometimes count as a death: 10 of 554 in a made-up test, and 12 of 86 when the text's color is close to the scene's. Screens saved without their colors, by older versions, don't get the improvement until you teach them again.
+- **Similar words:** text in the same place that differs from yours by only a letter or two can count as a death.
+- **Deaths from a learned save** are experimental. They count when the game saves, and the death screen isn't used meanwhile.
+- **Detection reports** cover only deaths read from the screen, not logs or saves. The pictures are cleared when you switch games or change the setup, and ones for deaths you added yourself are half size.
+- **A held data file:** while another program holds it, saving anything else, such as a setting or a boss, can still freeze the window for about 5 seconds. Deaths still waiting are lost if the app crashes, or is closed while the file is still held; the log file lists them. The new messages about this, learned saves and reports are in English only.
 - **Log text:** a repeat inside a repeat, like `(a+)+`, is refused because it could freeze the app. A few rarer slow patterns, like `(a|aa)+`, aren't caught. Plain words are never affected.
 - **Long black screens:** a game that stays fully black for 5 seconds, such as on a long loading screen, turns the dot red and adds a bell note. The dot goes green again when the picture returns.
 - **Reading from OBS:** the bell also adds a note when OBS isn't open.
-- The Souls preset works by color. If it misfires, teach that game's death screen.
+- **The Souls preset works by color.** A plain red block of about 100×130 pixels in the middle of a 1080p screen counts as a death, so a red cape or blood might too. If it misfires, teach that game's death screen and use that instead. Fixing it safely needs real screenshots.
 - **WUCHANG:** the Steam version's program name is a guess. If the setup isn't suggested, pick it from the library.
 - **PlayStation pads on Windows** use an old Windows function that can fail, but only if you set a controller button.
 - **macOS:** no controller support yet, needs the Screen Recording permission, and isn't notarized.
@@ -316,6 +343,7 @@ tests/             Automatic tests
 - Builds aren't code-signed yet, so Windows and macOS warn on first launch.
 
 ## 8. Ideas for later
+- Tune the Souls preset with real screenshots.
 - Test on more real games, and add ready-made setups (Hollow Knight / Silksong, Lies of P, Cuphead).
 - Read PlayStation pads through a newer part of Windows.
 - Controller support on macOS.
