@@ -13,7 +13,7 @@
 | | State |
 |---|---|
 | Released | 3.0.6 for Windows, macOS and Linux, on the [Releases page](https://github.com/Jvn1604/UniversalDeathCounter/releases) |
-| Finished, only on this computer | Everything marked **(new)** below: 23 commits on the local branch `release/next-6`, not pushed |
+| Finished, only on this computer | Everything marked **(new)** below: 25 commits on the local branch `release/next-6`, not pushed |
 | On hold | Animated overlay designs, kept on the local branch `keep/animated-full-history` |
 
 ### What's new since 3.0.6
@@ -29,10 +29,11 @@
 | **Clearer detection status** | The status dot, the bell, Quick Start and Check Detection now tell the truth in cases they got wrong (see 3.2). |
 | **Safer data** | A death counts at once even while another program holds the data file, a failed save is really tried again, and damaged files no longer stop the app or fail without a message (see 3.9). |
 | **Better overlays** | Pick a design from pictures. The designs are easier to read on bright scenes. |
+| **Clearer skull evolution** | Each of the 16 skulls now looks clearly different from the one before, also at the overlay's size. Names and death counts are the same. |
 | **Speedrun timer removed** | DUDC is only a death counter now. Deaths, bosses, sessions and settings stay. |
 
 ### Still to check before the next release
-- The new overlays in real OBS and over a real game.
+- The new overlays and skulls in real OBS and over a real game.
 - The new health-bar counting in real games.
 - WUCHANG in the live game.
 - Counting from another game's real save. Only made-up saves were tried.
@@ -153,6 +154,8 @@ DUDC reads only the screen, or a file the game writes. It doesn't read the game'
 
 ### 3.4 The evolving skull
 There are 16 skulls. A new one comes every 10 deaths up to 100, then at 150, 200, 300, 500 and 1000, ending with a golden **God of Death**.
+- **Up to 100 (new):** a crack, horns, blood, great horns, fangs and a third eye, burning eyes, flames, tusks, a glow and a red crown.
+- **Past 100 (new):** the horns, crown and flames change color: gold, purple with floating shards, ice blue with icicles, green inside a ring, then all gold with golden rays.
 
 ### 3.5 PlayStation and Xbox players
 - **Phone remote:** big +1, Undo and boss buttons on your phone, over the same Wi-Fi. Only links with the secret key work.
@@ -256,8 +259,8 @@ tests/             Automatic tests
 ---
 
 ## 6. Quality and releases
-- **Tests:** 795 automatic tests (8 are skipped on Windows). GitHub runs them on Windows, macOS and Linux for every pull request.
-- **Latest run (29 December 2026, on this Windows PC):** 787 passed, 8 skipped, none failed. An earlier run had one crash, in a test's helper program as it closed. The helper now closes the way the app does, and 400 runs of it had no crash. The old way didn't crash in 400 runs either, so the crash is rare and the fix isn't fully proven.
+- **Tests:** 797 automatic tests (8 are skipped on Windows). GitHub runs them on Windows, macOS and Linux for every pull request.
+- **Latest run (29 December 2026, on this Windows PC):** 789 passed, 8 skipped, none failed. An earlier run had one crash, in a test's helper program as it closed. The helper now closes the way the app does, and 400 runs of it had no crash. The old way didn't crash in 400 runs either, so the crash is rare and the fix isn't fully proven.
 
 **Speed and memory (29 December 2026, run from source on this Windows PC, before the changes for a held data file, learned saves, reports and the last detection tuning)**
 
@@ -312,7 +315,7 @@ After the last detection tuning, one look at 1440p still takes about 5 ms (15 ms
 | 3.0.0 | Tamil, step-by-step Add a Game, Synthwave and Bonfire, HUD Panel |
 | 3.0.5 | Many detection fixes, faster matching, less memory |
 | 3.0.6 | Death screens over any background, WUCHANG setup, Check Detection, crash fixes, less memory |
-| Next | Wukong, deaths from learned saves, better health bar and matching, detection reports, easier start, clearer detection status, better overlays, safer data, timer removed |
+| Next | Wukong, deaths from learned saves, better health bar and matching, detection reports, easier start, clearer detection status, better overlays, clearer skulls, safer data, timer removed |
 
 ---
 
@@ -335,6 +338,7 @@ After the last detection tuning, one look at 1440p still takes about 5 ms (15 ms
 - **Long black screens:** a game that stays fully black for 5 seconds, such as on a long loading screen, turns the dot red and adds a bell note. The dot goes green again when the picture returns.
 - **Reading from OBS:** the bell also adds a note when OBS isn't open.
 - **The Souls preset works by color.** A plain red block of about 100×130 pixels in the middle of a 1080p screen counts as a death, so a red cape or blood might too. If it misfires, teach that game's death screen and use that instead. Fixing it safely needs real screenshots.
+- **Skulls in HUD Panel, Death Banner and Tombstone** show only the outline, without blood or flames. In HUD Panel, the skulls at 150 and 1000 look the same as at 100.
 - **WUCHANG:** the Steam version's program name is a guess. If the setup isn't suggested, pick it from the library.
 - **PlayStation pads on Windows** use an old Windows function that can fail, but only if you set a controller button.
 - **macOS:** no controller support yet, needs the Screen Recording permission, and isn't notarized.
