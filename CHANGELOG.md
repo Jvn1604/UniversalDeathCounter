@@ -54,8 +54,14 @@ newest first. Downloads are on the
   Windows draws around it made the picture look not quite black, so the dot stayed green.
 - The Detection page no longer says "All set" while the status above it shows a failure.
 - Check Detection works in Tamil: it could say the screen isn't being read when it was.
-- **A death is really tried again when it can't be saved**, for example while another
-  program holds the data file. The second try never ran, so that death was lost.
+- **The window no longer freezes for up to 11 seconds when another program holds the data
+  file.** The death counts at once and is saved as soon as the file is free, with the time
+  it happened. The bell says so if that takes more than 30 seconds.
+- **A death is really tried again when it can't be saved.** The second try never ran, so
+  that death was lost.
+- The app closes properly even if another program still holds the data file, and says so if
+  a death couldn't be saved.
+- The sound and "Death auto-counted" no longer appear for a death that couldn't be counted.
 - **A damaged data file no longer stops the app from opening.** Some kinds of damage did:
   now the file is always kept under another name and the app starts with a new one.
 - A file that isn't a save, or is damaged, always gets a message when you load it. Some

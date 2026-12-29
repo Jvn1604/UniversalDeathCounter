@@ -533,6 +533,10 @@ class MainWindow(QMainWindow):
         self._progress_soon.setSingleShot(True)
         self._progress_soon.setInterval(15_000)
         self._progress_soon.timeout.connect(self._write_progress_autosave)
+        # Deaths counted while another program held the data file: tried until saved.
+        self._waiting_timer = QTimer(self)
+        self._waiting_timer.setInterval(1000)
+        self._waiting_timer.timeout.connect(self._save_waiting_deaths)
         self._progress_timer = QTimer(self)
         self._progress_timer.setInterval(_PROGRESS_SAVE_MS)
         self._progress_timer.timeout.connect(self._write_progress_autosave)
@@ -544,7 +548,8 @@ class MainWindow(QMainWindow):
         self._trim_timer.start()
         # Windows shutting down or logging off (the app in the tray): save first.
         QGuiApplication.instance().commitDataRequest.connect(
-            lambda _manager: self._write_progress_autosave()
+            lambda _manager: (self._counter_manager.save_waiting(),
+                              self._write_progress_autosave())
         )
         QShortcut(QKeySequence.StandardKey.Save, self, self._save_progress)
         icons.name_icon_buttons(self)
@@ -2678,6 +2683,7 @@ class MainWindow(QMainWindow):
         boss = self._database.get_boss(boss_id)
         if boss is None or boss["defeated"]:
             return
+        self._counter_manager.save_waiting_now()  # they're part of its deaths until victory
         self._database.set_boss_defeated(boss_id, True)
         deaths = self._database.get_boss_deaths(boss_id)
         settings = self._prefs
@@ -2726,6 +2732,8 @@ class MainWindow(QMainWindow):
             running_exe_paths(list(games) + list(others)), games, others,
             self._counter_manager.current_game_id, frozenset(self._running_game_ids),
         )
+        if launch.switch_to is not None and self._counter_manager.waiting:
+            return  # its data file can't be closed yet: the next look switches
         if launch.switch_to is not None:
             self._switch_profile(launch.switch_to)
             if self._tray is not None:
@@ -2777,7 +2785,8 @@ class MainWindow(QMainWindow):
         if game_id != self._counter_manager.current_game_id:
             return  # game switched while the frame was being processed
         self._score_history.count(time.monotonic())
-        self._on_increment()
+        if not self._apply_counted("increment"):
+            return  # it said why; no sound or "auto-counted" for a death that wasn't
         self._death_feedback()
         undo_key = self._prefs.get(SETTING_HOTKEY_UNDO).upper()
         self._detect_last_label.setText(
@@ -3797,6 +3806,7 @@ class MainWindow(QMainWindow):
         already its own) and the app switches to it. Returns the game's id in
         the profile now open.
         """
+        self._counter_manager.save_waiting_now()  # before their game moves away
         moved = self._profiles.give_own_profile(self._database)
         if not moved:
             return game_id
@@ -3855,6 +3865,13 @@ class MainWindow(QMainWindow):
     def _switch_profile(self, name: str) -> None:
         if name == self._profile_manager.active_profile:
             return
+        try:
+            self._counter_manager.save_waiting_now()
+        except sqlite3.Error:
+            self._rebuild_profile_menu()  # back on the game being played
+            self._toast.say("Couldn't switch: some deaths aren't saved yet. Try again soon",
+                            icon="save")
+            raise  # nothing was closed; the caller mustn't go on as if it had switched
         self._toast.hide()  # its Undo belongs to the game being left
         # The player's settings (keys, look...) come along to the other profile.
         carried = game_profiles.shared_settings(self._database)
@@ -4068,16 +4085,18 @@ class MainWindow(QMainWindow):
     def _on_undo(self) -> None:
         self._apply_counted("undo")
 
-    def _apply_counted(self, action: str) -> None:
-        """Run a +1/-1/undo, and show it."""
+    def _apply_counted(self, action: str) -> bool:
+        """Run a +1/-1/undo, and show it. Returns whether it changed anything."""
         if self._counter_manager.current_game_id is None:
             self._say_no_game()
-            return
+            return False
         try:
             counted = self._counter_manager.count(action)
         except sqlite3.Error:  # logged; not shown as counted, because it wasn't
-            self._toast.say("Couldn't save that. Try again, or restart the app", icon="save")
-            return
+            self._toast.say(
+                "Couldn't undo that, try again" if action == "undo"
+                else "Couldn't save that. Try again, or restart the app", icon="save")
+            return False
         if not counted.changed:
             reason = counted.reason
             now = time.monotonic()
@@ -4085,11 +4104,30 @@ class MainWindow(QMainWindow):
             if last[0] != reason or now - last[1] >= 3:  # not again while keys are mashed
                 self._notify(reason, 3000)
             self._no_change_at = (reason, now)
-            return
+            return False
         self._bump_counter(up=counted.total_change > 0)
         if not self.isActiveWindow() and self._prefs.get(SETTING_DETECT_FLASH):
             self._overlay.flash()  # a key pressed in the game: proof it counted
         self._apply_snapshot(counted.snapshot)
+        if self._counter_manager.waiting and not self._waiting_timer.isActive():
+            self._waiting_since: float | None = time.monotonic()  # None: the bell has a note
+            self._waiting_timer.start()
+            self._toast.say("Counted. It will be saved in a moment", icon="save")
+        return True
+
+    def _save_waiting_deaths(self) -> None:
+        """Once a second while a counted death isn't in the data file yet."""
+        if self._counter_manager.save_waiting():
+            self._waiting_timer.stop()
+            self._refresh_counters()  # the statistics and the save file get them too
+        elif self._waiting_since is not None and time.monotonic() - self._waiting_since >= 30:
+            self._waiting_since = None
+            self._note(f"{self._waiting_text()} yet. Another program may be using the data "
+                       "file; DUDC keeps trying.", "save")
+
+    def _waiting_text(self) -> str:
+        count = self._counter_manager.waiting
+        return "1 count isn't saved" if count == 1 else f"{count} counts aren't saved"
 
     def _bump_counter(self, up: bool) -> None:
         """The big numbers light up for a moment (bright for +1, muted for -1/undo)."""
@@ -4433,8 +4471,13 @@ class MainWindow(QMainWindow):
     def _apply_save(self, data: dict, replace: bool) -> None:
         before = self._game_names()
         try:
+            self._counter_manager.save_waiting_now()  # loading can give games new ids
             loaded = self._saved_progress.load(
                 data, self._counter_manager.current_game_id, replace)
+        except sqlite3.Error:
+            QMessageBox.warning(self, "Load Failed", f"{self._waiting_text()} yet. Try again "
+                                "soon. Your own games are unchanged.")
+            return
         except LoadFailed as exc:
             QMessageBox.warning(self, "Load Failed", f"{exc} Your own games are unchanged.")
             self._reload_games()
@@ -4800,6 +4843,9 @@ class MainWindow(QMainWindow):
             "Your session is saved. Load Save… brings it back any time."
             if saved else "Your deaths are saved."
         )
+        if self._counter_manager.waiting:
+            box.setInformativeText(f"{self._waiting_text()} yet: another program may be using "
+                                   "the data file.")
         never = QCheckBox("Don't ask again")
         box.setCheckBox(never)
         close = box.addButton("Close", QMessageBox.ButtonRole.AcceptRole)
@@ -4915,16 +4961,29 @@ class MainWindow(QMainWindow):
             event.ignore()
             self._quitting = False
             return
-        self.closing.emit()
-        self._prefs.set(SETTING_LAST_PAGE, str(self._pages.currentIndex()))
-        self._write_progress_autosave()  # covers quitting without the question too
-        self._remember_window_places()
+        self._waiting_timer.stop()
         self._place_save.stop()
-        self._prefs.set(SETTING_MINI_GEOMETRY, self._mini.geometry_string())
-        self._prefs.set(
-            SETTING_MAIN_WINDOW_GEOMETRY, bytes(self.saveGeometry().toBase64()).decode("ascii")
-        )
-        self._session_manager.end_current_session()
+        try:
+            self._counter_manager.save_waiting_now()
+        except sqlite3.Error:
+            QMessageBox.warning(self, "Not Saved", f"{self._waiting_text()}: another program "
+                                "may be using the data file. The log file lists them.")
+        self.closing.emit()
+        self._write_progress_autosave()  # covers quitting without the question too
+        try:
+            # Deaths still waiting: it was just waited for, so not again.
+            wait = 0 if self._counter_manager.waiting else 5
+            with self._database.waiting_at_most(wait):
+                self._prefs.set(SETTING_LAST_PAGE, str(self._pages.currentIndex()))
+                self._remember_window_places()
+                self._prefs.set(SETTING_MINI_GEOMETRY, self._mini.geometry_string())
+                self._prefs.set(
+                    SETTING_MAIN_WINDOW_GEOMETRY,
+                    bytes(self.saveGeometry().toBase64()).decode("ascii"),
+                )
+                self._session_manager.end_current_session()
+        except sqlite3.Error:  # still close properly: only window places are lost
+            logger.exception("Couldn't save the window places on closing")
         self._hotkey_manager.stop()
         self._gamepad_manager.stop()
         self._phone_remote.stop()

@@ -10,17 +10,21 @@ global hotkey while the game is focused.
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from src.core.session_manager import SessionManager
 from src.core.settings import Settings
-from src.database.database import Database
+from src.database.database import Database, is_locked, utc_now_iso
 from src.detection.save_watcher import SaveCount
 from src.utils.constants import DEFAULT_COUNTER_SOURCE, SETTING_LAST_BOSS_ID, SETTING_LAST_GAME_ID
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+# A death in the middle of a fight waits this long for a file another program holds.
+_SHORT_WAIT_SECONDS = 0.25
 
 # The big number's caption, by the "Big number shows" setting (the counter source):
 # (in the app, short on the overlay and mini window).
@@ -62,6 +66,17 @@ class CounterSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class _Waiting:
+    """A +1 or -1 that is counted, but not in the data file yet."""
+
+    game_id: int
+    boss_id: int | None
+    session_id: int
+    delta: int
+    timestamp: str  # when it happened, not when it's saved
+
+
+@dataclass(frozen=True, slots=True)
 class Counted:
     """What a +1, -1 or undo did."""
 
@@ -89,6 +104,7 @@ class CounterManager:
         self._current_game_name: str | None = None
         self._current_boss_id: int | None = None
         self._current_boss_name: str | None = None
+        self._waiting: list[_Waiting] = []  # oldest first
 
     # ----------------------------------------------------------------
     # Selection
@@ -137,16 +153,24 @@ class CounterManager:
         Remove the most recently recorded death event, if any.
 
         Undoing a +1 after the total was reset could make the total negative,
-        so that is ignored.
+        so that is ignored. One still waiting to be saved goes first.
+
+        Raises:
+            sqlite3.Error: It couldn't be taken back; nothing changed.
         """
         session_id = self._session_manager.current_session_id
         if session_id is not None and self._current_game_id is not None:
+            for waiting in reversed(self._waiting):
+                if waiting.session_id == session_id:
+                    self._waiting.remove(waiting)
+                    return self.get_snapshot()
             last = self._database.get_last_event(session_id)
             total = self._database.get_total_deaths(self._current_game_id)
             if last is not None and last["delta"] > total:
                 logger.info("Ignored undo: the total is already at zero")
                 return self.get_snapshot()
-            removed = self._database.remove_last_event(session_id)
+            with self._database.waiting_at_most(_SHORT_WAIT_SECONDS):
+                removed = self._database.remove_last_event(session_id)
             if not removed:
                 logger.debug("Undo requested but no events exist for session_id=%s", session_id)
         return self.get_snapshot()
@@ -198,6 +222,7 @@ class CounterManager:
         def undo() -> CounterSnapshot:
             if old is None or game_id is None or self._current_game_id != game_id:
                 return self.get_snapshot()  # another game since: leave it be
+            self.save_waiting_now()  # the new session isn't empty if one belongs to it
             self._session_manager.continue_session(game_id, old)
             # Only if nothing at all was filed under it (a total correction would go with it).
             if new is not None and new != old and self._database.get_last_event(new) is None:
@@ -209,6 +234,7 @@ class CounterManager:
     def reset_total(self) -> CounterSnapshot:
         """Set the current game's total to zero; session and boss counts stay."""
         if self._current_game_id is not None:
+            self.save_waiting_now()
             self._database.reset_total(self._current_game_id)
         return self.get_snapshot()
 
@@ -222,6 +248,7 @@ class CounterManager:
         """
         if self._current_game_id is not None:
             session_id = self._session_manager.ensure_session(self._current_game_id)
+            self.save_waiting_now()
             self._database.set_session_death_count(
                 self._current_game_id, self._current_boss_id, session_id, target
             )
@@ -236,22 +263,73 @@ class CounterManager:
                 clamped to 0).
         """
         if self._current_game_id is not None:
+            self.save_waiting_now()
             self._database.set_total_death_count(self._current_game_id, target)
         return self.get_snapshot()
 
     def _apply_delta(self, delta: int) -> CounterSnapshot:
-        """Persist a +1/-1 death event for the current selection."""
+        """
+        Save a +1/-1 for the current selection. If another program holds the
+        file, it's counted all the same and waits (:meth:`save_waiting`).
+        """
         if self._current_game_id is None:
             logger.debug("Cannot record death: no game selected")
             return self.get_snapshot()
         session_id = self._session_manager.ensure_session(self._current_game_id)
-        self._database.add_death_event(
-            game_id=self._current_game_id,
-            boss_id=self._current_boss_id,
-            session_id=session_id,
-            delta=delta,
-        )
+        self._waiting.append(_Waiting(
+            self._current_game_id, self._current_boss_id, session_id, delta, utc_now_iso()))
+        try:
+            self._save_waiting(_SHORT_WAIT_SECONDS)
+        except sqlite3.Error as exc:
+            if not is_locked(exc):
+                self._waiting.pop()  # not counted: the caller says so
+                raise
+            logger.warning("Another program holds the data file; to be saved later: %s",
+                           self._waiting[-1])
         return self.get_snapshot()
+
+    # ----------------------------------------------------------------
+    # Counted, but not saved yet
+    # ----------------------------------------------------------------
+    @property
+    def waiting(self) -> int:
+        """How many +1/-1 are counted but still wait to be saved."""
+        return len(self._waiting)
+
+    def save_waiting(self) -> bool:
+        """Try to save what waits, without waiting for the file. True: nothing waits any more."""
+        try:
+            self._save_waiting(0)
+        except sqlite3.Error:  # logged; they stay for the next try
+            return False
+        return True
+
+    def save_waiting_now(self) -> None:
+        """
+        Save what waits before something that needs it saved, or closes the file.
+
+        Raises:
+            sqlite3.Error: It couldn't be, after waiting for the file; they still wait.
+        """
+        self._save_waiting(None)
+
+    def _save_waiting(self, seconds: float | None) -> None:
+        while self._waiting:
+            first = self._waiting[0]
+            event = dict(game_id=first.game_id, boss_id=first.boss_id,
+                         session_id=first.session_id, delta=first.delta,
+                         timestamp=first.timestamp)
+            try:
+                if seconds is None:
+                    self._database.add_death_event(**event)
+                else:
+                    with self._database.waiting_at_most(seconds):
+                        self._database.add_death_event(**event)
+            except sqlite3.IntegrityError:
+                if len(self._waiting) == 1 and seconds == _SHORT_WAIT_SECONDS:
+                    raise  # just counted, not one that waited
+                logger.error("Dropped a waiting death: its game or session is gone (%s)", first)
+            self._waiting.pop(0)
 
     # ----------------------------------------------------------------
     # Snapshot for UI/overlay refresh
@@ -269,11 +347,17 @@ class CounterManager:
             else 0
         )
         game_id = self._current_game_id
+        session_id = self._session_manager.current_session_id
+        total += sum(w.delta for w in self._waiting if w.game_id == game_id)
+        boss_deaths += sum(w.delta for w in self._waiting
+                           if w.boss_id is not None and w.boss_id == self._current_boss_id)
+        session = self._session_manager.get_session_deaths() + sum(
+            w.delta for w in self._waiting if w.session_id == session_id)
         save = SaveCount(self._database, game_id) if game_id is not None else None
         return CounterSnapshot(
             game_name=self._current_game_name,
             boss_name=self._current_boss_name,
-            session_deaths=self._session_manager.get_session_deaths(),
+            session_deaths=session,
             total_deaths=total,
             boss_deaths=boss_deaths,
             save_deaths=(save.shown if save is not None else None) or 0,

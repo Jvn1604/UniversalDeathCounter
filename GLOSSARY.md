@@ -78,6 +78,11 @@ and the save-file count (`CounterSnapshot`, built by
 `CounterManager.get_snapshot()`). The window, overlay, mini mode, phone
 remote, deaths.txt and the OBS page all show from the same snapshot.
 
+**Waiting death** (*waiting* in the code)
+A +1 or -1 that is counted and shown, but not in the data file yet because another
+program holds it. `CounterManager` keeps them in order, with the time each happened,
+and saves them as soon as the file is free. Only a crash or closing the app loses them.
+
 **Counter source** (*Big number shows*)
 Which count the big number shows: session, boss, total (all-time) or
 save. `CounterSnapshot.count_for(source)` and `caption_for(source)` turn it

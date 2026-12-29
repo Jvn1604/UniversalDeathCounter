@@ -48,7 +48,15 @@ SCREEN_DEATH: str = "death"
 SCREEN_VICTORY: str = "victory"  # a boss-kill banner, e.g. "GREAT ENEMY FELLED"
 
 
-def _utc_now_iso() -> str:
+_LOCK_WAIT_SECONDS: float = 5.0  # how long a save waits for a file another program holds
+
+
+def is_locked(error: sqlite3.Error) -> bool:
+    """Whether a save failed only because another program holds the file."""
+    return getattr(error, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY
+
+
+def utc_now_iso() -> str:
     """Return the current UTC time as an ISO-8601 string."""
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -110,7 +118,8 @@ class Database:
                     Database.damaged[self._db_path] = kept
 
     def _connect(self) -> None:
-        self._connection = sqlite3.connect(str(self._db_path), check_same_thread=False)
+        self._connection = sqlite3.connect(
+            str(self._db_path), check_same_thread=False, timeout=_LOCK_WAIT_SECONDS)
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
         # Each save is one short append, not a journal file written, synced and
@@ -277,6 +286,15 @@ class Database:
     # Low-level helpers
     # ----------------------------------------------------------------
     @contextmanager
+    def waiting_at_most(self, seconds: float) -> Iterator[None]:
+        """Saves in this block give up sooner on a file another program holds."""
+        self._connection.execute(f"PRAGMA busy_timeout = {int(seconds * 1000)}")
+        try:
+            yield
+        finally:
+            self._connection.execute(f"PRAGMA busy_timeout = {int(_LOCK_WAIT_SECONDS * 1000)}")
+
+    @contextmanager
     def _cursor(self) -> Iterator[sqlite3.Cursor]:
         """Context manager yielding a cursor and committing on success."""
         cursor = self._connection.cursor()
@@ -293,6 +311,9 @@ class Database:
         except sqlite3.Error as exc:
             if not self._in_import:
                 self._connection.rollback()
+            if is_locked(exc):  # nothing wrong with the connection
+                logger.debug("Another program holds the data file")  # once a second, while it does
+                raise
             logger.exception("Database operation failed; transaction rolled back")
             if isinstance(exc, sqlite3.OperationalError) and not self._in_import:
                 # A broken connection fails every later write too (a player lost
@@ -325,7 +346,7 @@ class Database:
         with self._cursor() as cursor:
             cursor.execute(
                 "INSERT INTO games (name, created_at) VALUES (?, ?)",
-                (name.strip(), _utc_now_iso()),
+                (name.strip(), utc_now_iso()),
             )
             game_id = cursor.lastrowid
         logger.info("Created game '%s' (id=%s)", name, game_id)
@@ -450,7 +471,7 @@ class Database:
                 INSERT INTO death_templates (game_id, region, template, created_at, kind)
                 VALUES (?, ?, ?, ?, ?)
                 """,
-                (game_id, region, sqlite3.Binary(template), _utc_now_iso(), kind),
+                (game_id, region, sqlite3.Binary(template), utc_now_iso(), kind),
             )
             template_id = cursor.lastrowid
         logger.info("Stored death-screen template id=%s for game_id=%s", template_id, game_id)
@@ -490,7 +511,7 @@ class Database:
         with self._cursor() as cursor:
             cursor.execute(
                 "INSERT INTO bosses (game_id, name, created_at) VALUES (?, ?, ?)",
-                (game_id, name.strip(), _utc_now_iso()),
+                (game_id, name.strip(), utc_now_iso()),
             )
             boss_id = cursor.lastrowid
         logger.info("Created boss '%s' (id=%s) for game_id=%s", name, boss_id, game_id)
@@ -564,7 +585,7 @@ class Database:
                     SET defeated = 1, defeated_at = ?, deaths_at_defeat = ?
                     WHERE id = ?
                     """,
-                    (_utc_now_iso(), deaths, boss_id),
+                    (utc_now_iso(), deaths, boss_id),
                 )
             logger.info("Boss id=%s marked defeated after %s death(s)", boss_id, deaths)
         else:
@@ -587,7 +608,7 @@ class Database:
         with self._cursor() as cursor:
             cursor.execute(
                 "INSERT INTO sessions (game_id, started_at, ended_at) VALUES (?, ?, NULL)",
-                (game_id, _utc_now_iso()),
+                (game_id, utc_now_iso()),
             )
             session_id = cursor.lastrowid
         logger.info("Started session id=%s for game_id=%s", session_id, game_id)
@@ -598,7 +619,7 @@ class Database:
         with self._cursor() as cursor:
             cursor.execute(
                 "UPDATE sessions SET ended_at = ? WHERE id = ?",
-                (_utc_now_iso(), session_id),
+                (utc_now_iso(), session_id),
             )
         logger.info("Ended session id=%s", session_id)
 
@@ -711,10 +732,12 @@ class Database:
         Returns:
             The id of the newly inserted event (used for fine-grained undo).
         """
-        event = (game_id, boss_id, session_id, delta, timestamp or _utc_now_iso(), note, kind)
+        event = (game_id, boss_id, session_id, delta, timestamp or utc_now_iso(), note, kind)
         try:
             return self._insert_death_event(event)
-        except sqlite3.OperationalError:
+        except sqlite3.OperationalError as exc:
+            if is_locked(exc):
+                raise  # it already waited; CounterManager keeps the death for later
             return self._insert_death_event(event)  # rolled back; on a new connection now
 
     def _insert_death_event(self, event: tuple[Any, ...]) -> int:
@@ -1129,7 +1152,7 @@ class Database:
                     "INSERT INTO sessions (game_id, started_at, ended_at) VALUES (?, ?, ?)",
                     (
                         new_game_id,
-                        session.get("started_at") or _utc_now_iso(),
+                        session.get("started_at") or utc_now_iso(),
                         session.get("ended_at"),
                     ),
                 )
@@ -1224,7 +1247,7 @@ class Database:
                             game_id,
                             row["region"],
                             sqlite3.Binary(template),
-                            row.get("created_at") or _utc_now_iso(),
+                            row.get("created_at") or utc_now_iso(),
                             row.get("kind") or SCREEN_DEATH,
                         ),
                     )

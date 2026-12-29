@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.database.database import Database  # noqa: E402
+from src.database.database import Database, is_locked  # noqa: E402
 
 
 @pytest.fixture()
@@ -124,23 +125,29 @@ def test_saves_append_to_a_wal_and_survive_reopening(tmp_path) -> None:
     second.close()
 
 
-def test_a_death_is_tried_again_after_the_file_was_locked(tmp_path) -> None:
+def test_a_death_is_tried_again_on_a_new_connection(tmp_path) -> None:
     """The retry never ran: closing the old connection's cursor raised another error."""
     database = Database(tmp_path / "d.db")
     game = database.create_game("Wuchang")
     session = database.start_session(game)
-    database._connection.execute("PRAGMA busy_timeout = 50")  # don't wait 5 s for the lock
-    other = sqlite3.connect(tmp_path / "d.db", check_same_thread=False)
-    other.execute("BEGIN IMMEDIATE")
-    connect = database._connect
-
-    def unlocked_by_now() -> None:
-        other.rollback()
-        connect()
-
-    database._connect = unlocked_by_now
+    database._connection.execute("PRAGMA query_only = 1")  # this connection can't write any more
     database.add_death_event(game, None, session, 1)
     assert database.get_total_deaths(game) == 1
+    database.close()
+
+
+def test_a_locked_file_is_waited_for_once_and_only_as_long_as_asked(tmp_path) -> None:
+    database = Database(tmp_path / "d.db")
+    game = database.create_game("Wuchang")
+    session = database.start_session(game)
+    other = sqlite3.connect(tmp_path / "d.db")
+    other.execute("BEGIN IMMEDIATE")
+    started = time.monotonic()
+    with database.waiting_at_most(0.1), pytest.raises(sqlite3.OperationalError) as error:
+        database.add_death_event(game, None, session, 1)
+    assert is_locked(error.value)
+    assert time.monotonic() - started < 2  # not the usual 5 s, nor twice
+    assert database._connection.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
     other.close()
     database.close()
 
