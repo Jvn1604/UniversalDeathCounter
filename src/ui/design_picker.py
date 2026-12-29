@@ -38,11 +38,11 @@ def _picture(design: str, ratio: float) -> QPixmap:
     if is_design(design):
         paint_design(painter, inside, design, "DEATH", _DEATHS)
     else:
+        # No deleteLater(): Python frees a window without a parent; both would crash.
         card = OverlayWindow()
         card.resize(220, 124)
         card.update_counters(CounterSnapshot("Elden Ring", "Margit", 12, _DEATHS, 9))
         painter.drawPixmap(inside, card.grab(), QRectF())
-        card.deleteLater()
     painter.end()
     return art
 

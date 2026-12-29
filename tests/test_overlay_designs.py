@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.overlay import designs  # noqa: E402
@@ -179,3 +181,29 @@ def test_the_classic_card_grows_only_when_its_size_is_changed(window) -> None:
     window._set_overlay_setting("overlay_font_size", "60")
     needed = overlay.layout().sizeHint()
     assert overlay.width() >= needed.width() and overlay.height() >= needed.height()
+
+
+def test_drawing_the_classic_picture_never_crashes() -> None:
+    """It once freed its window twice: a crash a moment after Settings opened."""
+    code = (
+        "import gc\n"
+        "from PySide6.QtCore import QTimer\n"
+        "from PySide6.QtWidgets import QApplication\n"
+        "from src.ui.design_picker import _picture\n"
+        "app = QApplication([])\n"
+        "left = [150]\n"
+        "def step():\n"
+        "    _picture('classic', 1.0)\n"
+        "    if left[0] % 4 == 0:\n"  # not every time: the leftovers have to pile up
+        "        gc.collect()\n"
+        "    left[0] -= 1\n"
+        "    if not left[0]:\n"
+        "        app.quit()\n"
+        "timer = QTimer()\n"
+        "timer.timeout.connect(step)\n"
+        "timer.start(0)\n"
+        "app.exec()\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, timeout=60,
+                          env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, check=False)
+    assert done.returncode == 0
